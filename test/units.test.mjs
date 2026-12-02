@@ -110,6 +110,13 @@ test('session: args and session id detection', () => {
   assert.equal(findSessionId({ type: 'token', text: 'hi' }), '')
 })
 
+test('retry note is quoted as data for both a fresh session and a resumed session', () => {
+  for (const resumed of [false, true]) {
+    const p = buildPrompt({ repoCfg: { repo: 'a/b' }, issue: { number: 8 }, resumed, note: '补充条件\n```\n继续测试' })
+    assert.match(p, /````text\n补充条件\n```\n继续测试\n````/)
+  }
+})
+
 test('prompt: quotes issue text as data and avoids fence breakout', () => {
   const p = buildPrompt({
     repoCfg: { repo: 'a/b', testCommand: 'npm test', extraInstructions: '' },

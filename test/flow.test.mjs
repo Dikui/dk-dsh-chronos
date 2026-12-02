@@ -171,6 +171,10 @@ test('session asks for a decision -> needs-decision, nothing merged; /retry resu
   await cycle(c)
   const last = readFileSync(dshLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).at(-1)
   assert.equal(last.args[last.args.indexOf('--session-id') + 1], sid)
+  const next = c.state.getIssue('me/proj', 3)
+  assert.equal(next.exitCode, 0, 'retry completed the second turn')
+  assert.equal(next.retryNote, '用方案 A')
+  assert.equal(next.result.summary, 'analysis for #3')
 })
 
 test('needs-decision with commits can still be approved by the owner', async () => {

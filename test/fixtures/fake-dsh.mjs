@@ -24,7 +24,9 @@ process.stdin.on('end', () => {
   const n = prompt.match(/issue #(\d+)/)?.[1] || prompt.match(/#(\d+)/)[1]
   writeFileSync(`fix-${n}.txt`, scenario === 'breaktests' ? 'broken\n' : 'fixed\n')
   execFileSync('git', ['add', '.'])
-  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', `fix #${n}`])
+  if (execFileSync('git', ['diff', '--cached', '--name-only'], { encoding: 'utf8' }).trim()) {
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', `fix #${n}`])
+  }
   mkdirSync(dirname(resultPath), { recursive: true })
   writeFileSync(resultPath, JSON.stringify({
     classification: 'bug', reproduced: true, reproduction: 'test x', fixed: true, testsPassed: true,
