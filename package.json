@@ -16,7 +16,7 @@
   "files": ["lib/", "client.js", "locale/*.json", "icon.svg", "cordis.patch.yml", "overlay.example.yml", "README.md", "docs/"],
   "engines": { "node": ">=20" },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs test/host-session-backend.mjs test/host-session-worktree.mjs"
   },
   "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "github", "issues"],
   "peerDependencies": {

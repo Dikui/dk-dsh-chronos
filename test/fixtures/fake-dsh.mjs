@@ -15,7 +15,7 @@ let prompt = ''
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (c) => { prompt += c })
 process.stdin.on('end', () => {
-  if (process.env.FAKE_DSH_LOG) appendFileSync(process.env.FAKE_DSH_LOG, JSON.stringify({ args, cwd: process.cwd() }) + '\n')
+  if (process.env.FAKE_DSH_LOG) appendFileSync(process.env.FAKE_DSH_LOG, JSON.stringify({ args, cwd: process.cwd(), sessionId: sid }) + '\n')
   console.log(JSON.stringify({ type: 'session', sessionId: sid, cwd: process.cwd() }))
   const resultPath = prompt.match(/写到 `([^`]+result\.json)`/)[1]
   const scenario = (prompt.match(/\[(fix|decide|nothing|breaktests)\]/) || [])[1] || 'fix'

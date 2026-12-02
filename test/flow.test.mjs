@@ -9,7 +9,7 @@ import { Chronos } from '../lib/chronos.js'
 import { normalizeConfig } from '../lib/config.js'
 import { Git } from '../lib/git.js'
 import { JobQueue } from '../lib/queue.js'
-import { runSession, runTests } from '../lib/session.js'
+import { preflightCliResume, runSession, runTests } from '../lib/session.js'
 import { StateStore } from '../lib/state.js'
 import { FakeGitHub } from './fixtures/fake-github.mjs'
 
@@ -59,7 +59,13 @@ function setup(repoOverrides = {}, globalOverrides = {}, gh = new FakeGitHub()) 
     repos: [{ repo: 'me/proj', path: clone, testCommand: '! grep -q broken fix-*.txt 2>/dev/null', ...repoOverrides }],
   })
   const queue = new JobQueue({ concurrency: config.concurrency, onError: (e) => { throw e } })
-  const c = new Chronos({ config, github: gh, git: new Git(), state: new StateStore(config.storageDir), queue, runSession, runTests, logger: quiet, now: () => new Date(gh.clock) })
+  const query = { observeSession: id => {
+    const row = readFileSync(dshLog, 'utf8').trim().split('\n').map(line => JSON.parse(line)).find(row => row.sessionId === id)
+    assert.ok(row, 'opening record from a previous CLI fixture run')
+    return { source: 'prepared', header: { id, cwd: row.cwd }, events: [], [Symbol.dispose]() {} }
+  } }
+  const c = new Chronos({ config, github: gh, git: new Git(), state: new StateStore(config.storageDir), queue,
+    runSession: opts => runSession({ ...opts, preflightResume: (id, cwd) => preflightCliResume(query, id, cwd) }), runTests, logger: quiet, now: () => new Date(gh.clock) })
   return { c, gh, queue, config }
 }
 

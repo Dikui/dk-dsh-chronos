@@ -69,6 +69,8 @@ test('policy: readResult is conservative about missing fields', () => {
   const { result } = readResult(join(dir, 'r.json'))
   assert.equal(result.publicApiChanged, true)
   assert.equal(result.fixed, false)
+  assert.equal(result.testsPassed, null, 'missing test report is not an explicit failure or pass')
+  assert.equal(decide({ result, commitsAhead: 1, trusted: true, mergeMode: 'direct' }).action, 'needs-decision')
 })
 
 test('a linked report file or report directory is not read or removed on retry', t => {
