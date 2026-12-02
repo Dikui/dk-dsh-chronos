@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { Chronos } from '../lib/chronos.js'
+import { normalizeConfig } from '../lib/config.js'
+import { Git } from '../lib/git.js'
+import { JobQueue } from '../lib/queue.js'
+import { StateStore } from '../lib/state.js'
+import { FakeGitHub } from './fixtures/fake-github.mjs'
+
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+const shaA = 'a'.repeat(40), shaB = 'b'.repeat(40)
+const number = 9
+
+// Real linked worktree and private bare remote; controllable CLI and REST observations.
+function fixture(t, mergeMode = 'direct') {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'chronos-recovery-')))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const bare = join(root, 'fixture.git'), path = join(root, 'repo')
+  git(root, 'init', '--bare', '-b', 'main', bare); git(root, 'clone', bare, path)
+  git(path, 'commit', '--allow-empty', '-qm', 'base'); git(path, 'push', 'origin', 'HEAD:main')
+  const config = normalizeConfig({ startFrom: 'all-open', storageDir: join(root, 'store'), repos: [{ repo: 'me/proj', path, mergeMode, closeOnMerge: false }] })
+  const repo = config.repos[0], gh = new FakeGitHub(), stats = { runs: 0, merges: 0 }
+  gh.getRepo = async () => ({ owner: gh.owner, clone_url: bare })
+  gh.getPull = async (_, n) => {
+    const p = gh.pulls.find(p => p.number === n)
+    return { number: n, html_url: p.html_url, state: p.state, merged: p.state === 'closed', merge_commit_sha: p.sha,
+      base: { repo: { full_name: repo.repo }, ref: p.base }, head: { repo: { full_name: repo.repo }, ref: p.head, sha: git(bare, 'rev-parse', p.head) } }
+  }
+  gh.mergePull = async (_, n, head) => {
+    const pr = gh.pulls.find(p => p.number === n); assert.equal(head, git(bare, 'rev-parse', pr.head)); stats.merges++
+    Object.assign(pr, { state: 'closed', sha: shaA }); return { merged: true, sha: shaA }
+  }
+  gh.openIssue(number, { title: 'report', author: 'reporter' })
+  const make = (state = new StateStore(config.storageDir)) => new Chronos({ config, state, github: gh, git: new Git(), queue: new JobQueue(), logger: { info() {}, warn() {}, error() {} }, now: () => new Date(gh.clock), runSession: async ({ cwd }) => {
+    const i = ++stats.runs
+    writeFileSync(join(cwd, 'change'), `${i}`); git(cwd, 'add', 'change'); git(cwd, 'commit', '-qm', 'issue fix')
+    mkdirSync(join(cwd, '.chronos'), { recursive: true }); writeFileSync(join(cwd, '.chronos/result.json'), JSON.stringify({ classification: 'bug', reproduced: true, testsPassed: true, fixed: true, publicApiChanged: false, summary: 'Closes #777' }))
+    return { code: 0, sessionId: 'fixture-session' }
+  } })
+  const engine = make()
+  const rec = (e = engine) => e.state.getIssue(repo.repo, number)
+  const action = (name, e = engine) => e.reviewAction(repo, { number, action: name, revision: rec(e).revision }, 'local')
+  const cycle = async (e = engine) => { await e.pollAll(); await e.queue.onIdle() }
+  return { root, bare, path, gh, repo, config, stats, engine, make, rec, action, cycle }
+}
+
+for (const mismatch of ['merge SHA', 'target branch', 'merged flag']) test(`PR receipt requires final ${mismatch} evidence; restart never submits again`, async t => {
+  const { gh, rec, stats, action, cycle, repo, engine, make } = fixture(t, 'pr')
+  await cycle()
+  const read = gh.getPull
+  gh.getPull = async (...args) => {
+    const pr = await read(...args)
+    if (stats.merges) {
+      if (mismatch === 'merge SHA') pr.merge_commit_sha = shaB
+      if (mismatch === 'target branch') pr.base.ref = 'other'
+      if (mismatch === 'merged flag') pr.merged = false
+    }
+    return pr
+  }
+  await assert.rejects(action('approve'), { status: 409 }); assert.equal(stats.merges, 1)
+  assert.equal(rec().mergeReceipt, undefined); assert.equal(rec().mergeIntent.responseSha, shaA)
+  await engine.stop(); const restarted = make(); await restarted.start(); await restarted.queue.onIdle()
+  assert.equal(rec(restarted).phase, 'needs-decision'); assert.equal(rec(restarted).mergeReceipt, undefined); assert.equal(stats.merges, 1)
+  gh.getPull = read; await restarted.reconcile(repo, number); await restarted.stop()
+  assert.equal(rec(restarted).mergeReceipt.sha, shaA); assert.equal(stats.merges, 1)
+})
+
+test('PR body never requests early GitHub issue closure; recheck retargeting immediately before PUT', async t => {
+  const { gh, engine, stats, rec, action, cycle } = fixture(t, 'pr'); await cycle()
+  assert.equal(gh.pulls[0].title, 'Chronos: changes for issue #9')
+  assert.match(gh.pulls[0].body, /#9\b/); assert.doesNotMatch(gh.pulls[0].body, /closes\s+#/i)
+  const remoteBase = engine.git.remoteBase.bind(engine.git)
+  engine.git.remoteBase = async (...args) => { const base = await remoteBase(...args); gh.pulls[0].base = 'other'; return base }
+  await assert.rejects(action('approve'), { status: 409 }); assert.equal(stats.merges, 0); assert.ok(!rec().mergeIntent)
+  assert.match(rec().reviewFailure, /PR repository, base/)
+})
+
+for (const displaced of [false, true]) test(`restart during CLI retry ${displaced ? 'rejects a displaced' : 'preserves the prior'} publication anchor`, async t => {
+  const { root, bare, path, engine, rec, config, make, stats, action, cycle } = fixture(t); await cycle()
+  const anchor = rec().review.headSha, snapshot = join(root, 'checkpoint'); mkdirSync(snapshot)
+  // Capture the actual persisted working record before any new review exists.
+  engine.runSession = async () => { copyFileSync(engine.state.path, join(snapshot, 'state.json')); throw new Error('fixture CLI halted') }
+  await action('retry'); await engine.queue.onIdle(); await engine.stop()
+  assert.equal(new StateStore(snapshot).getIssue(config.repos[0].repo, number).review, null)
+  const other = git(path, 'rev-parse', 'main'); if (displaced) git(bare, 'update-ref', 'refs/heads/fix/issue-9', other, anchor)
+  const restarted = make(new StateStore(snapshot)); await restarted.start(); await restarted.queue.onIdle(); await restarted.stop()
+  if (displaced) {
+    assert.equal(stats.runs, 1, 'do not resume the CLI against displaced evidence'); assert.equal(rec(restarted).phase, 'failed'); assert.equal(git(bare, 'rev-parse', 'fix/issue-9'), other)
+  } else {
+    assert.equal(rec(restarted).phase, 'awaiting-approval'); assert.notEqual(rec(restarted).review.headSha, anchor); assert.equal(git(bare, 'rev-parse', 'fix/issue-9'), rec(restarted).review.headSha)
+  }
+})
+
+test('an interrupted pre-anchor attempt cannot adopt an already published branch without evidence', async t => {
+  const { engine, rec, repo, stats, make, cycle } = fixture(t); await cycle(); await engine.stop()
+  engine.state.putIssue(repo.repo, number, { phase: 'working', review: null, publishedSha: null })
+  const restarted = make(); await restarted.start(); await restarted.queue.onIdle(); await restarted.stop()
+  assert.equal(stats.runs, 1); assert.equal(rec(restarted).phase, 'failed'); assert.ok(!rec(restarted).mergeReceipt)
+})
+
+test('trusted GitHub retry can bind after first target check failed, never after local work', async t => {
+  const { gh, engine, bare, repo, rec, stats, cycle } = fixture(t)
+  gh.getRepo = async () => ({ owner: gh.owner, clone_url: '/fixture-wrong-remote' }); await cycle()
+  assert.equal(rec().phase, 'failed'); assert.ok(!rec().reviewTarget); assert.equal(stats.runs, 0)
+  gh.getRepo = async () => ({ owner: gh.owner, clone_url: bare }); await engine.setupRepo(repo)
+  gh.userComment(number, 'reporter', '/retry'); await cycle(); assert.equal(stats.runs, 0)
+  gh.userComment(number, 'me', '/retry after setup'); await cycle(); assert.equal(rec().phase, 'awaiting-approval'); assert.equal(stats.runs, 1)
+  engine.state.putIssue(repo.repo, number, { phase: 'failed', reviewTarget: null })
+  gh.userComment(number, 'me', '/retry'); await cycle(); assert.equal(stats.runs, 1); assert.equal(rec().phase, 'failed')
+})
+
+test('a closed issue is retired without inventing a merge receipt', async t => {
+  const { gh, action, rec, cycle } = fixture(t); await cycle()
+  gh.issues.get(number).state = 'closed'
+  await assert.rejects(action('approve'), { status: 409 }); assert.equal(rec().phase, 'done'); assert.ok(!rec().mergeReceipt)
+})
+
+test('private exception details never become reviewFailure', async t => {
+  const { engine, action, rec, cycle } = fixture(t); await cycle()
+  engine.git.withMergeCandidate = async () => { throw Object.assign(new Error('fixture-secret'), { status: 409 }) }
+  await assert.rejects(action('approve')); assert.ok(rec().reviewFailure); assert.doesNotMatch(rec().reviewFailure, /fixture-secret/)
+  engine.runSession = async () => { throw new Error('fixture-secret') }
+  await action('retry'); await engine.queue.onIdle(); assert.equal(rec().phase, 'failed'); assert.ok(rec().reviewFailure); assert.doesNotMatch(rec().reviewFailure, /fixture-secret/)
+})
