@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, realpathSync, rmSync, mkdirSync, symlinkSync, writeFileSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, realpathSync, rmSync, mkdirSync, symlinkSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -92,4 +92,106 @@ test('refuse aliased result directory and result file', async t => {
   mkdirSync(resultDir)
   symlinkSync(join(repo, '.git', 'HEAD'), join(resultDir, 'result.json'))
   await assert.rejects(git.verifyWorktree(cfg, 1, worktrees), /result file/)
+})
+
+test('review notices untracked changes even if status.showUntrackedFiles=no', async t => {
+  const { git, cfg, worktrees, command } = fixture(t)
+  const wt = await git.prepareWorktree(cfg, 1, worktrees)
+  command(wt.dir, 'config', 'status.showUntrackedFiles', 'no')
+  writeFileSync(join(wt.dir, 'draft'), 'draft')
+  assert.match((await git.dirtyFiles(wt.dir)).join('\n'), /draft/)
+})
+
+test('report slot must not be tracked in the index or reviewed commit, or stale in an unowned worktree', async t => {
+  const { git, cfg, worktrees, command } = fixture(t)
+  const wt = await git.prepareWorktree(cfg, 1, worktrees)
+  const existing = { worktree: wt.dir, branch: wt.branch }
+  mkdirSync(join(wt.dir, '.chronos'))
+  const name = '.chronos/result.json', file = join(wt.dir, name)
+  writeFileSync(file, 'important')
+  await assert.rejects(git.prepareWorktree(cfg, 1, worktrees), /stale|unowned/)
+  await git.prepareWorktree(cfg, 1, worktrees, { existing }) // previously recorded task owns this slot
+  command(wt.dir, 'add', '-f', name)
+  await assert.rejects(git.verifyWorktree(cfg, 1, worktrees, { existing }), /tracked result/)
+  command(wt.dir, '-c', 'user.name=test', '-c', 'user.email=test', 'commit', '-m', 'report belongs to repository')
+  command(wt.dir, 'rm', '--cached', '--', name)
+  await assert.rejects(git.prepareWorktree(cfg, 1, worktrees, { existing }), /tracked result/)
+  assert.equal(readFileSync(file, 'utf8'), 'important')
+})
+
+test('cleanup preserves ignored user files, including report siblings, even with status configured to hide them', async t => {
+  const { git, cfg, worktrees, command } = fixture(t)
+  const wt = await git.prepareWorktree(cfg, 1, worktrees), sha = await git.head(wt.dir)
+  command(wt.dir, 'config', 'status.showUntrackedFiles', 'no')
+  mkdirSync(join(wt.dir, '.chronos'))
+  const userFile = join(wt.dir, '.chronos', 'notes\nprivate')
+  writeFileSync(userFile, 'keep')
+  await assert.rejects(git.removeWorktree(wt.repoPath, wt.dir, wt.branch, sha), /untracked|ignored/)
+  assert.equal(readFileSync(userFile, 'utf8'), 'keep')
+  assert.equal(command(wt.repoPath, 'rev-parse', wt.branch), sha)
+})
+
+test('cleanup fails before deleting either tree or ref when reviewed HEAD differs or the tree is locked', async t => {
+  const { git, cfg, worktrees, command } = fixture(t)
+  const wt = await git.prepareWorktree(cfg, 1, worktrees), sha = await git.head(wt.dir)
+  command(wt.dir, '-c', 'user.name=test', '-c', 'user.email=test', 'commit', '--allow-empty', '-m', 'moved')
+  const tip = await git.head(wt.dir)
+  await assert.rejects(git.removeWorktree(wt.repoPath, wt.dir, wt.branch, sha), /HEAD/)
+  command(wt.repoPath, 'worktree', 'lock', wt.dir)
+  await assert.rejects(git.removeWorktree(wt.repoPath, wt.dir, wt.branch, tip), /locked/)
+  assert.ok(existsSync(wt.dir))
+  assert.equal(command(wt.repoPath, 'rev-parse', wt.branch), tip)
+})
+
+test('cleanup removes only the normal clean worktree with its report and deletes exactly the reviewed ref', async t => {
+  const { git, cfg, worktrees, command } = fixture(t)
+  const wt = await git.prepareWorktree(cfg, 1, worktrees), sha = await git.head(wt.dir)
+  mkdirSync(join(wt.dir, '.chronos'))
+  writeFileSync(join(wt.dir, '.chronos', 'result.json'), '{}')
+  await git.removeWorktree(wt.repoPath, wt.dir, wt.branch, sha)
+  assert.ok(!existsSync(wt.dir))
+  assert.equal(command(wt.repoPath, 'branch', '--list', wt.branch), '')
+})
+
+test('ref moved between worktree removal and CAS is not deleted', async t => {
+  const { git, cfg, worktrees, command } = fixture(t)
+  const wt = await git.prepareWorktree(cfg, 1, worktrees), sha = await git.head(wt.dir)
+  command(wt.repoPath, '-c', 'user.name=test', '-c', 'user.email=test', 'commit', '--allow-empty', '-m', 'another tip')
+  const moved = await git.head(wt.repoPath)
+  const exec = git.exec
+  git.exec = async (bin, args, opts) => {
+    const result = await exec(bin, args, opts)
+    if (args.includes('worktree') && args.includes('remove')) command(wt.repoPath, 'update-ref', `refs/heads/${wt.branch}`, moved, sha)
+    return result
+  }
+  await assert.rejects(git.removeWorktree(wt.repoPath, wt.dir, wt.branch, sha))
+  assert.ok(!existsSync(wt.dir))
+  assert.equal(command(wt.repoPath, 'rev-parse', wt.branch), moved)
+})
+
+test('cleanup refuses index flags that make user edits appear clean', async t => {
+  const { git, cfg, worktrees, command } = fixture(t)
+  const wt = await git.prepareWorktree(cfg, 1, worktrees), file = join(wt.dir, 'notes')
+  writeFileSync(file, 'base')
+  command(wt.dir, 'add', '--', 'notes')
+  command(wt.dir, '-c', 'user.name=test', '-c', 'user.email=test', 'commit', '-m', 'notes')
+  const sha = await git.head(wt.dir)
+  for (const flag of ['assume-unchanged', 'skip-worktree']) {
+    command(wt.dir, 'update-index', `--${flag}`, '--', 'notes')
+    writeFileSync(file, 'private')
+    await assert.rejects(git.removeWorktree(wt.repoPath, wt.dir, wt.branch, sha), /index/)
+    assert.equal(readFileSync(file, 'utf8'), 'private')
+    writeFileSync(file, 'base')
+    command(wt.dir, 'update-index', `--no-${flag}`, '--', 'notes')
+  }
+})
+
+test('preserve a reviewed ref in use by another checkout', async t => {
+  const { git, cfg, root, worktrees, command } = fixture(t)
+  const wt = await git.prepareWorktree(cfg, 1, worktrees), other = join(root, 'other')
+  command(wt.repoPath, 'worktree', 'add', '--force', other, wt.branch)
+  const sha = await git.head(other)
+  await assert.rejects(git.removeWorktree(wt.repoPath, wt.dir, wt.branch, sha), /checkout/)
+  assert.equal(command(other, 'rev-parse', 'HEAD'), sha)
+  assert.equal(command(wt.dir, 'rev-parse', 'HEAD'), sha)
 })
