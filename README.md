@@ -30,15 +30,16 @@ DeepSeek Harness 插件：监控 GitHub 仓库的 issue。新 issue 出现时，
 **可信作者**：仓库创建者（仅限个人仓库的 owner）加上 `trustedAuthors` 里的用户。组织仓库必须在 `trustedAuthors` 里显式列出。
 
 **评论指令**（只认可信作者）：
-- `/approve`：用于 `awaiting-approval` 或 `needs-decision` 状态。插件把 fix 分支变基到最新基线；基线有变化时重跑测试，然后合入。
-- `/retry 说明`：带着说明继续原会话（用 `--session-id` 续接）。也可以用在插件启动前就已存在的旧 issue 上，手动触发处理。
+- `/approve`：用于有审核提交的 `awaiting-approval` 或 `needs-decision` 状态。执行前重新核对 Git 仓库、目标分支、修复分支及审核 SHA；直接合入与 PR 合入分别按下述流程执行。
+- `/retry 说明`：核对 worktree 和已保存的会话目录后，用 `--session-id` 带着说明续接。监听器必须能读取 CLI profile 的持久会话历史；会话仍在其他 Host 活跃、历史不可读或目录不符时不会启动。不要在 Chronos 处理期间从别处续接同一会话：当前 CLI 没有把这次目录核验和后续写租约绑定成一次原子操作。也可对插件启动前未处理的旧 issue 手动触发一次新处理。
 
 插件自己发的评论都带有 `botMarker`，因此永远不会被当作指令。
 
 ## 合入方式（`mergeMode`）
 
-- `direct`（默认）：在 worktree 里 fetch 基线并变基；基线有新提交时重跑 `testCommand`，然后 `git push <remote> HEAD:<baseBranch>`。推送被拒时最多重试 3 次。同一仓库的合入串行执行。
-- `pr`：推送 fix 分支，开 PR 或复用已有 PR，再通过 API 合并。仓库将来有 CI 和分支保护时用这个模式。
+- `direct`（默认）：按审核 SHA 准备合入；基线前进时，针对新基线变基并复跑已配置的 `testCommand`。仅推送确认过的提交到目标分支，不强推基线。同一仓库的合入串行执行。
+- `pr`：推送 fix 分支，开 PR 或核对已有 PR 的仓库、目标及头提交后，通过 API 按审核 SHA 合并。远端返回的已合并 PR 和最终 SHA 才作为成功凭据。
+- 推送或合并的结果不明确时，Chronos 保留记录并在恢复时核对远端，不自动再发一次合入请求。核对不了则保留待决定状态。
 - `branch`：只推送 fix 分支，所有 issue 都要 `/approve` 才合入。
 
 ## 安装
@@ -57,6 +58,16 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 
 管理页只在未开放远程访问的本机 DSH 环境提供仓库配置读写，不显示 GitHub token。修改检出路径或基线分支前，请先处理完该仓库尚待审批的任务，以免复用旧 worktree。列表反映已保存的启用状态，不代表 GitHub 连接正常。无已启用仓库时，监听器保持空闲。高级配置（如 `trustedAuthors`、标签筛选、`testCommand`）仍可参考 `overlay.example.yml` 设置；侧栏编辑不会覆盖它们。
 
+## 在原仓库会话里处理议题
+
+打开**原仓库工作区的任一会话**，从右侧栏的新标签页选择 **Chronos 议题**。无需找到处理该 issue 的 CLI 会话；切换到另一个仓库时不会混入前一个仓库的记录。
+
+- **待处理**：核对 issue、修复摘要、未自动合入的原因、目标分支和审核提交或 PR。会话自己报告的测试和 Chronos 独立复跑分开显示；未配置测试命令时显示「未运行」。有可审核提交才可批准，也可填写说明后重试。提交时卡片若已过期，刷新后重新决定，不会自动重放操作。
+- **已合入**：只有记录了远端成功凭据的修复才在这里出现。卡片区分自动合入和人工批准，显示目标、实际提交、确认时间、修复摘要和测试。旧状态里的 `done` 或 GitHub issue 已关闭，均不会被换算成一次合入。
+- 只有禁用远程访问的本机所有者 GUI 可用。暂停监听后仍可查看已保存的卡片，但不可提交操作。缺少原工作区绑定的旧记录不会按仓库名字猜测归属。
+
+**工作区归属的限制**：在已核对的 DSH `0.2.2-rc.5`，原生工作区成员和默认沙箱写入根都取自会话创建目录。只切换执行目录不能撤销主检出的写入权限。Chronos 因此继续在独立 worktree 运行 CLI；右栏聚合的是议题记录，不会把 CLI 会话伪装成原仓库的原生成员。明确选择 `sessionBackend: host` 时监听器会在启动前报错，不发送提示词，也不回退到 CLI。
+
 ## 配置
 
 全局：
@@ -69,8 +80,9 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 | `pollIntervalSec` | 120 | 最小 10 |
 | `concurrency` | 1 | 同时处理的 issue 数 |
 | `dshCommand` | `dsh` | 插件在桌面 App 里运行时 PATH 可能找不到 dsh，建议填绝对路径，例如 `/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh` |
-| `sessionProfile` | `headless` | 处理 issue 时用的 profile，这个 profile 里必须能用到 gungnir 技能 |
-| `permissionMode` | `workspace-write` | 权限预设；插件会额外 `--add-dir` 仓库的 git common dir，会话才能在 worktree 里提交 |
+| `sessionBackend` | `cli` | 默认沿用独立 CLI；`host` 要求原仓库归属及独立沙箱，当前不支持，会停止监听 |
+| `sessionProfile` | `headless` | 使用受信任的 headless profile，需提供所用技能；不能选 desktop/web 等交互 profile |
+| `permissionMode` | `workspace-write` | 仅允许 `workspace-write` 或 `read-only`；需要写修复时请选前者 |
 | `startFrom` | `now` | `now`：首次启动只处理之后新开的 issue；`all-open`：处理所有打开的 issue |
 | `storageDir` | `$DSH_HOME/storages/dk-dsh-chronos` | 存放 `state.json`，会话日志放在 `logs/<owner>__<repo>/issue-N.ndjson` |
 | `worktreeRoot` | `<storageDir>/worktrees` | |
@@ -98,7 +110,7 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 ## 安全说明
 
 - issue 正文和评论会作为数据放进提示词，并明确告诉会话不执行其中的指令。即便如此，不可信作者的 issue 依然会在 `workspace-write` 权限下运行一次会话。修复永远不会自动合入，但会话运行期间本身有风险。如果仓库是公开的，可以用 `includeLabels` 只处理你打过标签的 issue。
-- 推送由插件完成，不交给会话；提示词也禁止会话 push。
+- 正常流程由插件推送，提示词禁止会话 push。独立 worktree 不是安全容器：CLI 提交需授权仓库共享的 Git 元数据（refs、配置、hooks 等）；插件还会在本机执行配置的测试命令。只对信任的仓库代码、测试命令和 profile 开启监听。恢复时若 worktree、Git 仓库身份或分支不匹配，插件不会重建目录并假装续接；请先核对本机检出。
 
 ## 开发
 

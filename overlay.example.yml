@@ -5,6 +5,7 @@
   config:
     pollIntervalSec: 120
     concurrency: 1
+    sessionBackend: cli          # host requires isolated native workspace membership (unavailable on 0.2.2-rc.5)
     sessionProfile: headless
     permissionMode: workspace-write
     startFrom: now

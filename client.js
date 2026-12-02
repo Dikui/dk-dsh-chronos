@@ -7,6 +7,7 @@ window.__ModuleLoader__.load({
     const modes = ['branch', 'direct', 'pr']
     const messages = {
       en: {
+        reviews: 'Chronos issues', reviewIntro: 'Review fixes and confirmed merges for this workspace.', pending: 'Needs attention', merged: 'Merged', noPending: 'No issues need a decision.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'This card changed. Refresh and review it again.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Action accepted.', reviewPaused: 'The watcher is not active.', approve: 'Approve merge', confirmApprove: 'Confirm merge', rerun: 'Retry issue', confirmRetry: 'Confirm retry', retryNote: 'Instructions for retry (optional)', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Reviewed commit', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Trusted author; automatic fix checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', unavailable: 'Not recorded',
         title: 'Chronos', repositories: 'Repositories', intro: 'Choose where Chronos handles GitHub issues. Enabled and paused refer to saved settings, not live activity.',
         add: 'Add repository', edit: 'Edit', pause: 'Pause', enable: 'Enable', remove: 'Remove', refresh: 'Refresh', cancel: 'Cancel', save: 'Save changes',
         loading: 'Loading repositories…', saving: 'Saving changes…', saved: 'Repository settings saved.', retry: 'Reload list',
@@ -24,6 +25,7 @@ window.__ModuleLoader__.load({
         uncertain: 'The save could not be confirmed. Reload the list to check the saved settings before trying again. Reloading discards this draft.',
       },
       zh: {
+        reviews: 'Chronos 议题', reviewIntro: '查看当前工作区待处理的修复和已确认的合入记录。', pending: '待处理', merged: '已合入', noPending: '没有需要决定的议题。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '卡片已变化，请刷新后重新核对。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '操作已受理。', reviewPaused: '监听器当前未运行。', approve: '批准合入', confirmApprove: '确认合入', rerun: '重试议题', confirmRetry: '确认重试', retryNote: '补充说明（可选）', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '审核的提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '可信作者，修复满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', unavailable: '未记录',
         title: 'Chronos 议题自愈', repositories: '仓库', intro: '选择由 Chronos 处理 GitHub 议题的仓库。“已启用”和“已暂停”表示已保存的配置，不代表实时运行状态。',
         add: '添加仓库', edit: '编辑', pause: '暂停', enable: '启用', remove: '移除', refresh: '刷新', cancel: '取消', save: '保存更改',
         loading: '正在读取仓库…', saving: '正在保存更改…', saved: '仓库配置已保存。', retry: '重新加载列表',
@@ -160,6 +162,74 @@ window.__ModuleLoader__.load({
         h(Button, { type: 'submit', primary: action !== 'remove', danger: action === 'remove', disabled: busy || blocked }, t(action === 'edit' ? 'save' : action))))
     }
 
+    function sessionReviews(sessionId) {
+      async function post(action, signal) {
+        const res = await fetch('/api/dk-dsh-chronos/reviews', { method: 'POST', credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', signal,
+          headers: { 'Content-Type': 'application/json', 'x-dk-chronos': '1' }, body: JSON.stringify({ ...action, sessionId }) })
+        if (!res.ok) throw Object.assign(new Error(), { status: res.status })
+        const data = await res.json()
+        if (action.action === 'list' ? !(typeof data?.tracked === 'boolean' && Array.isArray(data.pending) && Array.isArray(data.merged)) : data?.ok !== true) throw new Error('Invalid review response')
+        return data
+      }
+      return { list: signal => post({ action: 'list' }, signal), act(action, { repo, number, revision }, note, signal) {
+        return post({ action, repo, number, revision, ...(action === 'retry' ? { note } : {}) }, signal)
+      } }
+    }
+
+    function ReviewCard({ row, t, disabled, select, draft, setDraft, submit }) {
+      const value = (label, text) => h('div', null, h('dt', null, t(label)), h('dd', null, text || t('unavailable')))
+      const test = status => t(status === 'failed' ? 'testFailed' : status)
+      const merge = !!row.trigger
+      return h('li', { className: 'dc-card' },
+        h('div', { className: 'dc-controls' }, h('h3', null, `${row.repo} #${row.number} · ${row.title}`), h('span', { className: 'dc-badge' }, t(merge ? row.trigger : row.phase === 'failed' ? 'failedIssue' : row.phase))),
+        row.summary && h('p', null, row.summary), row.reasons?.length > 0 && h('ul', null, row.reasons.map((s, i) => h('li', { key: i }, s))),
+        h('dl', null, value('target', row.branch ? `${row.branch} → ${row.target || '—'}` : row.target), value('agentTest', test(row.agentTest)),
+          value('verification', row.testCommand ? `${test(row.verification)} · ${row.testCommand}` : test(row.verification)),
+          value('reviewed', row.headSha), row.prNumber && h('div', null, h('dt', null, 'PR'), h('dd', null, row.prUrl ? h('a', { href: row.prUrl, target: '_blank', rel: 'noopener noreferrer' }, `#${row.prNumber}`) : `#${row.prNumber}`)),
+          merge && value('basis', row.trigger === 'auto' ? [t('trustedFix'), row.author].filter(Boolean).join(' · ') : `${t('approvedBy')} · ${row.source === 'gui' ? t('localOwner') : row.actor || t('unavailable')}`),
+          merge && value('finalCommit', row.sha), merge && value('mergeTime', new Date(row.at).toLocaleString())),
+        !merge && (draft ? h('form', { className: 'dc-stack', onSubmit: e => { e.preventDefault(); submit() } },
+          draft.action === 'retry' && h('label', null, t('retryNote'), h('input', { maxLength: 2000, value: draft.note, disabled, onChange: e => setDraft({ ...draft, note: e.target.value }) })),
+          h('div', { className: 'dc-controls' }, h(Button, { disabled, onClick: () => setDraft(null) }, t('cancel')),
+            h(Button, { primary: true, disabled, type: 'submit' }, t(draft.action === 'approve' ? 'confirmApprove' : 'confirmRetry'))))
+          : h('div', { className: 'dc-controls' }, h(Button, { primary: true, disabled: disabled || !row.canApprove, onClick: () => select('approve', row) }, t('approve')),
+            h(Button, { disabled: disabled || !row.canRetry, onClick: () => select('retry', row) }, t('rerun')))))
+    }
+
+    function ReviewPanel({ t, reviews }) {
+      const [view, setView] = useState(null), [draft, setDraft] = useState(null), [busy, setBusy] = useState(true)
+      const [feedback, setFeedback] = useState(''), [blocked, setBlocked] = useState(false), inflight = useRef(null)
+      const run = useCallback(async (intent, silent = false) => {
+        if (inflight.current) return
+        const ctl = new AbortController(); inflight.current = ctl
+        if (!silent) { setBusy(true); setFeedback('') }
+        try {
+          if (intent) await reviews.act(intent.action, intent.row, intent.note, ctl.signal)
+          const snapshot = await reviews.list(ctl.signal)
+          if (!ctl.signal.aborted) { setView(snapshot); setDraft(null); setBlocked(false); if (intent) setFeedback('submitted'); else if (!silent) setFeedback('') }
+        } catch (err) {
+          if (!ctl.signal.aborted) { setDraft(null); setBlocked(true); setFeedback(err.status === 403 ? 'localOnly' : err.status === 409 ? 'reviewStale' : err.status === 503 ? 'reviewPaused' : intent ? 'reviewUncertain' : 'reviewFailed') }
+        } finally {
+          if (inflight.current === ctl) { inflight.current = null; setBusy(false) }
+        }
+      }, [reviews])
+      useEffect(() => { setView(null); setDraft(null); void run(); return () => { inflight.current?.abort(); inflight.current = null } }, [run])
+      useEffect(() => {
+        if (busy || draft || blocked) return
+        const id = setInterval(() => { if (!document.hidden) void run(null, true) }, 15000)
+        return () => clearInterval(id)
+      }, [busy, draft, blocked, run])
+      const select = (action, row) => { if (inflight.current) return; setFeedback(''); setDraft({ action, row, note: '' }) }
+      const group = key => h('section', { className: 'dc-stack' }, h('h2', null, `${t(key)} · ${view[key].length}`),
+        view[key].length ? h('ul', { className: 'dc-list' }, view[key].map(row => h(ReviewCard, { key: `${row.repo}#${row.number}`, row, t,
+          draft: draft?.row === row ? draft : null, setDraft, submit: () => run(draft), select, disabled: busy || blocked || (!!draft && draft.row !== row) })))
+          : h('p', { className: 'dc-caption' }, t(key === 'pending' ? 'noPending' : 'noMerged')))
+      return h('section', { className: 'dk-chronos', 'aria-label': t('reviews') }, h('style', null, css), h('div', { className: 'dc-stack', style: { padding: '1rem' } },
+        h('div', { className: 'dc-controls' }, h('h1', null, t('reviews')), h(Button, { disabled: busy || !!draft, onClick: () => run() }, t('refresh'))),
+        h('p', { className: 'dc-caption' }, t('reviewIntro')), h('p', { role: blocked ? 'alert' : 'status' }, feedback ? t(feedback) : busy && !view ? t('loadingReviews') : ''),
+        !view ? null : !view.tracked ? h('p', null, t('untracked')) : h('div', { className: 'dc-stack' }, group('pending'), group('merged'))))
+    }
+
     function Panel({ t, repositories }) {
       const [snapshot, setSnapshot] = useState(null)
       const [view, setView] = useState(null)
@@ -223,6 +293,12 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(ID, messages), `${ID}: dictionaries`)
         const t = ctx.locale.bind(ID)
+        ctx.inject(['sidebarRightTabs'], right => {
+          const id = `${ID}.reviews`, title = () => t('reviews')
+          right.effect(() => right.sidebarRightTabs.register({ id, kind: id, title, guide: [{ id, title, order: 50, description: () => t('reviewIntro'), icon: Icon }] }), `${id}: tab`)
+          right.slots.inject('sidebar.right.pane.tab', () => right.slots.register({ name: 'sidebar.right.pane.tab', key: id, locale: ID,
+            inject: sessionId => ({ reviews: sessionReviews(sessionId) }) }, ReviewPanel))
+        })
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: ID, locale: ID, inject: () => ({ repositories }) }, Panel))
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: ID, order: 30, locale: ID, label: () => t('title') }, Icon))
       },

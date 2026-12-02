@@ -45,6 +45,14 @@ test('[small/spec] config reload waits for the previous watcher to drain, skippi
   last()
 })
 
+test('[small/spec] an explicitly requested unsupported host backend fails before reading credentials', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'chronos-host-refusal-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const c = { ...config(dir), sessionBackend: 'host', get githubToken() { assert.fail('accessed credentials before checking host isolation') } }
+  const errors = []; let dispose
+  const watcher = registerWatcher({ effect: fn => { dispose = fn() } }, c, { info: assert.fail, error: text => errors.push(text) })
+  await nextTurn(); dispose(); assert.equal(watcher(), undefined); assert.equal(errors.length, 1); assert.match(errors[0], /host Session unavailable/i)
+})
+
 test('[small/regression] stopping during startup never schedules another poll', async (t) => {
   const fetched = gate(), release = gate()
   const github = new FakeGitHub()

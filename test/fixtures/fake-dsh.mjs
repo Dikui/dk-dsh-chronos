@@ -16,10 +16,11 @@ process.stdin.setEncoding('utf8')
 process.stdin.on('data', (c) => { prompt += c })
 process.stdin.on('end', () => {
   if (process.env.FAKE_DSH_LOG) appendFileSync(process.env.FAKE_DSH_LOG, JSON.stringify({ args, cwd: process.cwd() }) + '\n')
-  console.log(JSON.stringify({ type: 'session.started', sessionId: sid }))
+  console.log(JSON.stringify({ type: 'session', sessionId: sid, cwd: process.cwd() }))
   const resultPath = prompt.match(/写到 `([^`]+result\.json)`/)[1]
   const scenario = (prompt.match(/\[(fix|decide|nothing|breaktests)\]/) || [])[1] || 'fix'
-  if (scenario === 'nothing') return
+  const final = () => console.log(JSON.stringify({ type: 'final', sessionId: sid, reason: { kind: 'completed' } }))
+  if (scenario === 'nothing') return final()
   const n = prompt.match(/issue #(\d+)/)?.[1] || prompt.match(/#(\d+)/)[1]
   writeFileSync(`fix-${n}.txt`, scenario === 'breaktests' ? 'broken\n' : 'fixed\n')
   execFileSync('git', ['add', '.'])
@@ -30,5 +31,5 @@ process.stdin.on('end', () => {
     publicApiChanged: false, needsDecision: scenario === 'decide', decisionReason: scenario === 'decide' ? '方案 A 还是 B' : '',
     summary: `analysis for #${n}`,
   }))
-  console.log(JSON.stringify({ type: 'done' }))
+  final()
 })

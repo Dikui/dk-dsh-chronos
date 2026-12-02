@@ -13,11 +13,11 @@ const snapshot = { repos: [{ ...entry, enabled: false }], revision: 'abc' }
 // This exercises registration and the main slot's injected API; it does not render a page.
 function mount(respond = () => { throw new Error('Registration must not access configuration') }) {
   const slots = new Map(), requests = []
-  let module, messages, language = 'en'
+  let module, messages, reviewTab, language = 'en'
   vm.runInNewContext(client, {
     window: { __ModuleLoader__: { load: value => { module = value } } },
     fetch: async (url, options) => {
-      assert.equal(url, '/api/dk-dsh-chronos/repos')
+      assert.equal(url, JSON.parse(options.body).sessionId ? '/api/dk-dsh-chronos/reviews' : '/api/dk-dsh-chronos/repos')
       assert.equal(options.method, 'POST')
       assert.deepEqual(Object.fromEntries(new Headers(options.headers)), { 'content-type': 'application/json', 'x-dk-chronos': '1' })
       const payload = JSON.parse(options.body)
@@ -30,6 +30,7 @@ function mount(respond = () => { throw new Error('Registration must not access c
   const plugin = module.factory(name => { assert.equal(name, 'react'); return {} })
   plugin.apply({
     effect: callback => callback(),
+    inject: (deps, fn) => { assert.deepEqual([...deps], ['sidebarRightTabs']); fn({ sidebarRightTabs: { register: tab => { reviewTab = tab } }, effect: f => f(), slots: { inject: (_slot, f) => f(), register: (options, _body) => slots.set(options.name, options) } }) },
     locale: {
       register(ns, value) { assert.equal(ns, id); messages = value },
       bind(ns) { assert.equal(ns, id); return key => messages[language][key] },
@@ -39,12 +40,12 @@ function mount(respond = () => { throw new Error('Registration must not access c
       register(options, component) { slots.set(options.name, options); assert.equal(typeof component, 'function') },
     },
   })
-  return { slots, messages, requests, setLanguage: value => { language = value }, api: slots.get('main').inject().repositories }
+  return { reviewTab, slots, messages, requests, setLanguage: value => { language = value }, api: slots.get('main').inject().repositories }
 }
 
 test('Chronos contributes one localized native navigation entry without touching configuration', () => {
   const { slots, messages, requests, setLanguage } = mount()
-  assert.deepEqual([...slots.keys()].sort(), ['main', 'sidebar.panellist'])
+  assert.deepEqual([...slots.keys()].sort(), ['main', 'sidebar.panellist', 'sidebar.right.pane.tab'])
   assert.equal(slots.get('main').key, id)
   assert.equal(slots.get('main').locale, id)
   const nav = slots.get('sidebar.panellist')
@@ -57,6 +58,13 @@ test('Chronos contributes one localized native navigation entry without touching
     assert.ok(meta.description)
   }
   assert.deepEqual(requests, [])
+})
+
+test('the native right tab scopes requests to its own session and displayed review revision', async () => {
+  const { slots, reviewTab, requests } = mount(payload => ({ json: payload.action === 'list' ? { tracked: true, pending: [], merged: [] } : { ok: true } }))
+  const seat = slots.get('sidebar.right.pane.tab'); assert.equal(seat.key, reviewTab.id); assert.ok(reviewTab.guide[0].title())
+  const { reviews } = seat.inject('session-two'); await reviews.list(); await reviews.act('retry', { number: 17, repo: 'owner/app', revision: 'review-4', path: '/foreign' }, 'add a test')
+  assert.deepEqual(requests, [{ sessionId: 'session-two', action: 'list' }, { sessionId: 'session-two', repo: 'owner/app', number: 17, revision: 'review-4', action: 'retry', note: 'add a test' }])
 })
 
 test('Loading a repository snapshot sends only the list action', async () => {

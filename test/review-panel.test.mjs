@@ -1,0 +1,64 @@
+// small/spec — workspace-scoped issue review. Fake host membership and issue store;
+// no profile, network, or credential. Exercise the actual local-owner HTTP boundary.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { Readable } from 'node:stream'
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { registerReviews } from '../lib/reviews.js'
+import { StateStore } from '../lib/state.js'
+
+test('actions cannot cross a workspace, bypass owner admission, replay an old card or approve an empty change', async t => {
+  const f = fixture(t); f.add(1, {}); f.add(2, { review: { commitsAhead: 0 } }); f.add(3, { mergeIntent: {} })
+  const act = { sessionId: 'ordinary', repo: 'team/app', action: 'approve', revision: 'attempt-a', number: 1 }
+  for (const [extra, status] of [[{ number: 2 }, 409], [{ number: 3, action: 'retry' }, 409], [{ sessionId: 'other' }, 404], [{ revision: 'yesterday' }, 409], [{ actor: 'owner' }, 400]]) {
+    assert.equal((await f.post({ ...act, ...extra })).status, status)
+  }
+  assert.equal((await f.post(act, { origin: 'http://foreign.invalid' })).status, 403)
+  assert.equal(f.calls.length, 0); assert.equal((await f.post(act)).status, 200)
+  assert.deepEqual(f.calls, [['team/app', { number: 1, action: 'approve', revision: 'attempt-a' }, 'local']])
+  f.offline(); const { data } = await f.post({ sessionId: act.sessionId, action: 'list' })
+  assert.equal(data.pending.length, 3); assert.ok(data.pending.every(r => !r.canApprove && !r.canRetry))
+  assert.equal((await f.post(act)).status, 503)
+})
+
+function fixture(t) {
+  const path = realpathSync(mkdtempSync(join(tmpdir(), 'chronos-reviews-')))
+  t.after(() => rmSync(path, { recursive: true, force: true }))
+  const peer = { principal: { kind: 'owner' } }
+  let handler
+  const web = { connection: { browserPeer: peer, admit: () => ({ peer }), allowsRemoteAuthorities: false },
+    webServer: { host: '127.0.0.1', port: 4500, protocol: 'http:' },
+    workspaceRegistry: { list: () => [{ path, sessionIds: ['ordinary', 'issue-session'] }, { path: '/different', sessionIds: ['other'] }] },
+    on: (event, fn) => { assert.equal(event, 'connection/request'); handler = fn } }
+  const repo = { repo: 'team/app', path, enabled: true }, state = new StateStore(path)
+  const calls = [], engine = { state, reviewAction: async (cfg, body, actor) => { calls.push([cfg.repo, body, actor]); return { ok: true } } }
+  let live = engine
+  registerReviews({ inject: (deps, mount) => { assert.ok(deps.every(k => web[k])); mount(web) } }, { repos: [repo], storageDir: path }, () => live)
+  async function post(body, headers = {}) {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', url: '/api/dk-dsh-chronos/reviews',
+      socket: { remoteAddress: '127.0.0.1' }, headers: { host: '127.0.0.1:4500', 'content-type': 'application/json', 'x-dk-chronos': '1', ...headers } })
+    const out = {}; await handler(req, { writeHead: status => { out.status = status }, end: body => { out.data = JSON.parse(body) } }, assert.fail)
+    return out
+  }
+  const add = (number, fields) => state.putIssue(repo.repo, number, { title: `Issue ${number}`, workspacePath: path, phase: 'needs-decision',
+    revision: 'attempt-a', reasons: ['owner decision'], result: { testsPassed: true, summary: 'Repaired parser' },
+    review: { headSha: 'a'.repeat(40), baseBranch: 'main', commitsAhead: 1, verification: { status: 'not-run' } }, ...fields })
+  return { add, post, peer, calls, repo, offline: () => { live = undefined } }
+}
+
+test('ordinary and issue sessions see only evidence belonging to their original workspace', async t => {
+  const f = fixture(t)
+  f.add(1, { phase: 'awaiting-approval', privateField: 'private-value' }); f.add(2, { phase: 'done' })
+  f.add(3, { phase: 'failed', mergeReceipt: { trigger: 'auto', method: 'direct', baseBranch: 'main', at: '2026-10-01T00:00:00Z', verification: { status: 'passed', command: 'npm test' }, headSha: 'a'.repeat(40), sha: 'b'.repeat(40) } })
+  f.add(4, { workspacePath: '/moved' }); f.add(5, { workspacePath: undefined })
+  const receipt = { trigger: 'manual', method: 'pr', actor: 'maintainer', baseBranch: 'main', at: '2026-11-01T00:00:00Z', sha: 'b'.repeat(40), prNumber: 21 }
+  f.add(6, { mergeReceipt: { ...receipt, prUrl: 'https://github.com/team/app/pull/21' } }); f.add(7, { review: { prNumber: 21, prUrl: 'https://example.test/team/app/pull/21' } })
+  for (const sessionId of ['ordinary', 'issue-session']) {
+    const { data, status } = await f.post({ sessionId, action: 'list' }); assert.equal(status, 200)
+    assert.deepEqual(data.pending.map(r => r.number), [7, 1]); assert.equal(data.pending[0].prUrl, ''); assert.equal(data.pending[1].agentTest, 'passed'); assert.equal(data.pending[1].verification, 'not-run')
+    assert.deepEqual(data.merged.map(r => r.number), [6, 3]); assert.equal(data.merged[0].prUrl, 'https://github.com/team/app/pull/21'); assert.equal(data.merged[0].actor, 'maintainer'); assert.equal(data.merged[0].sha, 'b'.repeat(40)); assert.equal(data.merged[1].verification, 'passed'); assert.equal(data.merged[1].testCommand, 'npm test'); assert.doesNotMatch(JSON.stringify(data), /private-value/)
+  }
+  assert.deepEqual((await f.post({ sessionId: 'other', action: 'list' })).data, { tracked: false, pending: [], merged: [] })
+})

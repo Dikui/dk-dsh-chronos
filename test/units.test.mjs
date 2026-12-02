@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalizeConfig } from '../lib/config.js'
 import { parseCommand, issueNumberOf } from '../lib/commands.js'
-import { decide, readResult } from '../lib/policy.js'
+import { clearResult, decide, readResult } from '../lib/policy.js'
 import { JobQueue } from '../lib/queue.js'
 import { findSessionId, sessionArgs } from '../lib/session.js'
 import { buildPrompt } from '../lib/prompt.js'
@@ -71,6 +71,17 @@ test('policy: readResult is conservative about missing fields', () => {
   assert.equal(result.fixed, false)
 })
 
+test('a linked report file or report directory is not read or removed on retry', t => {
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'chronos-report-'))); t.after(() => rmSync(tmp, { recursive: true, force: true }))
+  const other = join(tmp, 'original'), wt = join(tmp, 'isolated'), dir = join(wt, '.chronos'), report = join(dir, 'result.json')
+  mkdirSync(other); mkdirSync(wt); const external = join(other, 'result.json'); writeFileSync(external, '{}')
+  for (const link of ['parent', 'leaf']) {
+    if (link === 'parent') symlinkSync(other, dir); else { mkdirSync(dir); symlinkSync(external, report) }
+    assert.match(readResult(report).error, /unsafe/); assert.throws(() => clearResult(report), /unsafe/)
+    assert.equal(readFileSync(external, 'utf8'), '{}'); rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('queue: dedupes keys, honours concurrency, serialises locks', async () => {
   const q = new JobQueue({ concurrency: 2 })
   let live = 0, peak = 0
@@ -91,9 +102,9 @@ test('queue: dedupes keys, honours concurrency, serialises locks', async () => {
 test('session: args and session id detection', () => {
   assert.deepEqual(sessionArgs({ profile: 'headless', permissionMode: 'workspace-write', addDirs: ['/g'], sessionId: 's1' }),
     ['--profile', 'headless', '--json', '--permission-mode', 'workspace-write', '--approval-policy', 'never', '--add-dir', '/g', '--session-id', 's1', '-'])
-  assert.equal(findSessionId({ type: 'start', sessionId: 'abc' }), 'abc')
-  assert.equal(findSessionId({ type: 'x', session: { id: 'def' } }), 'def')
-  assert.equal(findSessionId({ data: { note: 'saved session-9f8e7d' } }), 'session-9f8e7d')
+  assert.equal(findSessionId({ type: 'session', sessionId: 'abc' }), 'abc')
+  assert.equal(findSessionId({ type: 'x', session: { id: 'def' } }), '')
+  assert.equal(findSessionId({ data: { note: 'saved session-9f8e7d' } }), '')
   assert.equal(findSessionId({ type: 'token', text: 'hi' }), '')
 })
 
