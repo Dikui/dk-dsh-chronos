@@ -22,7 +22,8 @@ process.stdin.on('end', () => {
   const final = () => console.log(JSON.stringify({ type: 'final', sessionId: sid, reason: { kind: 'completed' } }))
   if (scenario === 'nothing') return final()
   const n = prompt.match(/issue #(\d+)/)?.[1] || prompt.match(/#(\d+)/)[1]
-  writeFileSync(`fix-${n}.txt`, scenario === 'breaktests' ? 'broken\n' : 'fixed\n')
+  const retryNote = prompt.match(/本次重试的补充说明[^\n]*\n(`{3,})text\n([\s\S]*?)\n\1(?:\n|$)/)?.[2]
+  writeFileSync(`fix-${n}.txt`, (scenario === 'breaktests' ? 'broken' : 'fixed') + (retryNote ? `\n${retryNote}` : '') + '\n')
   execFileSync('git', ['add', '.'])
   if (execFileSync('git', ['diff', '--cached', '--name-only'], { encoding: 'utf8' }).trim()) {
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', `fix #${n}`])

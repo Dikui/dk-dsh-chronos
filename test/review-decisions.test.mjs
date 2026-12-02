@@ -15,6 +15,14 @@ test('PR merge PUT includes the exact reviewed SHA and rejects a missing pin bef
   assert.deepEqual(calls, [{ url: 'https://api.github.com/repos/me/proj/pulls/41/merge', method: 'PUT', body: { merge_method: 'merge', sha } }])
 })
 
+test('issue discovery backfills open issues, then observes closures in the update window', async () => {
+  const states = [], gh = new GitHub({ token: 'fixture', fetch: async url => {
+    states.push(new URL(url).searchParams.get('state')); return { ok: true, text: async () => '[]' }
+  } })
+  await gh.listIssues('me/proj', ''); await gh.listIssues('me/proj', '2026-01-01T00:00:00Z')
+  assert.deepEqual(states, ['open', 'all'])
+})
+
 // Safety: never classify a lost response as an unambiguous rejection.
 test('git porcelain rejection and a disconnected push have distinct outcomes', async () => {
   const sha = 'a'.repeat(40)

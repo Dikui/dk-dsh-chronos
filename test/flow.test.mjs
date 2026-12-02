@@ -26,6 +26,7 @@ beforeEach(() => {
   dshLog = join(root, 'dsh.log')
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote])
   execFileSync('git', ['clone', '-q', remote, clone])
+  git(clone, 'config', 'user.name', 'Chronos Fixture'); git(clone, 'config', 'user.email', 'fixture@example.invalid')
   writeFileSync(join(clone, 'README'), 'hi\n')
   git(clone, 'add', '.')
   git(clone, 'commit', '-qm', 'init')
@@ -174,6 +175,8 @@ test('session asks for a decision -> needs-decision, nothing merged; /retry resu
   const next = c.state.getIssue('me/proj', 3)
   assert.equal(next.exitCode, 0, 'retry completed the second turn')
   assert.equal(next.retryNote, '用方案 A')
+  assert.match(git(remote, 'show', 'fix/issue-3:fix-3.txt'), /用方案 A/)
+  assert.equal(next.review.publishedSha, git(remote, 'rev-parse', 'fix/issue-3'))
   assert.equal(next.result.summary, 'analysis for #3')
 })
 
@@ -226,7 +229,8 @@ test('pr mode: trusted fix goes through a PR that is merged via the API', async 
   assert.equal(gh.pulls.length, 1)
   assert.equal(gh.pulls[0].state, 'merged')
   assert.equal(gh.pulls[0].head, 'fix/issue-8')
-  assert.match(gh.pulls[0].body, /Closes #8/)
+  assert.match(gh.pulls[0].body, /#8\b/)
+  assert.doesNotMatch(gh.pulls[0].body, /(?:clos(?:e[ds]?)|fix(?:e[ds])?|resolv(?:e[ds]?))\s+#/i)
 })
 
 // Plan 5: a 2xx response is not itself evidence of a merge.
@@ -322,6 +326,7 @@ test('rebased candidate failing verification preserves the reviewed head for ret
   assert.equal(c.state.getIssue(repo.repo, n).mergeReceipt, undefined)
   await c.queue.onIdle()
   const fresh = c.state.getIssue(repo.repo, n)
+  assert.equal(fresh.mergeVerification.status, 'failed'); assert.notEqual(fresh.mergeVerification.headSha, review.headSha)
   assert.deepEqual(await c.reviewAction(repo, { action: 'retry', number: n, revision: fresh.revision, note: 'adjust test' }, 'local'), { ok: true, action: 'retry', number: n })
   await c.queue.onIdle()
   assert.equal(c.state.getIssue(repo.repo, n).attempt, 2)
@@ -365,6 +370,17 @@ test('legacy done is not a receipt; verified legacy GitHub retry starts a fresh 
   assert.notEqual(rec.sessionId, 'old-unbound')
   assert.equal(rec.retryNote, 'reconsider')
   assert.equal(legacy.getIssue('me/proj', 25).mergeReceipt, undefined)
+})
+
+test('an externally closed issue leaves the pending list without becoming a merge', async () => {
+  const { c, gh } = setup(), number = 30
+  gh.openIssue(number, { title: '[fix] proposed', author: 'contributor' }); await cycle(c)
+  assert.equal(c.state.getIssue('me/proj', number).phase, 'awaiting-approval')
+  await gh.closeIssue('me/proj', number); gh.issues.get(number).updated_at = gh.tick()
+  await cycle(c)
+  const closed = c.state.getIssue('me/proj', number)
+  assert.equal(closed.phase, 'done'); assert.equal(closed.mergeReceipt, undefined)
+  assert.ok(existsSync(closed.worktree), 'external close never discards the proposed work')
 })
 
 test('target edits, dirty tree and displaced published ref cannot be approved', async () => {

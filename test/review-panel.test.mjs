@@ -53,11 +53,14 @@ test('ordinary and issue sessions see only evidence belonging to their original 
   f.add(1, { phase: 'awaiting-approval', privateField: 'private-value' }); f.add(2, { phase: 'done' })
   f.add(3, { phase: 'failed', mergeReceipt: { trigger: 'auto', method: 'direct', baseBranch: 'main', at: '2026-10-01T00:00:00Z', verification: { status: 'passed', command: 'npm test' }, headSha: 'a'.repeat(40), sha: 'b'.repeat(40) } })
   f.add(4, { workspacePath: '/moved' }); f.add(5, { workspacePath: undefined })
+  f.add(8, { error: 'private-error', reviewFailure: '候选提交复测失败。', mergeVerification: { status: 'failed', headSha: 'd'.repeat(40) } })
   const receipt = { trigger: 'manual', method: 'pr', actor: 'maintainer', baseBranch: 'main', at: '2026-11-01T00:00:00Z', sha: 'b'.repeat(40), prNumber: 21 }
   f.add(6, { mergeReceipt: { ...receipt, prUrl: 'https://github.com/team/app/pull/21' } }); f.add(7, { review: { prNumber: 21, prUrl: 'https://example.test/team/app/pull/21' } })
   for (const sessionId of ['ordinary', 'issue-session']) {
     const { data, status } = await f.post({ sessionId, action: 'list' }); assert.equal(status, 200)
-    assert.deepEqual(data.pending.map(r => r.number), [7, 1]); assert.equal(data.pending[0].prUrl, ''); assert.equal(data.pending[1].agentTest, 'passed'); assert.equal(data.pending[1].verification, 'not-run')
+    assert.deepEqual(data.pending.map(r => r.number), [8, 7, 1]); const [failed, pr, waiting] = data.pending
+    assert.ok(failed.reasons.includes('候选提交复测失败。')); assert.equal(failed.verificationSha, 'd'.repeat(40)); assert.equal(failed.headSha, 'a'.repeat(40)); assert.doesNotMatch(JSON.stringify(data), /private-error/)
+    assert.equal(pr.prUrl, ''); assert.equal(waiting.agentTest, 'passed'); assert.equal(waiting.verification, 'not-run')
     assert.deepEqual(data.merged.map(r => r.number), [6, 3]); assert.equal(data.merged[0].prUrl, 'https://github.com/team/app/pull/21'); assert.equal(data.merged[0].actor, 'maintainer'); assert.equal(data.merged[0].sha, 'b'.repeat(40)); assert.equal(data.merged[1].verification, 'passed'); assert.equal(data.merged[1].testCommand, 'npm test'); assert.doesNotMatch(JSON.stringify(data), /private-value/)
   }
   assert.deepEqual((await f.post({ sessionId: 'other', action: 'list' })).data, { tracked: false, pending: [], merged: [] })

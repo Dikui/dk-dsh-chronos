@@ -25,7 +25,7 @@ export class FakeGitHub {
   async getRepo() { return { owner: this.owner } }
   async ensureLabel() {}
   async listIssues(repo, since) {
-    return [...this.issues.values()].filter((i) => i.state === 'open' && (!since || i.updated_at >= since)).sort((a, b) => a.updated_at.localeCompare(b.updated_at))
+    return [...this.issues.values()].filter((i) => since ? i.updated_at >= since : i.state === 'open').sort((a, b) => a.updated_at.localeCompare(b.updated_at))
   }
   async listRepoComments(repo, since) {
     return this.comments.filter((c) => !since || c.updated_at >= since)
