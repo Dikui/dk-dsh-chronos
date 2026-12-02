@@ -1,0 +1,18 @@
+# Put this in the profile that stays running (e.g. ~/.dsh/profiles/desktop/cordis.patch.yml),
+# or pass it with: dsh --profile desktop --patch /abs/path/overlay.yml
+- id: dk-dsh-chronos
+  name: dk-dsh-chronos
+  config:
+    pollIntervalSec: 120
+    concurrency: 1
+    sessionProfile: headless
+    permissionMode: workspace-write
+    startFrom: now
+    repos:
+      - repo: your-name/your-repo
+        path: /Users/you/Project/your-repo
+        baseBranch: main
+        mergeMode: direct        # direct | pr | branch
+        testCommand: npm test
+        trustedAuthors: []       # repo creator is always trusted
+        excludeLabels: [wontfix]

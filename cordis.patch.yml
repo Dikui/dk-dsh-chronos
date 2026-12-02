@@ -1,0 +1,6 @@
+# dk-dsh-chronos bundle layer. Fill in `repos` in your profile's own
+# cordis.patch.yml (see overlay.example.yml); with no repos the plugin idles.
+- insert:
+    - id: dk-dsh-chronos
+      name: dk-dsh-chronos
+      config: {}

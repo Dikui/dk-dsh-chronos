@@ -1,0 +1,34 @@
+#!/usr/bin/env node
+// Stand-in for `dsh --profile headless --json ... -`. Reads the prompt from
+// stdin and acts on a scenario keyword in the issue title:
+//   [fix]      commit a fix and report success
+//   [decide]   commit a fix but ask for a decision
+//   [nothing]  write no result file
+//   [breaktests] commit a fix that makes the repo's test command fail
+import { execFileSync } from 'node:child_process'
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+
+const args = process.argv.slice(2)
+const sid = args.includes('--session-id') ? args[args.indexOf('--session-id') + 1] : `session-fake${Date.now()}`
+let prompt = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (c) => { prompt += c })
+process.stdin.on('end', () => {
+  if (process.env.FAKE_DSH_LOG) appendFileSync(process.env.FAKE_DSH_LOG, JSON.stringify({ args, cwd: process.cwd() }) + '\n')
+  console.log(JSON.stringify({ type: 'session.started', sessionId: sid }))
+  const resultPath = prompt.match(/写到 `([^`]+result\.json)`/)[1]
+  const scenario = (prompt.match(/\[(fix|decide|nothing|breaktests)\]/) || [])[1] || 'fix'
+  if (scenario === 'nothing') return
+  const n = prompt.match(/issue #(\d+)/)?.[1] || prompt.match(/#(\d+)/)[1]
+  writeFileSync(`fix-${n}.txt`, scenario === 'breaktests' ? 'broken\n' : 'fixed\n')
+  execFileSync('git', ['add', '.'])
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', `fix #${n}`])
+  mkdirSync(dirname(resultPath), { recursive: true })
+  writeFileSync(resultPath, JSON.stringify({
+    classification: 'bug', reproduced: true, reproduction: 'test x', fixed: true, testsPassed: true,
+    publicApiChanged: false, needsDecision: scenario === 'decide', decisionReason: scenario === 'decide' ? '方案 A 还是 B' : '',
+    summary: `analysis for #${n}`,
+  }))
+  console.log(JSON.stringify({ type: 'done' }))
+})
