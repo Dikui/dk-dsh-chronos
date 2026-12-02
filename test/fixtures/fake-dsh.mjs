@@ -26,7 +26,7 @@ process.stdin.on('end', () => {
   writeFileSync(`fix-${n}.txt`, (scenario === 'breaktests' ? 'broken' : 'fixed') + (retryNote ? `\n${retryNote}` : '') + '\n')
   execFileSync('git', ['add', '.'])
   if (execFileSync('git', ['diff', '--cached', '--name-only'], { encoding: 'utf8' }).trim()) {
-    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', `fix #${n}`])
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', `Repair issue #${n}`])
   }
   mkdirSync(dirname(resultPath), { recursive: true })
   writeFileSync(resultPath, JSON.stringify({

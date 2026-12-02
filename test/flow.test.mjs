@@ -230,7 +230,7 @@ test('pr mode: trusted fix goes through a PR that is merged via the API', async 
   assert.equal(gh.pulls[0].state, 'merged')
   assert.equal(gh.pulls[0].head, 'fix/issue-8')
   assert.match(gh.pulls[0].body, /#8\b/)
-  assert.doesNotMatch(gh.pulls[0].body, /(?:clos(?:e[ds]?)|fix(?:e[ds])?|resolv(?:e[ds]?))\s+#/i)
+  assert.doesNotMatch(`${gh.pulls[0].title}\n${gh.pulls[0].body}`, /\b(?:close[ds]?|fix(?:es|ed)?|resolve[ds]?)\s+#/i)
 })
 
 // Plan 5: a 2xx response is not itself evidence of a merge.
