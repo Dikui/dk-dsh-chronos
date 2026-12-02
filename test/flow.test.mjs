@@ -33,6 +33,23 @@ beforeEach(() => {
 })
 
 function setup(repoOverrides = {}, globalOverrides = {}, gh = new FakeGitHub()) {
+  // Fake GitHub names this fixture's bare repo as its canonical clone URL.
+  gh.getRepo = async () => ({ owner: gh.owner, clone_url: remote })
+  const addComment = gh.addComment.bind(gh)
+  gh.addComment = async (...args) => { await addComment(...args); return gh.comments.at(-1) }
+  // Model GitHub's PR detail and merge response, including its SHA precondition.
+  gh.getPull = async (repo, n) => {
+    const p = gh.pulls.find(p => p.number === n)
+    return { ...p, merged: p.state === 'merged', merge_commit_sha: p.mergeSha,
+      head: { ref: p.head, sha: git(remote, 'rev-parse', p.head), repo: { full_name: repo } },
+      base: { ref: p.base, repo: { full_name: repo } } }
+  }
+  gh.mergePull = async (repo, n, sha) => {
+    const p = gh.pulls.find(p => p.number === n)
+    assert.equal((await gh.getPull(repo, n)).head.sha, sha)
+    p.state = 'merged'; p.mergeSha = 'b'.repeat(40)
+    return { merged: true, sha: p.mergeSha }
+  }
   process.env.FAKE_DSH_LOG = dshLog
   const config = normalizeConfig({
     storageDir: join(root, 'store'),
@@ -61,6 +78,12 @@ test('trusted author: reproduced + fixed -> merged into main, issue closed, work
   await c.setupRepo(c.config.repos[0])
   gh.openIssue(1, { title: '[fix] crash on empty input', author: 'me' })
   await cycle(c)
+  const rec = c.state.getIssue('me/proj', 1)
+  assert.equal(rec.mergeReceipt?.sha, git(remote, 'rev-parse', 'main'), 'receipt names the observed remote commit')
+  assert.equal(rec.mergeReceipt.headSha, rec.review.headSha)
+  assert.equal(rec.mergeReceipt.trigger, 'auto')
+  assert.equal(rec.mergeReceipt.source, 'policy')
+  assert.equal(rec.mergeReceipt.method, 'direct')
   assert.ok(remoteHas('fix-1.txt'), 'fix pushed to main')
   assert.equal(gh.issues.get(1).state, 'closed')
   assert.deepEqual(gh.labelsOf(1), ['chronos:done'])
@@ -70,6 +93,37 @@ test('trusted author: reproduced + fixed -> merged into main, issue closed, work
   assert.ok(!remoteBranches().includes('fix/issue-1'))
   // The session's result file never lands in a commit.
   assert.ok(!remoteHas('.chronos/result.json'))
+})
+
+// Plan 4 [medium/spec]: only the plugin's own verification is review evidence.
+test('review evidence pins one attempt and distinguishes not-run from passed', async () => {
+  const { c, gh } = setup({ testCommand: '' })
+  gh.openIssue(14, { title: '[fix] report', author: 'stranger' })
+  await cycle(c)
+  const { review, revision, attempt } = c.state.getIssue('me/proj', 14)
+  assert.equal(attempt, 1)
+  assert.ok(revision)
+  assert.equal(review.headSha, git(clone, 'ls-remote', 'origin', 'refs/heads/fix/issue-14').split('\t')[0])
+  assert.equal(review.baseBranch, 'main')
+  assert.equal(review.verification.status, 'not-run')
+  assert.equal(review.commitsAhead, 1)
+})
+
+// Plan 4: clients cannot choose the checkout/ref, or retry a different proposal.
+test('[medium/spec] review action rejects a displaced worktree and stale revisions without changing the target', async () => {
+  const { c, gh, config } = setup()
+  gh.openIssue(15, { title: '[fix] pending', author: 'stranger' })
+  await cycle(c)
+  const { revision, worktree } = c.state.getIssue('me/proj', 15)
+  const input = { action: 'approve', number: 15, revision }
+  const repo = config.repos[0]
+  await assert.rejects(c.reviewAction(repo, { ...input, revision: 'stale' }, 'local'), { status: 409 })
+  git(worktree, 'switch', '-qc', 'other')
+  await assert.rejects(c.reviewAction(repo, input, 'local'), { status: 409 })
+  await assert.rejects(c.reviewAction(repo, { ...input, action: 'retry' }, 'local'), { status: 409 })
+  assert.equal(c.state.getIssue('me/proj', 15).phase, 'awaiting-approval')
+  assert.equal(remoteBranches().includes('other'), false)
+  assert.ok(!remoteHas('fix-15.txt'))
 })
 
 test('other author: fix pushed to branch, waits; untrusted /approve ignored, owner /approve merges', async () => {
@@ -90,6 +144,7 @@ test('other author: fix pushed to branch, waits; untrusted /approve ignored, own
   await cycle(c)
   assert.ok(remoteHas('fix-2.txt'))
   assert.equal(gh.issues.get(2).state, 'closed')
+  assert.equal(c.state.getIssue('me/proj', 2).mergeReceipt.source, 'github')
   assert.deepEqual(gh.labelsOf(2), ['chronos:done'])
 })
 
@@ -128,6 +183,10 @@ test('no result file or failing tests -> needs-decision with reasons', async () 
   gh.openIssue(5, { title: '[nothing] vague', author: 'me' })
   gh.openIssue(6, { title: '[breaktests] risky', author: 'me' })
   await cycle(c)
+  const rec = c.state.getIssue('me/proj', 5)
+  await assert.rejects(c.reviewAction(c.config.repos[0], { action: 'approve', number: 5, revision: rec.revision }, 'local'), { status: 409 })
+  assert.equal(rec.review.verification.status, 'not-run')
+  assert.equal(c.state.getIssue('me/proj', 6).review.verification.status, 'failed')
   assert.match(gh.botComments(5).at(-1).body, /session wrote no result file/)
   assert.match(gh.botComments(6).at(-1).body, /插件复跑测试命令失败/)
   assert.ok(!remoteHas('fix-6.txt'))
@@ -160,6 +219,49 @@ test('pr mode: trusted fix goes through a PR that is merged via the API', async 
   assert.match(gh.pulls[0].body, /Closes #8/)
 })
 
+// Plan 5: a 2xx response is not itself evidence of a merge.
+test('[medium/spec] merged:false never closes an issue or records a successful merge', async () => {
+  const { c, gh, config } = setup({ mergeMode: 'pr' })
+  gh.openIssue(16, { title: '[fix] refused', author: 'stranger' })
+  await cycle(c)
+  gh.mergePull = async () => ({ merged: false, sha: 'b'.repeat(40) })
+  const rec = c.state.getIssue('me/proj', 16)
+  await assert.rejects(c.reviewAction(config.repos[0], { action: 'approve', revision: rec.revision, number: 16 }, 'local'), { status: 409 })
+  assert.equal(gh.issues.get(16).state, 'open')
+  assert.equal(c.state.getIssue('me/proj', 16).mergeReceipt, undefined)
+})
+
+// Plan 5 [medium/regression]: durable intent survives loss of the success response.
+for (const mode of ['direct', 'pr']) test(`restart reconciles ${mode} without repeating remote merge`, async () => {
+  const { c, gh, config } = setup({ mergeMode: mode })
+  const repo = config.repos[0], n = 19
+  gh.openIssue(n, { title: '[fix] lost acknowledgment', author: 'stranger' })
+  await cycle(c)
+  let sideEffects = 0
+  const loseResponse = (obj, method) => {
+    const original = obj[method].bind(obj)
+    obj[method] = async (...args) => {
+      assert.ok(new StateStore(config.storageDir).getIssue(repo.repo, n).mergeIntent)
+      await original(...args); sideEffects++; throw new Error('connection lost after write')
+    }
+  }
+  if (mode === 'direct') loseResponse(c.git, 'pushToBase')
+  else loseResponse(gh, 'mergePull')
+  const { revision, review } = c.state.getIssue(repo.repo, n)
+  await assert.rejects(c.reviewAction(repo, { action: 'approve', number: n, revision }, 'local'))
+  await c.stop()
+  const restarted = new Chronos({ ...c, state: new StateStore(config.storageDir), queue: new JobQueue() })
+  await restarted.start(); await restarted.queue.onIdle(); await restarted.stop()
+  assert.equal(sideEffects, 1)
+  const rec = restarted.state.getIssue(repo.repo, n)
+  assert.equal(rec.phase, 'done')
+  assert.equal(rec.mergeReceipt.trigger, 'manual')
+  assert.equal(rec.mergeReceipt.headSha, review.headSha)
+  assert.equal(rec.mergeReceipt.sha, mode === 'direct' ? git(remote, 'rev-parse', 'main') : 'b'.repeat(40))
+  assert.equal(gh.issues.get(n).state, 'closed')
+  assert.equal(sideEffects, 1)
+})
+
 test('branch mode: even the owner waits for /approve', async () => {
   const { c, gh } = setup({ mergeMode: 'branch' })
   await c.setupRepo(c.config.repos[0])
@@ -190,6 +292,127 @@ test('main moved meanwhile: fix is rebased, re-tested and pushed', async () => {
   await cycle(c)
   assert.ok(remoteHas('fix-10.txt'))
   assert.ok(remoteHas('other.txt'))
+  const { review, mergeReceipt } = c.state.getIssue('me/proj', 10)
+  assert.notEqual(mergeReceipt.sha, review.headSha)
+  assert.equal(mergeReceipt.verification.headSha, mergeReceipt.sha)
+  assert.equal(mergeReceipt.verification.status, 'passed')
+})
+
+// Plan 4/5 [medium/spec]: preparing a different base must not move the review branch.
+test('rebased candidate failing verification preserves the reviewed head for retry', async () => {
+  const { c, gh, config } = setup({ testCommand: 'test ! -e incompatible' })
+  const repo = config.repos[0], n = 20
+  gh.openIssue(n, { title: '[fix] changing base', author: 'stranger' })
+  await cycle(c)
+  const { revision, worktree, review } = c.state.getIssue(repo.repo, n)
+  writeFileSync(join(clone, 'incompatible'), '\n')
+  git(clone, 'add', 'incompatible'); git(clone, 'commit', '-qm', 'base advanced'); git(clone, 'push', '-q', 'origin', 'HEAD:main')
+  await assert.rejects(c.reviewAction(repo, { action: 'approve', number: n, revision }, 'local'), { status: 409 })
+  assert.equal(git(worktree, 'rev-parse', 'HEAD'), review.headSha)
+  assert.equal(c.state.getIssue(repo.repo, n).mergeReceipt, undefined)
+  await c.queue.onIdle()
+  const fresh = c.state.getIssue(repo.repo, n)
+  assert.deepEqual(await c.reviewAction(repo, { action: 'retry', number: n, revision: fresh.revision, note: 'adjust test' }, 'local'), { ok: true, action: 'retry', number: n })
+  await c.queue.onIdle()
+  assert.equal(c.state.getIssue(repo.repo, n).attempt, 2)
+})
+
+// Plan 4: a command is for the proposal on screen when the maintainer made it.
+test('old GitHub review comments cannot approve an attempt prepared after they were written', async () => {
+  const { c, gh, config } = setup()
+  const repo = config.repos[0], n = 23
+  gh.openIssue(n, { title: '[fix] outdated command', author: 'stranger' })
+  await cycle(c)
+  gh.userComment(n, 'me', '/approve')
+  gh.tick()
+  const rec = c.state.getIssue(repo.repo, n)
+  await c.reviewAction(repo, { action: 'retry', number: n, revision: rec.revision }, 'local')
+  await c.queue.onIdle()
+  await cycle(c)
+  assert.equal(c.state.getIssue(repo.repo, n).mergeReceipt, undefined)
+  assert.equal(gh.issues.get(n).state, 'open')
+})
+
+// Plan 4/5: old phases never prove a merge. Only a freshly authorised,
+// verified legacy retry may regenerate a proposal for the GUI.
+test('legacy done is not a receipt; verified legacy GitHub retry starts a fresh session', async () => {
+  const { c, gh, config } = setup()
+  gh.openIssue(24, { title: '[fix] pending', author: 'stranger' })
+  await cycle(c)
+  const { worktree, branch } = c.state.getIssue('me/proj', 24)
+  const legacy = new StateStore(join(root, 'legacy'))
+  legacy.putIssue('me/proj', 24, { phase: 'awaiting-approval', worktree, branch, sessionId: 'old-unbound' })
+  legacy.putIssue('me/proj', 25, { phase: 'done' })
+  legacy.setCursor('me/proj', { startedAt: '2025-01-01', commentsSince: '2025-01-01' })
+  c.state = legacy
+  gh.userComment(24, 'me', '/approve')
+  await cycle(c)
+  assert.equal(gh.issues.get(24).state, 'open')
+  gh.userComment(24, 'me', '/retry reconsider')
+  await cycle(c)
+  const rec = legacy.getIssue(config.repos[0].repo, 24)
+  assert.ok(rec.revision && rec.review.headSha)
+  assert.notEqual(rec.sessionId, 'old-unbound')
+  assert.equal(rec.retryNote, 'reconsider')
+  assert.equal(legacy.getIssue('me/proj', 25).mergeReceipt, undefined)
+})
+
+test('target edits, dirty tree and displaced published ref cannot be approved', async () => {
+  const { c, gh, config } = setup(), repo = config.repos[0]
+  gh.openIssue(26, { title: '[fix] pending', author: 'stranger' })
+  await cycle(c)
+  const rec = c.state.getIssue(repo.repo, 26), original = git(remote, 'rev-parse', 'main')
+  const approve = override => c.reviewAction({ ...repo, ...override }, { action: 'approve', number: 26, revision: c.state.getIssue(repo.repo, 26).revision }, 'local')
+  await assert.rejects(approve({ baseBranch: 'other-base' }), { status: 409 })
+  await c.queue.onIdle()
+  await assert.rejects(approve({ path: rec.worktree }), { status: 409 })
+  await c.queue.onIdle()
+  writeFileSync(join(rec.worktree, 'valuable.txt'), 'do not discard')
+  await assert.rejects(approve({}), { status: 409 }); await c.queue.onIdle()
+  assert.equal(readFileSync(join(rec.worktree, 'valuable.txt'), 'utf8'), 'do not discard')
+  git(remote, 'update-ref', 'refs/heads/fix/issue-26', original, rec.review.headSha)
+  await assert.rejects(approve({}), { status: 409 })
+  assert.equal(git(remote, 'rev-parse', 'main'), original)
+})
+
+test('double click cannot land twice; comment failure after merge leaves a durable receipt', async () => {
+  const { c, gh, config } = setup(), repo = config.repos[0]
+  gh.openIssue(27, { title: '[fix] double', author: 'stranger' }); await cycle(c)
+  const { revision } = c.state.getIssue(repo.repo, 27), input = { action: 'approve', number: 27, revision }
+  const addComment = gh.addComment.bind(gh)
+  gh.addComment = async (...args) => {
+    assert.ok(new StateStore(config.storageDir).getIssue(repo.repo, 27).mergeReceipt)
+    await addComment(...args); throw new Error('success acknowledgment lost')
+  }
+  const outcomes = await Promise.allSettled([c.reviewAction(repo, input, 'local'), c.reviewAction(repo, input, 'local')])
+  assert.deepEqual(outcomes.map(r => r.status), ['fulfilled', 'rejected'])
+  assert.equal(outcomes[1].reason.status, 409)
+  await c.stop()
+  const restarted = new Chronos({ ...c, state: new StateStore(config.storageDir), queue: new JobQueue() })
+  await restarted.start(); await restarted.queue.onIdle(); await restarted.stop()
+  const rec = restarted.state.getIssue(repo.repo, 27)
+  assert.equal(rec.mergeReceipt.actor, 'local')
+  assert.equal(rec.mergeReceipt.source, 'gui')
+  assert.equal(rec.finishPending, false)
+  assert.equal(gh.botComments(27).filter(comment => comment.body.includes('chronos-merged:')).length, 1)
+})
+
+test('unverified direct push cannot mark done, retry or repeat push on restart', async () => {
+  const { c, gh, config } = setup(), repo = config.repos[0]
+  gh.openIssue(28, { title: '[fix] unverifiable', author: 'me' })
+  let pushes = 0
+  c.git.pushToBase = async () => { pushes++; return { ok: true } }
+  await cycle(c)
+  const rec = c.state.getIssue(repo.repo, 28)
+  assert.equal(rec.phase, 'needs-decision'); assert.ok(rec.mergeIntent); assert.equal(rec.mergeReceipt, undefined)
+  await c.stop()
+  const restarted = new Chronos({ ...c, state: new StateStore(config.storageDir), queue: new JobQueue() })
+  await restarted.start(); await restarted.queue.onIdle()
+  await assert.rejects(restarted.reviewAction(repo, { number: 28, revision: rec.revision, action: 'retry' }, 'local'), { status: 409 })
+  await restarted.stop()
+  assert.equal(pushes, 1)
+  assert.equal(gh.issues.get(28).state, 'open')
+  assert.ok(!remoteHas('fix-28.txt'))
 })
 
 test('restart: an issue left in working is picked up again', async () => {

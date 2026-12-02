@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { GitHub } from '../lib/github.js'
+import { Git } from '../lib/git.js'
+
+// Plan 4/5 [small/spec]: the SHA pin must reach the actual wire adapter.
+test('PR merge PUT includes the exact reviewed SHA and rejects a missing pin before fetch', async () => {
+  const calls = [], sha = 'a'.repeat(40)
+  const gh = new GitHub({ token: 'fixture', fetch: async (url, opts) => {
+    calls.push({ url, method: opts.method, body: JSON.parse(opts.body) })
+    return { ok: true, text: async () => JSON.stringify({ merged: true, sha: 'b'.repeat(40) }) }
+  } })
+  assert.throws(() => gh.mergePull('me/proj', 41), /head SHA/)
+  await gh.mergePull('me/proj', 41, sha)
+  assert.deepEqual(calls, [{ url: 'https://api.github.com/repos/me/proj/pulls/41/merge', method: 'PUT', body: { merge_method: 'merge', sha } }])
+})
+
+// Safety: never classify a lost response as an unambiguous rejection.
+test('git porcelain rejection and a disconnected push have distinct outcomes', async () => {
+  const sha = 'a'.repeat(40)
+  const push = stdout => new Git({ exec: async () => { throw Object.assign(new Error('failed'), { stdout }) } }).pushToBase('/fixture', 'origin', 'main', sha)
+  assert.equal((await push(`!\t${sha}:refs/heads/main\t[rejected] (non-fast-forward)\n`)).rejected, true)
+  assert.equal((await push('fatal: cannot connect')).rejected, false)
+})
