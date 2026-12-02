@@ -1,0 +1,91 @@
+// small / spec — Native navigation and the revisioned Chronos repository panel contract.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import vm from 'node:vm'
+
+const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+const id = 'dk-dsh-chronos'
+const entry = { repo: 'acme/example', path: '/work/example', baseBranch: 'main', mergeMode: 'branch' }
+const snapshot = { repos: [{ ...entry, enabled: false }], revision: 'abc' }
+
+// Stand-ins for the installed loader, slot registry, locale and HTTP service.
+// This exercises registration and the main slot's injected API; it does not render a page.
+function mount(respond = () => { throw new Error('Registration must not access configuration') }) {
+  const slots = new Map(), requests = []
+  let module, messages, language = 'en'
+  vm.runInNewContext(client, {
+    window: { __ModuleLoader__: { load: value => { module = value } } },
+    fetch: async (url, options) => {
+      assert.equal(url, '/api/dk-dsh-chronos/repos')
+      assert.equal(options.method, 'POST')
+      assert.deepEqual(Object.fromEntries(new Headers(options.headers)), { 'content-type': 'application/json', 'x-dk-chronos': '1' })
+      const payload = JSON.parse(options.body)
+      requests.push(payload)
+      const { status = 200, json } = respond(payload)
+      return { ok: status < 300, status, json: async () => json }
+    },
+  })
+  assert.equal(module.id, id)
+  const plugin = module.factory(name => { assert.equal(name, 'react'); return {} })
+  plugin.apply({
+    effect: callback => callback(),
+    locale: {
+      register(ns, value) { assert.equal(ns, id); messages = value },
+      bind(ns) { assert.equal(ns, id); return key => messages[language][key] },
+    },
+    slots: {
+      inject: (_slot, register) => register(),
+      register(options, component) { slots.set(options.name, options); assert.equal(typeof component, 'function') },
+    },
+  })
+  return { slots, messages, requests, setLanguage: value => { language = value }, api: slots.get('main').inject().repositories }
+}
+
+test('Chronos contributes one localized native navigation entry without touching configuration', () => {
+  const { slots, messages, requests, setLanguage } = mount()
+  assert.deepEqual([...slots.keys()].sort(), ['main', 'sidebar.panellist'])
+  assert.equal(slots.get('main').key, id)
+  assert.equal(slots.get('main').locale, id)
+  const nav = slots.get('sidebar.panellist')
+  assert.equal(nav.id, id)
+  assert.deepEqual(Object.keys(messages.en).sort(), Object.keys(messages.zh).sort())
+  for (const lang of ['en', 'zh']) {
+    setLanguage(lang)
+    const { meta } = JSON.parse(readFileSync(new URL(`../locale/${lang}.json`, import.meta.url)))
+    assert.equal(nav.label(), meta.title)
+    assert.ok(meta.description)
+  }
+  assert.deepEqual(requests, [])
+})
+
+test('Loading a repository snapshot sends only the list action', async () => {
+  const { api, requests } = mount(() => ({ json: snapshot }))
+  assert.deepEqual(await api.list(), snapshot)
+  assert.deepEqual(requests, [{ action: 'list' }])
+})
+
+test('An explicit repository change sends only its editable fields and displayed revision', async () => {
+  const { api, requests } = mount(() => ({ json: snapshot }))
+  const { repo, ...settings } = entry
+  const original = { ...entry, enabled: true, unrelated: 'must not be sent' }
+  const revision = snapshot.revision
+  for (const action of ['add', 'edit', 'enable', 'pause', 'remove']) assert.deepEqual(await api.save(action, original, revision), snapshot)
+  assert.deepEqual(requests, [
+    { action: 'add', value: entry, revision }, { action: 'edit', repo, value: settings, revision },
+    { action: 'toggle', repo, enabled: true, revision }, { action: 'toggle', repo, enabled: false, revision }, { action: 'remove', repo, revision },
+  ])
+})
+
+test('A stale revision is reported to the editor without replaying the change', async () => {
+  const { api, requests } = mount(() => ({ status: 409, json: { error: 'Settings changed.' } }))
+  await assert.rejects(api.save('remove', entry, 'old'), { status: 409, message: 'Settings changed.' })
+  assert.equal(requests.length, 1)
+})
+
+test('Invalid host responses are not shown as an empty or successful repository list', async () => {
+  for (const json of [null, { repos: [] }, { revision: '', repos: [null] }, { revision: 'v', repos: [{ ...entry, enabled: 'false' }] }]) {
+    const { api } = mount(() => ({ json }))
+    await assert.rejects(api.list())
+  }
+})

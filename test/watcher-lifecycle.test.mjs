@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setImmediate as nextTurn } from 'node:timers/promises'
+import { test } from 'node:test'
+import { Chronos } from '../lib/chronos.js'
+import { normalizeConfig } from '../lib/config.js'
+import { JobQueue } from '../lib/queue.js'
+import { StateStore } from '../lib/state.js'
+import { registerWatcher } from '../lib/watcher-lifecycle.js'
+import { FakeGitHub } from './fixtures/fake-github.mjs'
+
+// Source: sidebar repository management — config edits replace a live watcher.
+function gate() {
+  let resolve
+  const promise = new Promise((done) => { resolve = done })
+  return { promise, resolve }
+}
+const logger = { info() {}, warn() {}, error: assert.fail }
+const config = (storageDir) => normalizeConfig({ storageDir, repos: [{ repo: 'me/proj', path: '/fake/proj' }] })
+
+// Fake Cordis effect scope and watcher; no network or profile writes.
+test('[small/spec] config reload waits for the previous watcher to drain, skipping superseded configs', async () => {
+  const finished = gate(), active = []
+  const c = config('/fake/store')
+  function install(name) {
+    let dispose
+    registerWatcher({ effect: fn => { dispose = fn() } }, c, logger, async () => {
+      active.push(name)
+      return { start() {}, stop: () => finished.promise }
+    })
+    return dispose
+  }
+  const first = install('first')
+  await nextTurn()
+  first()
+  install('superseded')()
+  const last = install('last')
+  await nextTurn()
+  assert.deepEqual(active, ['first'])
+  finished.resolve()
+  await nextTurn()
+  assert.deepEqual(active, ['first', 'last'])
+  last()
+})
+
+test('[small/regression] stopping during startup never schedules another poll', async (t) => {
+  const fetched = gate(), release = gate()
+  const github = new FakeGitHub()
+  github.getRepo = async () => { fetched.resolve(); await release.promise; return { owner: github.owner } }
+  const c = new Chronos({ config: config('/fake/store'), github, queue: new JobQueue(), logger })
+  const interval = t.mock.method(globalThis, 'setInterval', () => { throw new Error('disposed watcher scheduled a poll') })
+  const started = c.start()
+  await fetched.promise
+  const draining = c.stop()
+  release.resolve()
+  await Promise.all([started, draining])
+  assert.equal(interval.mock.callCount(), 0)
+})
+
+test('[medium/regression] an approval still queued at config reload is delivered once after restart', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'chronos-config-reload-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const c = config(dir)
+  const repo = c.repos[0], github = new FakeGitHub(), finishJob = gate()
+  const makeWatcher = () => new Chronos({ config: c, github, state: new StateStore(c.storageDir), queue: new JobQueue(), logger })
+  const before = makeWatcher()
+  before.state.setCursor(repo.repo, { startedAt: '2025-01-01', commentsSince: '2025-01-01' })
+  before.state.putIssue(repo.repo, 12, { phase: 'awaiting-approval', worktree: '/fake/worktree' })
+  github.userComment(12, 'me', '/approve')
+  github.userComment(12, 'me', 'later, unrelated comment')
+  before.queue.push('another-issue', () => finishJob.promise)
+  await before.pollAll()
+  const stopped = before.stop()
+  finishJob.resolve()
+  await stopped
+
+  const after = makeWatcher()
+  // No commits triggers the normal approval reply without performing a git operation.
+  after.git = { commitsAhead: async () => 0 }
+  github.openIssue(12, { title: 'demo' })
+  await after.pollAll()
+  await after.queue.onIdle()
+  await after.pollAll()
+  await after.queue.onIdle()
+  assert.equal(github.botComments(12).length, 1)
+  await after.stop()
+})

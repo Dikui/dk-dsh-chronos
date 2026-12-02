@@ -1,0 +1,231 @@
+// Browser entry: no requests or configuration changes during registration.
+window.__ModuleLoader__.load({
+  id: 'dk-dsh-chronos',
+  factory(require) {
+    const { createElement: h, useCallback, useEffect, useRef, useState } = require('react')
+    const ID = 'dk-dsh-chronos'
+    const modes = ['branch', 'direct', 'pr']
+    const messages = {
+      en: {
+        title: 'Chronos', repositories: 'Repositories', intro: 'Choose where Chronos handles GitHub issues. Enabled and paused refer to saved settings, not live activity.',
+        add: 'Add repository', edit: 'Edit', pause: 'Pause', enable: 'Enable', remove: 'Remove', refresh: 'Refresh', cancel: 'Cancel', save: 'Save changes',
+        loading: 'Loading repositories…', saving: 'Saving changes…', saved: 'Repository settings saved.', retry: 'Reload list',
+        empty: 'No repositories configured', emptyHint: 'Add a repository that already has a local checkout. It will stay paused until you enable it.',
+        enabled: 'Enabled', paused: 'Paused', repo: 'GitHub repository (owner/name)', path: 'Local checkout path', baseBranch: 'Base branch', mergeMode: 'Merge mode',
+        pathHint: 'Absolute path to the matching checkout on the DSH host.',
+        branch: 'Branch · approval required', direct: 'Direct push', pr: 'Pull request',
+        branchHint: 'Push the fix branch and wait for approval before merging.', directHint: 'Eligible trusted fixes can be pushed directly to the base branch.', prHint: 'Eligible trusted fixes can be merged automatically through a pull request.',
+        addHint: 'A new repository starts paused.', editTitle: 'Edit {repo}', editHint: 'Wait for outstanding tasks to finish before changing these settings.',
+        pauseTitle: 'Pause {repo}?', pauseHint: 'Stop picking up new work for this repository. Work already in progress may finish.',
+        enableTitle: 'Enable {repo}?', enableHint: 'Chronos can pick up issues and start local DSH sessions for this repository.',
+        removeTitle: 'Remove {repo}?', removeHint: 'Remove this entry from the configuration, not the local checkout or GitHub repository. Work already in progress may finish.',
+        failed: 'Could not load the repository list.', rejected: 'Could not save these settings.', localOnly: 'Use the local owner’s DSH window with remote access disabled to manage repositories.',
+        stale: 'Settings changed elsewhere. Reload the list and review the latest version before trying again. Reloading discards this draft.',
+        uncertain: 'The save could not be confirmed. Reload the list to check the saved settings before trying again. Reloading discards this draft.',
+      },
+      zh: {
+        title: 'Chronos 议题自愈', repositories: '仓库', intro: '选择由 Chronos 处理 GitHub 议题的仓库。“已启用”和“已暂停”表示已保存的配置，不代表实时运行状态。',
+        add: '添加仓库', edit: '编辑', pause: '暂停', enable: '启用', remove: '移除', refresh: '刷新', cancel: '取消', save: '保存更改',
+        loading: '正在读取仓库…', saving: '正在保存更改…', saved: '仓库配置已保存。', retry: '重新加载列表',
+        empty: '尚未配置仓库', emptyHint: '添加一个已检出到本地的仓库。新仓库默认暂停，需手动启用。',
+        enabled: '已启用', paused: '已暂停', repo: 'GitHub 仓库（owner/name）', path: '本地检出路径', baseBranch: '基线分支', mergeMode: '合入方式',
+        pathHint: '填写 DSH 主机上此仓库检出目录的绝对路径。',
+        branch: '推送分支 · 需审批', direct: '直接推送', pr: '拉取请求',
+        branchHint: '推送修复分支，等待审批后再合入。', directHint: '符合条件的可信修复可直接推送到基线分支。', prHint: '符合条件的可信修复可通过拉取请求自动合入。',
+        addHint: '新仓库默认暂停。', editTitle: '编辑 {repo}', editHint: '请等尚未结束的任务完成后，再修改这些设置。',
+        pauseTitle: '暂停 {repo}？', pauseHint: '停止接收此仓库的新任务。已开始的任务仍可能继续执行至完成。',
+        enableTitle: '启用 {repo}？', enableHint: 'Chronos 将可处理此仓库的议题，并启动本地 DSH 会话。',
+        removeTitle: '移除 {repo}？', removeHint: '仅从配置中移除该条目，不会删除本地检出目录或 GitHub 仓库。已开始的任务仍可能继续执行至完成。',
+        failed: '无法读取仓库列表。', rejected: '无法保存这些设置。', localOnly: '请在禁用远程访问后，通过本机所有者的 DSH 界面管理仓库。',
+        stale: '仓库配置已在别处更改。请重新加载列表，核对最新配置后再操作。重新加载将放弃本次草稿。',
+        uncertain: '无法确认更改是否已保存。请重新加载列表，核对已保存的设置后再操作。重新加载将放弃本次草稿。',
+      },
+    }
+
+    // Match the host Plugin Manager type scale; the native sidebar owns its own label.
+    const css = `
+.dk-chronos {box-sizing:border-box; width:100%; height:100%; min-width:0; min-height:0; overflow:auto; color:var(--dsw-alias-label-primary); background:var(--dsw-alias-bg-base); font:inherit; font-size:13px; line-height:1.5; overflow-wrap:anywhere}
+.dk-chronos *, .dk-chronos *::before {box-sizing:border-box}
+.dk-chronos [hidden] {display:none !important}
+.dk-chronos .dc-page {max-width:56rem; margin:auto; padding:clamp(1rem,4%,2.75rem); padding-top:calc(var(--dsh-frame-top-clearance,0px) + 1.25rem); padding-bottom:4rem}
+.dk-chronos h1,.dk-chronos h2,.dk-chronos h3,.dk-chronos p,.dk-chronos dl,.dk-chronos dd {margin:0}
+.dk-chronos h1,.dk-chronos h2,.dk-chronos h3 {font-weight:600}
+.dk-chronos h1 {font-size:18px; line-height:1.35}
+.dk-chronos h2 {font-size:15px}
+.dk-chronos h3 {font-size:14px}
+.dk-chronos .dc-badge,.dk-chronos dt,.dk-chronos label small {font-size:12px}
+.dk-chronos .dc-caption,.dk-chronos dt {color:var(--dsw-alias-label-secondary)}
+.dk-chronos .dc-intro {max-width:68ch; margin-top:.4rem}
+.dk-chronos .dc-bar,.dk-chronos .dc-controls {display:flex; align-items:center; flex-wrap:wrap; gap:.5rem}
+.dk-chronos .dc-bar {justify-content:space-between; gap:.75rem; margin:1.6rem 0 .85rem}
+.dk-chronos .dc-list {list-style:none; padding:0; margin:0; display:grid; gap:.65rem}
+.dk-chronos .dc-card {padding:1rem; border:1px solid var(--dsw-alias-settings-card-stroke); border-radius:var(--dsw-radius-md); background:var(--dsw-alias-settings-card-fill)}
+.dk-chronos .dc-card > * + *,.dk-chronos .dc-stack > * + * {margin-top:.8rem}
+.dk-chronos .dc-badge {padding:.1em .55em; border-radius:var(--dsw-radius-xs); color:var(--dsw-alias-label-secondary); background:var(--dsw-alias-card-fill)}
+.dk-chronos .dc-badge[data-enabled=true] {background:var(--dsw-alias-state-success-tertiary); color:var(--dsw-alias-label-primary)}
+.dk-chronos dl {display:flex; flex-wrap:wrap; gap:.45rem 1.5rem}
+.dk-chronos dl > div:first-child {width:100%}
+.dk-chronos .dc-code {font-family:var(--ds-font-family-code)}
+.dk-chronos button,.dk-chronos input,.dk-chronos select {font:inherit; color:inherit; border:1px solid var(--dsw-alias-border-l4); border-radius:var(--dsw-radius-sm); background:var(--dsw-alias-bg-layer-1); max-width:100%}
+.dk-chronos button {cursor:pointer; padding:.32em .8em; min-height:2.2em}
+.dk-chronos button:hover:not(:disabled) {background:var(--dsw-alias-interactive-bg-hover)}
+.dk-chronos .dc-primary {background:var(--dsw-alias-button-primary-fill); color:var(--dsw-alias-label-primary-foreground)}
+.dk-chronos .dc-primary:hover:not(:disabled) {background:var(--dsw-alias-button-primary-hover)}
+.dk-chronos .dc-danger {color:var(--dsw-alias-state-error-primary)}
+.dk-chronos button:disabled {cursor:default; opacity:.55}
+.dk-chronos :focus-visible {outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary)); outline-offset:2px}
+.dk-chronos .dc-editor {max-width:36rem; margin-top:1.6rem}
+.dk-chronos label {display:grid; gap:.24rem; font-weight:500}
+.dk-chronos input,.dk-chronos select {padding:.48em .65em; min-width:0; width:100%}
+.dk-chronos label small {color:var(--dsw-alias-label-secondary); font-weight:400}
+.dk-chronos .dc-alert {margin:.8rem 0; padding:.6rem .8rem; border-inline-start:3px solid var(--dsw-alias-state-warn-primary); background:var(--dsw-alias-card-fill)}
+.dk-chronos .dc-alert button {margin-top:.45rem}
+.dk-chronos .dc-status:not(:empty) {margin:.7rem 0; color:var(--dsw-alias-label-secondary)}
+@media (pointer:coarse) {.dk-chronos button {min-height:44px}.dk-chronos input,.dk-chronos select {font-size:max(16px,1em)}}
+`
+
+    function Icon({ size = 18 }) {
+      return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, focusable: false },
+        h('circle', { cx: 12, cy: 12, r: 8.75 }), h('path', { d: 'M12 6.8V12l3.6 2.4' }))
+    }
+
+    async function request(payload, signal) {
+      const response = await fetch('/api/dk-dsh-chronos/repos', {
+        method: 'POST', credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', signal,
+        headers: { 'Content-Type': 'application/json', 'x-dk-chronos': '1' }, body: JSON.stringify(payload),
+      })
+      const data = await response.json().catch(() => null)
+      if (!response.ok) throw Object.assign(new Error(typeof data?.error === 'string' ? data.error : ''), { status: response.status })
+      if (typeof data?.revision !== 'string' || !Array.isArray(data.repos) || !data.repos.every(r =>
+        typeof r?.repo === 'string' && typeof r.path === 'string' && typeof r.baseBranch === 'string' && modes.includes(r.mergeMode) && typeof r.enabled === 'boolean')) throw new Error()
+      return data
+    }
+
+    // The host owns enabled:false on add. Never send a whole row back: editing
+    // the public projection must not alter unexposed settings or identity.
+    const repositories = {
+      list: signal => request({ action: 'list' }, signal),
+      save(action, fields, revision, signal) {
+        const { repo, path, baseBranch, mergeMode } = fields
+        if (action === 'add') return request({ action, value: { repo, path, baseBranch, mergeMode }, revision }, signal)
+        if (action === 'edit') return request({ action, repo, value: { path, baseBranch, mergeMode }, revision }, signal)
+        if (action === 'remove') return request({ action, repo, revision }, signal)
+        if (action === 'enable' || action === 'pause') return request({ action: 'toggle', repo, enabled: action === 'enable', revision }, signal)
+        throw new Error('Unknown repository action')
+      },
+    }
+
+    function Button({ children, primary, danger, ...props }) {
+      return h('button', { type: 'button', className: primary ? 'dc-primary' : danger ? 'dc-danger' : undefined, ...props }, children)
+    }
+
+    function RepositoryCard({ row, t, open, disabled }) {
+      const detail = (key, text, code) => h('div', null, h('dt', null, t(key)), h('dd', { className: code ? 'dc-code' : undefined }, text))
+      return h('li', { className: 'dc-card' },
+        h('div', { className: 'dc-controls' }, h('h3', null, row.repo), h('span', { className: 'dc-badge', 'data-enabled': row.enabled }, t(row.enabled ? 'enabled' : 'paused'))),
+        h('dl', null, detail('path', row.path, true), detail('baseBranch', row.baseBranch, true), detail('mergeMode', t(row.mergeMode))),
+        h('div', { className: 'dc-controls' }, ...['edit', row.enabled ? 'pause' : 'enable', 'remove'].map(action => h(Button, {
+          key: action, disabled, 'aria-label': `${t(action)} · ${row.repo}`, onClick: e => open(action, row, e.currentTarget),
+        }, t(action)))))
+    }
+
+    function Editor({ view, t, busy, blocked, submit, cancel, feedback }) {
+      const { action, row } = view
+      const form = action === 'add' || action === 'edit'
+      const [fields, setFields] = useState(row ?? { repo: '', path: '', baseBranch: 'main', mergeMode: 'branch' })
+      const change = key => e => setFields({ ...fields, [key]: e.target.value })
+      const first = useRef(null)
+      useEffect(() => { first.current?.focus() }, [])
+      const field = (key, props, hint) => h('label', null, t(key), h('input', {
+        required: true, value: fields[key], onChange: change(key), disabled: busy || blocked, spellCheck: false, autoCapitalize: 'none', ...props,
+      }), hint && h('small', null, t(hint)))
+      const finish = e => {
+        e.preventDefault()
+        if (busy || blocked) return
+        submit(action, form ? { ...fields, repo: fields.repo.trim(), path: fields.path.trim(), baseBranch: fields.baseBranch.trim() } : row)
+      }
+      return h('form', { className: 'dc-editor dc-card dc-stack', onSubmit: finish, onKeyDown: e => {
+        if (e.key === 'Escape' && !busy && !e.defaultPrevented) { e.preventDefault(); cancel() }
+      } },
+      h('h2', { ref: form ? undefined : first, tabIndex: -1 }, t(action === 'add' ? 'add' : `${action}Title`, { repo: row?.repo })),
+      h('p', { className: 'dc-caption' }, t(`${action}Hint`)),
+      action === 'enable' && h('p', null, t(`${row.mergeMode}Hint`)),
+      form && h('div', { className: 'dc-stack' },
+        action === 'add' && field('repo', { ref: first, placeholder: 'owner/name', pattern: '[a-zA-Z0-9_.\\-]{1,100}/[a-zA-Z0-9_.\\-]{1,100}' }),
+        field('path', { ref: action === 'edit' ? first : undefined }, 'pathHint'), field('baseBranch'),
+        h('label', null, t('mergeMode'), h('select', { value: fields.mergeMode, onChange: change('mergeMode'), disabled: busy || blocked },
+          ...modes.map(mode => h('option', { key: mode, value: mode }, t(mode)))), h('small', null, t(`${fields.mergeMode}Hint`)))),
+      feedback,
+      h('div', { className: 'dc-controls' }, h(Button, { onClick: cancel, disabled: busy }, t('cancel')),
+        h(Button, { type: 'submit', primary: action !== 'remove', danger: action === 'remove', disabled: busy || blocked }, t(action === 'edit' ? 'save' : action))))
+    }
+
+    function Panel({ t, repositories }) {
+      const [snapshot, setSnapshot] = useState(null)
+      const [view, setView] = useState(null)
+      const [busy, setBusy] = useState('loading')
+      const [error, setError] = useState(null)
+      const [notice, setNotice] = useState('')
+      const pending = useRef(null), origin = useRef(null), addButton = useRef(null), reloadButton = useRef(null)
+      const run = useCallback(async (action, fields, revision) => {
+        if (pending.current) return
+        const ctl = new AbortController()
+        pending.current = ctl
+        const list = action === 'list'
+        setBusy(list ? 'loading' : 'saving'); setNotice(''); setError(null)
+        try {
+          const result = list ? await repositories.list(ctl.signal) : await repositories.save(action, fields, revision, ctl.signal)
+          if (!ctl.signal.aborted) {
+            setSnapshot(result); setView(null); setNotice(list ? '' : 'saved')
+          }
+        } catch (e) {
+          if (!ctl.signal.aborted) {
+            const key = e.status === 403 ? 'localOnly' : e.status === 409 ? 'stale' : list ? 'failed' : !e.status || e.status >= 500 ? 'uncertain' : 'rejected'
+            setError({ key, detail: e.status && key !== 'stale' && key !== 'localOnly' ? e.message : '', reload: list || key !== 'rejected' })
+          }
+        } finally {
+          if (pending.current === ctl) { pending.current = null; setBusy('') }
+        }
+      }, [repositories])
+      useEffect(() => {
+        void run('list')
+        return () => { pending.current?.abort(); pending.current = null }
+      }, [run])
+      useEffect(() => {
+        if (!view && origin.current) {
+          const target = origin.current.isConnected && !origin.current.disabled ? origin.current : reloadButton.current ?? addButton.current
+          target?.focus(); origin.current = null
+        }
+      }, [view])
+      const open = (action, row, button) => {
+        origin.current = button; setNotice(''); setError(null); setView({ action, row })
+      }
+      const cancel = () => { if (!error?.reload) setError(null); setView(null) }
+      const feedback = error && h('div', { className: 'dc-alert' }, h('p', { role: 'alert' }, t(error.key), error.detail ? ` ${error.detail}` : ''),
+        error.reload && h('button', { type: 'button', ref: reloadButton, disabled: !!busy, onClick: () => run('list') }, t('retry')))
+      const disabled = !!busy || !!error?.reload || !snapshot
+      return h('section', { className: 'dk-chronos', 'aria-label': t('title') }, h('style', null, css), h('div', { className: 'dc-page' },
+        h('h1', null, t('title')), h('p', { className: 'dc-intro dc-caption' }, t('intro')),
+        h('p', { className: 'dc-status', role: 'status' }, busy || notice ? t(busy || notice) : ''),
+        h('div', { hidden: !!view },
+          h('div', { className: 'dc-bar' }, h('h2', null, t('repositories'), snapshot && ` · ${snapshot.repos.length}`),
+            h('div', { className: 'dc-controls' }, !error?.reload && h(Button, { disabled: !!busy, onClick: () => run('list') }, t('refresh')),
+              h('button', { ref: addButton, type: 'button', className: 'dc-primary', disabled, onClick: e => open('add', null, e.currentTarget) }, t('add')))),
+          !view && feedback,
+          snapshot && (snapshot.repos.length ? h('ul', { className: 'dc-list' }, ...snapshot.repos.map(row => h(RepositoryCard, { key: row.repo, row, disabled, open, t })))
+            : h('div', { className: 'dc-card dc-stack' }, h('h3', null, t('empty')), h('p', { className: 'dc-caption' }, t('emptyHint'))))),
+        view && h(Editor, { view, t, busy: !!busy, blocked: !!error?.reload, feedback, cancel, submit: (action, fields) => run(action, fields, snapshot.revision) })))
+    }
+
+    return {
+      name: ID,
+      inject: ['locale', 'slots'],
+      apply(ctx) {
+        ctx.effect(() => ctx.locale.register(ID, messages), `${ID}: dictionaries`)
+        const t = ctx.locale.bind(ID)
+        ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: ID, locale: ID, inject: () => ({ repositories }) }, Panel))
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: ID, order: 30, locale: ID, label: () => t('title') }, Icon))
+      },
+    }
+  },
+})

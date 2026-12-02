@@ -47,7 +47,15 @@ DeepSeek Harness 插件：监控 GitHub 仓库的 issue。新 issue 出现时，
 dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安装：add /path/to/dk-dsh-chronos
 ```
 
-然后把 `overlay.example.yml` 里的条目写进常驻运行的 profile 的 `cordis.patch.yml`，例如 `~/.dsh/profiles/desktop/cordis.patch.yml`。`repos` 为空时插件不做任何事。
+桌面端也可以在「插件 → 添加插件」选择本地项目目录。首次安装不会自动监控任何仓库。
+
+## 从侧边栏管理仓库
+
+1. 在侧栏切到 **功能导航（Navigation）**，点击 **Chronos**。未使用分组插件时，Chronos 直接显示在侧栏的功能列表中。即使还没有配置仓库，也可以打开管理页。
+2. 添加 GitHub 仓库名（`owner/name`）和对应本机检出的绝对路径，核对基线分支与合入方式。页面新建记录默认暂停，合入方式预选 `branch`，不会在保存时开始处理 issue。
+3. 确认本机可访问该仓库且已配置 GitHub 凭据，再启用监控。也可在此编辑、暂停或移除记录；暂停或移除不会强制终止已开始的任务，移除不删除本机检出或处理记录。
+
+管理页只在未开放远程访问的本机 DSH 环境提供仓库配置读写，不显示 GitHub token。修改检出路径或基线分支前，请先处理完该仓库尚待审批的任务，以免复用旧 worktree。列表反映已保存的启用状态，不代表 GitHub 连接正常。无已启用仓库时，监听器保持空闲。高级配置（如 `trustedAuthors`、标签筛选、`testCommand`）仍可参考 `overlay.example.yml` 设置；侧栏编辑不会覆盖它们。
 
 ## 配置
 
