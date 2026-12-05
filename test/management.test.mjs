@@ -1,7 +1,9 @@
 // Chronos local-owner panel contract (small/spec). All settings are synthetic.
 import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { register } from 'node:module'
-import { resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { test } from 'node:test'
 import { registerManagement } from '../lib/management.js'
@@ -59,10 +61,10 @@ async function ok(host, action, opts) {
   assert.equal(status, 200, JSON.stringify(body)); return body
 }
 
-test('the list carries the watcher status while every other action stays unchanged', async () => {
+test('the list carries watcher summaries while settings mutations return settings only', async () => {
   const status = { enabled: true, phase: 'running', error: '', startedAt: '2026-12-05T00:00:00.000Z', lastPollAt: null, intervalSec: 120,
     repos: { 'team/app': { paused: false, counts: { queued: 0, working: 1, 'awaiting-approval': 0, 'needs-decision': 0, done: 0, failed: 1 },
-      running: [4], queued: [], lastActivityAt: '2026-12-05T00:00:00.000Z', records: [] } } }
+      runningCount: 1, queuedCount: 0, lastActivityAt: '2026-12-05T00:00:00.000Z' } } }
   const host = fixture({ repos: [{ repo: 'team/app', ...settings }] }, { apply: ctx => registerManagement(ctx, () => status) })
   const list = await ok(host, { action: 'list' })
   assert.deepEqual(list.repos, [{ repo: 'team/app', path: settings.path, baseBranch: 'release/1.0', mergeMode: 'pr', enabled: true, modelSelection: selection }])
@@ -78,6 +80,14 @@ test('a failing status view never breaks repository management', async () => {
   assert.doesNotMatch(JSON.stringify(list), /private watcher state/)
   const editor = await ok(host, { action: 'toggle', repo: 'team/app', enabled: false, revision: list.revision })
   assert.equal('status' in editor, false)
+})
+
+test('issue queries require an exact repository name and a positive safe integer page', async () => {
+  const host = fixture({ repos: [addValue] }), query = { action: 'issues', repo: addValue.repo, page: 1 }
+  for (const fields of [{ page: undefined }, { page: 0 }, { page: -1 }, { page: 1.5 }, { page: '2' },
+    { page: Number.MAX_SAFE_INTEGER + 1 }, { repo: '../x' }, { repo: null }, { revision: 'unused' }]) {
+    assert.equal((await host.post({ ...query, ...fields })).status, 400, JSON.stringify(fields))
+  }
 })
 
 test('the owner sees only exact model routes and advertised effort IDs from the current catalog', async () => {
@@ -209,6 +219,8 @@ test('expression-backed managed settings are never evaluated, leaked or overwrit
     { repos: [{ ...addValue, modelSelection: { ...selection, extra: 'private expression' } }] }]) {
     const host = fixture(raw); const response = await host.post({ action: 'list' })
     assert.equal(response.status, 422); assert.doesNotMatch(JSON.stringify(response.body), /private expression/)
+    const issues = await host.post({ action: 'issues', repo: addValue.repo, page: 1 })
+    assert.equal(issues.status, 503); assert.doesNotMatch(JSON.stringify(issues.body), /private expression/)
     assert.deepEqual(host.entry.options.config, raw)
   }
 })
@@ -235,7 +247,7 @@ test('only the authenticated local browser can read or mutate repository setting
   ]
   for (const [name, setup, opts] of denied) {
     const host = fixture(raw); setup?.(host)
-    for (const action of [{ action: 'list' }, { action: 'models' }, { action: 'remove', repo: addValue.repo, revision }]) {
+    for (const action of [{ action: 'list' }, { action: 'models' }, { action: 'issues', repo: addValue.repo, page: 1 }, { action: 'remove', repo: addValue.repo, revision }]) {
       const { status, body, headers } = await host.post(action, opts)
       assert.equal(status, 403, name); assert.deepEqual(Object.keys(body), ['error'], name)
       assert.equal(headers['cache-control'], 'no-store', name); assert.equal(headers['access-control-allow-origin'], undefined, name)
@@ -273,6 +285,52 @@ async function loadHost() {
   register(`data:text/javascript,${encodeURIComponent(loader)}`, import.meta.url)
   return import('../lib/index.js')
 }
+
+// Repository issue pages (small/spec): exercise the real paused host with an atomic state snapshot.
+test('repository issue pages read all records in update order without exposing raw state or writing settings', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'chronos-pages-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const repo = 'team/app', other = 'team/empty', path = join(dir, 'state.json')
+  const sessionId = 'session-11111111-2222-3333-4444-555555555555'
+  const issues = {}
+  for (let number = 1; number <= 27; number++) issues[number] = {
+    number, updatedAt: new Date(Date.UTC(2026, 0, number === 1 ? 28 : number)).toISOString(), phase: 'failed',
+    title: `issue ${number}`, author: 'alice', reviewFailure: 'model unavailable', requestedModel: selection,
+    sessionId, workspacePath: '/private/checkout', transcript: 'private contents',
+  }
+  const saved = JSON.stringify({ repos: { [repo]: { issues }, 'team/removed': { issues } } }); writeFileSync(path, saved)
+  const raw = { storageDir: dir, repos: [repo, other].map(repo => ({ ...addValue, repo, enabled: false })) }
+  const host = fixture(raw, { apply: (await loadHost()).apply, rejectSave: true })
+  const query = (repo, page) => ({ action: 'issues', repo, page })
+  const list = await ok(host, { action: 'list' })
+  assert.deepEqual(list.status.repos[repo], { paused: true, counts: { queued: 0, working: 0, 'awaiting-approval': 0, 'needs-decision': 0, done: 0, failed: 27 },
+    runningCount: 0, queuedCount: 0, lastActivityAt: '2026-01-28T00:00:00.000Z' })
+  const first = await ok(host, query(repo, 1))
+  assert.deepEqual(Object.keys(first).sort(), ['page', 'pageCount', 'records', 'repo'])
+  assert.equal(first.repo, repo); assert.equal(first.page, 1); assert.equal(first.pageCount, 2)
+  assert.deepEqual(first.records.map(r => r.number), [1, ...Array.from({ length: 24 }, (_, i) => 27 - i)])
+  assert.deepEqual(first.records[0], { number: 1, title: 'issue 1', phase: 'failed', author: 'alice', trusted: false,
+    updatedAt: '2026-01-28T00:00:00.000Z', reason: 'model unavailable', requestedModel: selection, confirmedModel: null,
+    sessionId, issueUrl: 'https://github.com/team/app/issues/1' })
+  const last = await ok(host, query(repo, 2))
+  assert.deepEqual(last.records.map(r => r.number), [3, 2]); assert.equal(last.page, 2)
+  assert.deepEqual(await ok(host, query(repo, Number.MAX_SAFE_INTEGER)), last)
+  assert.deepEqual(await ok(host, query(other, 2)), { repo: other, page: 1, pageCount: 1, records: [] })
+  assert.equal((await host.post(query('team/removed', 1))).status, 404)
+  assert.deepEqual(host.entry.options.config, raw); assert.equal(readFileSync(path, 'utf8'), saved)
+  host.entry.options.config.repos = [] // The watcher still has the old configuration during a reload.
+  assert.equal((await host.post(query(repo, 1))).status, 404)
+})
+
+test('unreadable issue state returns 503 rather than a successful empty page or private details', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'chronos-pages-bad-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, 'state.json'), 'private invalid state')
+  const host = fixture({ storageDir: dir, repos: [{ ...addValue, enabled: false }] }, { apply: (await loadHost()).apply })
+  const response = await host.post({ action: 'issues', repo: addValue.repo, page: 1 })
+  assert.equal(response.status, 503); assert.deepEqual(Object.keys(response.body), ['error'])
+  assert.doesNotMatch(response.body.error, /private|chronos-pages-bad/)
+  assert.equal((await host.post({ action: 'issues', repo: 'team/removed', page: 1 })).status, 404)
+  assert.equal((await ok(host, { action: 'list' })).repos[0].repo, addValue.repo)
+})
 
 test('idle configuration keeps management available without starting a watcher', async () => {
   const { apply } = await loadHost()

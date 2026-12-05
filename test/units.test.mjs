@@ -8,7 +8,7 @@ import { parseCommand, issueNumberOf } from '../lib/commands.js'
 import { clearResult, decide, readResult } from '../lib/policy.js'
 import { JobQueue } from '../lib/queue.js'
 import { StateStore } from '../lib/state.js'
-import { buildStatus } from '../lib/status.js'
+import { buildIssuePage, buildStatus } from '../lib/status.js'
 import { findSessionId, sessionArgs } from '../lib/session.js'
 import { buildPrompt } from '../lib/prompt.js'
 
@@ -136,29 +136,39 @@ test('state: records are ordered, read-only views and never create repositories'
   assert.equal(readFileSync(store.path, 'utf8'), before)
 })
 
-test('status: watcher, queue and recent records are summarised without file paths', t => {
+// Repository overview (small/spec): issue identities belong only on the selected repository page.
+test('status: the watcher overview exposes counts but no individual issues', t => {
   const dir = mkdtempSync(join(tmpdir(), 'chronos-status-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
   const config = normalizeConfig({ storageDir: dir, repos: [
     { repo: 'a/b', path: '/private/checkout', modelSelection: { provider: 'fixture', model: 'chat' } },
     { repo: 'a/paused', path: '/private/paused', enabled: false, modelSelection: { provider: 'fixture', model: 'chat' } },
   ] })
   const state = new StateStore(dir)
-  state.putIssue('a/b', 1, { phase: 'failed', title: 'boom', author: 'me', reviewFailure: 'model route unavailable', note: 'x'.repeat(900),
-    sessionId: 'session-11111111-2222-3333-4444-555555555555' })
+  for (const [i, phase] of ['queued', 'awaiting-approval', 'needs-decision', 'done', 'done'].entries()) {
+    state.putIssue('a/paused', i + 1, { phase })
+  }
+  state.putIssue('a/b', 1, { phase: 'failed', title: 'boom' })
   state.putIssue('a/b', 2, { phase: 'working', title: 'run', author: 'me' })
   const engine = { stopped: false, state, isTrusted: () => true, queue: { active: new Set(['a/b#2']), pending: [{ key: 'a/b#3' }] } }
   const status = buildStatus({ config, configError: '', watcher: { phase: 'running', error: '', startedAt: '2026-12-05T00:00:00.000Z', engine } })
   assert.equal(status.phase, 'running'); assert.equal(status.intervalSec, 120)
-  assert.deepEqual(status.repos['a/b'].running, [2])
-  assert.deepEqual(status.repos['a/b'].queued, [3])
-  assert.deepEqual(status.repos['a/b'].counts, { queued: 0, working: 1, 'awaiting-approval': 0, 'needs-decision': 0, done: 0, failed: 1 })
-  assert.equal(status.repos['a/b'].paused, false)
+  assert.deepEqual(status.repos['a/b'], {
+    paused: false, counts: { queued: 0, working: 1, 'awaiting-approval': 0, 'needs-decision': 0, done: 0, failed: 1 },
+    runningCount: 1, queuedCount: 1, lastActivityAt: state.getIssue('a/b', 2).updatedAt,
+  })
   assert.equal(status.repos['a/paused'].paused, true)
-  const [failed] = status.repos['a/b'].records.filter(r => r.number === 1)
-  assert.equal(failed.reason, 'model route unavailable')
-  assert.equal(failed.sessionId, 'session-11111111-2222-3333-4444-555555555555')
-  assert.equal(failed.trusted, true)
-  assert.equal(JSON.stringify(status).includes('/private'), false)
+  assert.deepEqual(status.repos['a/paused'].counts, { queued: 1, working: 0, 'awaiting-approval': 1, 'needs-decision': 1, done: 2, failed: 0 })
+  assert.doesNotMatch(JSON.stringify(status), /boom|private|session-1111/)
+})
+
+// Repository issue pages (small/spec): keep the live phase and identity projection from the former status records.
+test('issue page: only the selected repository’s queue and trusted author affect its public records', () => {
+  const config = normalizeConfig({ repos: [{ repo: 'a/b', path: '/p' }] })
+  const state = { records: () => [1, 2, 3].map(number => ({ number, phase: 'failed', author: number === 1 ? 'owner' : 'visitor' })) }
+  const engine = { state, queue: { active: ['a/b#1', 'other/repo#3'], pending: [{ key: 'a/b#2' }] },
+    isTrusted: (repo, author) => repo.repo === 'a/b' && author === 'owner' }
+  const { records } = buildIssuePage({ config, watcher: { engine } }, 'a/b', 1)
+  assert.deepEqual(records.map(r => [r.number, r.phase, r.trusted]), [[1, 'working', true], [2, 'queued', false], [3, 'failed', false]])
 })
 
 test('status: a broken state file degrades to an error instead of failing management', t => {
@@ -168,7 +178,9 @@ test('status: a broken state file degrades to an error instead of failing manage
   const status = buildStatus({ config, configError: '', watcher: { phase: 'running', error: '', engine: undefined } })
   assert.equal(status.phase, 'running')
   assert.match(status.error, /state/)
-  assert.deepEqual(status.repos['a/b'].records, [])
+  assert.equal(status.repos['a/b'].counts, null, 'Unreadable history must not report zero issues')
+  assert.equal(status.repos['a/b'].lastActivityAt, null)
+  assert.equal('records' in status.repos['a/b'], false)
 })
 
 test('session: args and session id detection', () => {

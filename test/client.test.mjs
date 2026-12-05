@@ -82,10 +82,41 @@ test('a shell without the workspace service still registers the panel', () => {
   assert.doesNotThrow(() => slots.get('main').inject().openSession('session-11111111-2222-3333-4444-555555555555'))
 })
 
-test('Loading a repository snapshot sends only the list action', async () => {
-  const { api, requests } = mount(() => ({ json: snapshot }))
-  assert.deepEqual(await api.list(), snapshot)
+// small / spec — Project subpages: the overview does not require an issue history.
+test('Loading the repository overview accepts counts without fetching any issue records', async () => {
+  const summary = { enabled: true, phase: 'running', error: '', startedAt: null, lastPollAt: null, intervalSec: 60,
+    repos: { [entry.repo]: { paused: false, counts: { working: 2 } } } }
+  const overview = { ...snapshot, status: summary }
+  const { api, requests } = mount(() => ({ json: overview }))
+  assert.deepEqual((await api.list()).status, summary)
   assert.deepEqual(requests, [{ action: 'list' }])
+})
+
+// small / regression — Unavailable statistics must not hide watcher feedback or repository settings.
+test('The overview keeps the watcher status when issue counts cannot be read', async () => {
+  const status = { enabled: false, phase: 'stopped', error: 'Chronos state could not be read.', startedAt: null, lastPollAt: null,
+    intervalSec: 60, repos: { [entry.repo]: { paused: true, counts: null } } }
+  const { api } = mount(() => ({ json: { ...snapshot, status } }))
+  const overview = await api.list()
+  assert.deepEqual(overview.status, status)
+  assert.deepEqual(overview.repos, snapshot.repos)
+})
+
+test('Issue history loads the requested page for the selected repository', async () => {
+  const row = { number: 7, title: 'Correct rounding', phase: 'failed', reason: 'Tests failed', author: 'tester',
+    updatedAt: null, issueUrl: 'https://github.com/acme/example/issues/7', sessionId: '' }
+  const history = { repo: entry.repo, page: 2, pageCount: 2, records: [row] }
+  const { api, requests } = mount(() => ({ json: history }))
+  assert.deepEqual(await api.issues(entry.repo, 2), history)
+  assert.deepEqual(requests, [{ action: 'issues', repo: entry.repo, page: 2 }])
+})
+
+test('A repository subpage rejects foreign or invalid history rather than displaying an empty list', async () => {
+  const empty = { repo: entry.repo, page: 1, pageCount: 1, records: [] }
+  for (const json of [{ ...empty, repo: 'other/project' }, { ...empty, records: null }, { ...empty, page: 2 }, { ...empty, records: [null] }]) {
+    const { api } = mount(() => ({ json }))
+    await assert.rejects(api.issues(entry.repo, 1))
+  }
 })
 
 test('the model picker matches the saved provider, model and effort without falling back to another route', async () => {
