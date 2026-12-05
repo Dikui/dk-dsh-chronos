@@ -12,6 +12,7 @@ import { Git } from '../lib/git.js'
 import { createRepositoryIssueAction } from '../lib/issue-actions.js'
 import { JobQueue } from '../lib/queue.js'
 import { StateStore } from '../lib/state.js'
+import { buildIssuePage } from '../lib/status.js'
 import { FakeGitHub } from './fixtures/fake-github.mjs'
 
 const git = (cwd,...args) => execFileSync('git',['-c','user.name=Fixture','-c','user.email=fixture@example.invalid',...args],{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim()
@@ -46,6 +47,7 @@ for(const mode of ['branch','direct','pr']) test(`Chronos page approval lands ex
   const res=await act('remote-approve',pins);await engine.queue.onIdle();assert.equal(res.ok,true);assert.ok(checked)
   if(mode==='pr') assert.equal(git(wt,'show','-s','--format=%P',main()),`${base} ${head}`); else assert.equal(main(),head)
   assert.equal(rec().phase,'done');assert.equal(rec().mergeReceipt.headSha,head);assert.equal(rec().mergeReceipt.sha,main());assert.equal(rec().mergeReceipt.verification.status,'passed');assert.equal(rec().result,null)
+  const completed = buildIssuePage({config:engine.config,watcher:{engine}},null,1,['done']);assert.equal(completed.records[0].merge.sha,main())
   assert.equal(gh.pulls.length,mode==='pr'?1:0);assert.equal(turns.length,1);assert.ok(existsSync(wt));assert.equal(git(wt,'status','--porcelain'),local);assert.equal(git(wt,'rev-parse','HEAD'),base)
   await assert.rejects(act('remote-approve',pins),{status:409})
 })
