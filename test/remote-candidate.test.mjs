@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Chronos } from '../lib/chronos.js'
@@ -108,10 +108,24 @@ test('ignored file obscuring even a clean fast-forward is preserved', async t =>
 })
 
 test('a case-alias of an ignored obstruction is never overwritten', async t => {
-  const { dir, author, branch, base, inspect, align } = await fixture(t)
+  const { dir, author, branch, base, change, inspect, align } = await fixture(t)
   put(author, 'CACHE', 'remote value'); git(author, 'add', '-f', 'CACHE'); git(author, 'commit', '-m', 'track case alias'); git(author, 'push', 'origin', branch)
-  const c = await inspect(); put(dir, 'cache', 'private cache'); await denied(() => align(c), 'REMOTE_WORKTREE_CONFLICT')
-  assert.equal(readFileSync(join(dir, 'cache'), 'utf8'), 'private cache'); assert.equal(git(dir, 'rev-parse', 'HEAD'), base)
+  const c = await inspect(); put(dir, 'cache', 'private cache')
+  if (!existsSync(join(dir, 'CACHE'))) {
+    // On case-sensitive filesystems the ignored entry is unrelated, not an obstruction.
+    await align(c); assert.equal(readFileSync(join(dir, 'CACHE'), 'utf8'), 'remote value'); assert.equal(git(dir, 'rev-parse', 'HEAD'), c.headSha)
+  } else {
+    await denied(() => align(c), 'REMOTE_WORKTREE_CONFLICT'); assert.equal(git(dir, 'rev-parse', 'HEAD'), base)
+    change(dir); put(dir, 'cache', 'remote value') // identical content is still an ignored obstruction
+    await denied(() => align(c), 'REMOTE_WORKTREE_CONFLICT'); assert.equal(git(dir, 'rev-parse', 'HEAD'), base); return
+  }
+  assert.equal(readFileSync(join(dir, 'cache'), 'utf8'), 'private cache')
+})
+
+test('a special file at a deleted tracked path is not mistaken for absence', async t => {
+  const { dir, change, base, inspect, align } = await fixture(t), c = await inspect(); change(dir)
+  execFileSync('mkfifo', [join(dir, 'gone')]); await denied(() => align(c), 'REMOTE_WORKTREE_CONFLICT')
+  assert.ok(lstatSync(join(dir, 'gone')).isFIFO()); assert.equal(git(dir, 'rev-parse', 'HEAD'), base)
 })
 
 test('an ignored empty directory is not silently replaced by a candidate file', async t => {
