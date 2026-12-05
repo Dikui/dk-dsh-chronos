@@ -6,7 +6,8 @@ import vm from 'node:vm'
 
 const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 const id = 'dk-dsh-chronos'
-const entry = { repo: 'acme/example', path: '/work/example', baseBranch: 'main', mergeMode: 'branch' }
+const entry = { repo: 'acme/example', path: '/work/example', baseBranch: 'main', mergeMode: 'branch',
+  modelSelection: { provider: 'alpha', model: 'shared', reasoningEffort: 'high' } }
 const snapshot = { repos: [{ ...entry, enabled: false }], revision: 'abc' }
 
 // Stand-ins for the installed loader, slot registry, locale and HTTP service.
@@ -73,10 +74,25 @@ test('Loading a repository snapshot sends only the list action', async () => {
   assert.deepEqual(requests, [{ action: 'list' }])
 })
 
+test('the model picker matches the saved provider, model and effort without falling back to another route', async () => {
+  const routes = [{ provider: 'one', model: 'shared', efforts: [] }, { provider: 'two', model: 'shared', efforts: ['high'] }]
+  const { api, requests } = mount(() => ({ json: { routes, partial: true } }))
+  const catalog = await api.models()
+  assert.deepEqual(requests, [{ action: 'models' }]); assert.equal(catalog.partial, true)
+  const saved = { provider: 'two', model: 'shared', reasoningEffort: 'high' }
+  assert.deepEqual([...catalog.byProvider.entries()].map(([id, entries]) => [id, Array.from(entries)]), [['one', [routes[0]]], ['two', [routes[1]]]])
+  assert.deepEqual(catalog.route(saved), routes[1]); assert.equal(catalog.supports(saved), true)
+  assert.equal(catalog.route({ provider: 'gone', model: 'shared' }), undefined)
+  for (const selection of [undefined, { ...saved, provider: 'one' }, { ...saved, model: 'gone' }, { ...saved, reasoningEffort: 'gone' }]) {
+    assert.equal(catalog.supports(selection), false)
+  }
+  assert.equal(catalog.supports({ provider: 'one', model: 'shared' }), true)
+})
+
 test('An explicit repository change sends only its editable fields and displayed revision', async () => {
   const { api, requests } = mount(() => ({ json: snapshot }))
   const { repo, ...settings } = entry
-  const original = { ...entry, enabled: true, unrelated: 'must not be sent' }
+  const original = { ...entry, enabled: true, unrelated: 'must not be sent', modelSelection: { ...entry.modelSelection, details: 'private' } }
   const revision = snapshot.revision
   for (const action of ['add', 'edit', 'enable', 'pause', 'remove']) assert.deepEqual(await api.save(action, original, revision), snapshot)
   assert.deepEqual(requests, [

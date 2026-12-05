@@ -14,6 +14,12 @@ window.__ModuleLoader__.load({
         empty: 'No repositories configured', emptyHint: 'Add a repository that already has a local checkout. It will stay paused until you enable it.',
         enabled: 'Enabled', paused: 'Paused', repo: 'GitHub repository (owner/name)', path: 'Local checkout path', baseBranch: 'Base branch', mergeMode: 'Merge mode',
         pathHint: 'Absolute path to the matching checkout on the DSH host.',
+        modelRoute: 'Model route (provider → model)', effort: 'Reasoning effort', noEffort: 'Not specified (model default)', chooseModel: 'Select a model…', chooseEffort: 'Choose an effort or leave it unspecified…',
+        nextModel: 'Model requested for the next issue run', missingModel: 'No model set · cannot start work', requestedModel: 'Requested model', confirmedModel: 'Model confirmed by backend', unconfirmed: 'Not confirmed',
+        modelBoundary: 'This is the Web host’s catalog. A listed model is not proof that the background DSH process has access or can run it.',
+        modelTiming: 'Saving does not switch running sessions or retry an issue.', legacyEnabled: 'This repository is enabled but waiting for a model. Saving a model resumes issue monitoring. Pause first if it should stay idle.',
+        loadingModels: 'Reading the Web model catalog…', noModels: 'No selectable models in the Web catalog.', modelsFailed: 'Could not read the Web model catalog.', partialModels: 'Some providers could not be listed.',
+        staleModel: 'This selection is no longer in the Web catalog. Edit the model or effort before saving or enabling.', refreshModels: 'Refresh model catalog',
         branch: 'Branch · approval required', direct: 'Direct push', pr: 'Pull request',
         branchHint: 'Push the fix branch and wait for approval before merging.', directHint: 'Eligible trusted fixes can be pushed directly to the base branch.', prHint: 'Eligible trusted fixes can be merged automatically through a pull request.',
         addHint: 'A new repository starts paused.', editTitle: 'Edit {repo}', editHint: 'Wait for outstanding tasks to finish before changing these settings.',
@@ -32,6 +38,12 @@ window.__ModuleLoader__.load({
         empty: '尚未配置仓库', emptyHint: '添加一个已检出到本地的仓库。新仓库默认暂停，需手动启用。',
         enabled: '已启用', paused: '已暂停', repo: 'GitHub 仓库（owner/name）', path: '本地检出路径', baseBranch: '基线分支', mergeMode: '合入方式',
         pathHint: '填写 DSH 主机上此仓库检出目录的绝对路径。',
+        modelRoute: '模型路由（提供商 → 模型）', effort: '推理强度', noEffort: '不指定（模型默认）', chooseModel: '请选择模型…', chooseEffort: '请选择推理强度或明确选择不指定…',
+        nextModel: '下次处理议题时请求的模型', missingModel: '未指定模型，无法启动任务', requestedModel: '请求模型', confirmedModel: '后台确认的模型', unconfirmed: '未确认',
+        modelBoundary: '这里显示 Web 主机的模型目录。能看到模型，不代表后台 DSH 进程已获授权或可以调用。',
+        modelTiming: '保存不会切换运行中的会话，也不会重试议题。', legacyEnabled: '此仓库已启用，但因未指定模型而暂不监听。保存模型后会恢复监听；若希望保持停用，请先暂停。',
+        loadingModels: '正在读取 Web 模型目录…', noModels: 'Web 目录中没有可选模型。', modelsFailed: '无法读取 Web 模型目录。', partialModels: '部分提供商的目录读取失败。',
+        staleModel: '此选择已不在 Web 目录中。请在保存或启用前编辑模型或推理强度。', refreshModels: '刷新模型目录',
         branch: '推送分支 · 需审批', direct: '直接推送', pr: '拉取请求',
         branchHint: '推送修复分支，等待审批后再合入。', directHint: '符合条件的可信修复可直接推送到基线分支。', prHint: '符合条件的可信修复可通过拉取请求自动合入。',
         addHint: '新仓库默认暂停。', editTitle: '编辑 {repo}', editHint: '请等尚未结束的任务完成后，再修改这些设置。',
@@ -98,19 +110,40 @@ window.__ModuleLoader__.load({
       })
       const data = await response.json().catch(() => null)
       if (!response.ok) throw Object.assign(new Error(typeof data?.error === 'string' ? data.error : ''), { status: response.status })
+      if (payload.action === 'models') return modelCatalog(data)
       if (typeof data?.revision !== 'string' || !Array.isArray(data.repos) || !data.repos.every(r =>
         typeof r?.repo === 'string' && typeof r.path === 'string' && typeof r.baseBranch === 'string' && modes.includes(r.mergeMode) && typeof r.enabled === 'boolean')) throw new Error()
       return data
+    }
+
+    function modelCatalog(data) {
+      if (typeof data?.partial !== 'boolean' || !Array.isArray(data.routes) || !data.routes.every(r =>
+        typeof r?.provider === 'string' && typeof r.model === 'string' && Array.isArray(r.efforts) && r.efforts.every(e => typeof e === 'string'))) throw new Error('Invalid model catalog')
+      const byProvider = new Map()
+      for (const r of data.routes) {
+        if (!byProvider.has(r.provider)) byProvider.set(r.provider, [])
+        byProvider.get(r.provider).push(r)
+      }
+      const route = s => byProvider.get(s?.provider)?.find(r => r.model === s.model)
+      return { routes: data.routes, byProvider, partial: data.partial, route, supports(s) {
+        const found = route(s)
+        return !!found && (s.reasoningEffort === undefined || found.efforts.includes(s.reasoningEffort))
+      } }
     }
 
     // The host owns enabled:false on add. Never send a whole row back: editing
     // the public projection must not alter unexposed settings or identity.
     const repositories = {
       list: signal => request({ action: 'list' }, signal),
+      models: signal => request({ action: 'models' }, signal),
       save(action, fields, revision, signal) {
         const { repo, path, baseBranch, mergeMode } = fields
-        if (action === 'add') return request({ action, value: { repo, path, baseBranch, mergeMode }, revision }, signal)
-        if (action === 'edit') return request({ action, repo, value: { path, baseBranch, mergeMode }, revision }, signal)
+        if (action === 'add' || action === 'edit') {
+          const { provider, model, reasoningEffort } = fields.modelSelection
+          const modelSelection = { provider, model, ...(reasoningEffort !== undefined && { reasoningEffort }) }
+          const value = { path, baseBranch, mergeMode, modelSelection }
+          return request(action === 'add' ? { action, value: { repo, ...value }, revision } : { action, repo, value, revision }, signal)
+        }
         if (action === 'remove') return request({ action, repo, revision }, signal)
         if (action === 'enable' || action === 'pause') return request({ action: 'toggle', repo, enabled: action === 'enable', revision }, signal)
         throw new Error('Unknown repository action')
@@ -121,20 +154,58 @@ window.__ModuleLoader__.load({
       return h('button', { type: 'button', className: primary ? 'dc-primary' : danger ? 'dc-danger' : undefined, ...props }, children)
     }
 
+    const routeKey = r => JSON.stringify([r.provider, r.model])
+    const routeLabel = r => `${r.provider} → ${r.model}`
+    const modelLabel = s => `${routeLabel(s)}${s.reasoningEffort ? ` · ${s.reasoningEffort}` : ''}`
+
     function RepositoryCard({ row, t, open, disabled }) {
       const detail = (key, text, code) => h('div', null, h('dt', null, t(key)), h('dd', { className: code ? 'dc-code' : undefined }, text))
       return h('li', { className: 'dc-card' },
         h('div', { className: 'dc-controls' }, h('h3', null, row.repo), h('span', { className: 'dc-badge', 'data-enabled': row.enabled }, t(row.enabled ? 'enabled' : 'paused'))),
-        h('dl', null, detail('path', row.path, true), detail('baseBranch', row.baseBranch, true), detail('mergeMode', t(row.mergeMode))),
+        h('dl', null, detail('path', row.path, true), detail('baseBranch', row.baseBranch, true), detail('mergeMode', t(row.mergeMode)),
+          detail('nextModel', row.modelSelection ? modelLabel(row.modelSelection) : t('missingModel'), !!row.modelSelection)),
         h('div', { className: 'dc-controls' }, ...['edit', row.enabled ? 'pause' : 'enable', 'remove'].map(action => h(Button, {
           key: action, disabled, 'aria-label': `${t(action)} · ${row.repo}`, onClick: e => open(action, row, e.currentTarget),
         }, t(action)))))
     }
 
-    function Editor({ view, t, busy, blocked, submit, cancel, feedback }) {
+    function useModelCatalog(load, needed) {
+      const [catalog, setCatalog] = useState(null), [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0)
+      useEffect(() => {
+        if (!needed) return
+        const ctl = new AbortController()
+        load(ctl.signal).then(next => { if (!ctl.signal.aborted) setCatalog(next) }, () => { if (!ctl.signal.aborted) setFailed(true) })
+        return () => ctl.abort()
+      }, [load, needed, attempt])
+      return { catalog, failed, refresh() { setCatalog(null); setFailed(false); setAttempt(n => n + 1) } }
+    }
+
+    function ModelFields({ catalog, selection, change, disabled, t }) {
+      const route = catalog?.route(selection)
+      const effort = selection?.reasoningEffort
+      // Option values encode opaque IDs; do not split a route or confuse an
+      // unsupported saved effort with the explicit “not specified” option.
+      return h('div', { className: 'dc-stack' },
+        h('label', null, t('modelRoute'), h('select', { required: true, disabled: disabled || !catalog?.routes.length, value: route ? routeKey(route) : '',
+          onChange: e => { const next = catalog.routes.find(r => routeKey(r) === e.target.value); if (next) change({ provider: next.provider, model: next.model }) } },
+        h('option', { value: '', disabled: true }, t('chooseModel')), catalog && Array.from(catalog.byProvider, ([provider, routes]) =>
+          h('optgroup', { key: provider, label: provider }, routes.map(r => h('option', { key: routeKey(r), value: routeKey(r) }, routeLabel(r))))))),
+        route && (route.efforts.length > 0 || effort !== undefined) && h('label', null, t('effort'), h('select', { disabled,
+          value: effort === undefined ? 'null' : route.efforts.includes(effort) ? JSON.stringify(effort) : '',
+          onChange: e => { const next = JSON.parse(e.target.value); change({ provider: route.provider, model: route.model, ...(next !== null && { reasoningEffort: next }) }) } },
+        h('option', { value: '', disabled: true }, t('chooseEffort')), h('option', { value: 'null' }, t('noEffort')),
+        route.efforts.map(id => h('option', { key: id, value: JSON.stringify(id) }, id)))))
+    }
+
+    function Editor({ view, t, busy, blocked, submit, cancel, feedback, repositories }) {
       const { action, row } = view
       const form = action === 'add' || action === 'edit'
       const [fields, setFields] = useState(row ?? { repo: '', path: '', baseBranch: 'main', mergeMode: 'branch' })
+      const needsModel = form || action === 'enable'
+      const { catalog, failed, refresh } = useModelCatalog(repositories.models, needsModel)
+      const selection = fields.modelSelection
+      const valid = !needsModel || !!catalog?.supports(selection)
+      const catalogStatus = !catalog ? (failed ? 'modelsFailed' : 'loadingModels') : !catalog.routes.length ? 'noModels' : catalog.partial ? 'partialModels' : ''
       const change = key => e => setFields({ ...fields, [key]: e.target.value })
       const first = useRef(null)
       useEffect(() => { first.current?.focus() }, [])
@@ -143,7 +214,7 @@ window.__ModuleLoader__.load({
       }), hint && h('small', null, t(hint)))
       const finish = e => {
         e.preventDefault()
-        if (busy || blocked) return
+        if (busy || blocked || !valid) return
         submit(action, form ? { ...fields, repo: fields.repo.trim(), path: fields.path.trim(), baseBranch: fields.baseBranch.trim() } : row)
       }
       return h('form', { className: 'dc-editor dc-card dc-stack', onSubmit: finish, onKeyDown: e => {
@@ -157,9 +228,18 @@ window.__ModuleLoader__.load({
         field('path', { ref: action === 'edit' ? first : undefined }, 'pathHint'), field('baseBranch'),
         h('label', null, t('mergeMode'), h('select', { value: fields.mergeMode, onChange: change('mergeMode'), disabled: busy || blocked },
           ...modes.map(mode => h('option', { key: mode, value: mode }, t(mode)))), h('small', null, t(`${fields.mergeMode}Hint`)))),
+      needsModel && h('div', { className: 'dc-stack' },
+        form && h(ModelFields, { catalog, selection, t, disabled: busy || blocked, change: modelSelection => setFields({ ...fields, modelSelection }) }),
+        h('dl', null, h('div', null, h('dt', null, t('nextModel')), h('dd', null, selection ? routeLabel(selection) : t('missingModel'))),
+          selection && h('div', null, h('dt', null, t('effort')), h('dd', null, selection.reasoningEffort ?? t('noEffort')))),
+        catalogStatus && h('p', { role: 'status' }, t(catalogStatus)),
+        selection && catalog && !valid && h('p', { role: 'alert' }, t('staleModel')),
+        action === 'edit' && row.enabled && !row.modelSelection && h('p', { className: 'dc-alert' }, t('legacyEnabled')),
+        h('p', { className: 'dc-caption' }, t('modelBoundary')), form && h('p', { className: 'dc-caption' }, t('modelTiming')),
+        h(Button, { onClick: refresh, disabled: busy || blocked || (!catalog && !failed) }, t('refreshModels'))),
       feedback,
       h('div', { className: 'dc-controls' }, h(Button, { onClick: cancel, disabled: busy }, t('cancel')),
-        h(Button, { type: 'submit', primary: action !== 'remove', danger: action === 'remove', disabled: busy || blocked }, t(action === 'edit' ? 'save' : action))))
+        h(Button, { type: 'submit', primary: action !== 'remove', danger: action === 'remove', disabled: busy || blocked || !valid }, t(action === 'edit' ? 'save' : action))))
     }
 
     function sessionReviews(sessionId) {
@@ -185,6 +265,8 @@ window.__ModuleLoader__.load({
         row.summary && h('p', null, row.summary), row.reasons?.length > 0 && h('ul', null, row.reasons.map((s, i) => h('li', { key: i }, s))),
         h('dl', null, value('target', row.branch ? `${row.branch} → ${row.target || '—'}` : row.target), value('agentTest', test(row.agentTest)),
           value('verification', [test(row.verification), row.testCommand, row.verification !== 'not-run' && row.verificationSha].filter(Boolean).join(' · ')),
+          row.requestedModel && value('requestedModel', modelLabel(row.requestedModel)),
+          row.requestedModel && value('confirmedModel', row.confirmedModel ? modelLabel(row.confirmedModel) : t('unconfirmed')),
           value('reviewed', row.headSha), row.prNumber && h('div', null, h('dt', null, 'PR'), h('dd', null, row.prUrl ? h('a', { href: row.prUrl, target: '_blank', rel: 'noopener noreferrer' }, `#${row.prNumber}`) : `#${row.prNumber}`)),
           merge && value('basis', row.trigger === 'auto' ? [t('trustedFix'), row.author].filter(Boolean).join(' · ') : `${t('approvedBy')} · ${row.source === 'gui' ? t('localOwner') : row.actor || t('unavailable')}`),
           merge && value('finalCommit', row.sha), merge && value('mergeTime', new Date(row.at).toLocaleString())),
@@ -285,7 +367,7 @@ window.__ModuleLoader__.load({
           !view && feedback,
           snapshot && (snapshot.repos.length ? h('ul', { className: 'dc-list' }, ...snapshot.repos.map(row => h(RepositoryCard, { key: row.repo, row, disabled, open, t })))
             : h('div', { className: 'dc-card dc-stack' }, h('h3', null, t('empty')), h('p', { className: 'dc-caption' }, t('emptyHint'))))),
-        view && h(Editor, { view, t, busy: !!busy, blocked: !!error?.reload, feedback, cancel, submit: (action, fields) => run(action, fields, snapshot.revision) })))
+        view && h(Editor, { view, t, repositories, busy: !!busy, blocked: !!error?.reload, feedback, cancel, submit: (action, fields) => run(action, fields, snapshot.revision) })))
     }
 
     return {

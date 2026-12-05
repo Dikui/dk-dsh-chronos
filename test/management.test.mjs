@@ -7,8 +7,16 @@ import { test } from 'node:test'
 import { registerManagement } from '../lib/management.js'
 
 const route = '/api/dk-dsh-chronos/repos'
-const settings = { path: resolve('checkout'), baseBranch: 'release/1.0', mergeMode: 'pr' }
+const selection = { provider: 'alpha', model: 'shared', reasoningEffort: 'high' }
+const settings = { path: resolve('checkout'), baseBranch: 'release/1.0', mergeMode: 'pr', modelSelection: selection }
 const addValue = { repo: 'team/app', ...settings }
+const liveCatalog = () => ({
+  default: { provider: 'other', model: 'shared' }, routableProviders: ['alpha', 'other'],
+  groups: [{ id: 'alpha', name: 'First provider', models: [{ id: 'shared', name: 'Shared', badge: { label: 'private' },
+    reasoning: { defaultEffort: 'high', efforts: [{ id: 'high', name: 'High', description: 'private detail' }] } }] },
+  { id: 'other', name: 'Another provider', models: [{ id: 'shared', name: 'Shared' }] }],
+  failures: [{ id: 'offline', name: 'Offline', message: 'private failure detail' }],
+})
 
 // Model the Cordis injection's child context, the raw Loader entry and the
 // editor's transaction. No profile, credential, listener or watcher is opened.
@@ -25,9 +33,10 @@ function fixture(raw = {}, opts = {}) {
     entry.options.config = next
   } }
   let handler, effects = 0
-  const webCtx = { fiber: {}, connection, webServer, configEditor, on(event, listener) {
-    assert.equal(event, 'connection/request'); handler = listener
-  } }
+  // Optional Cordis service lookup, including removal or a changed provider catalog.
+  const webCtx = { fiber: {}, connection, webServer, configEditor,
+    get: name => name === 'sessionController' && opts.missing !== name ? { modelCatalog: opts.catalog ?? liveCatalog } : undefined,
+    on(event, listener) { assert.equal(event, 'connection/request'); handler = listener } }
   const ctx = { fiber: { entry }, logger: { info() {}, warn() {}, error() {} }, effect() { effects++ },
     inject(names, mount) { if (names.every(n => webCtx[n] && n !== opts.missing)) mount(webCtx) } }
   ;(opts.apply ?? registerManagement)(ctx, raw)
@@ -50,6 +59,27 @@ async function ok(host, action, opts) {
   assert.equal(status, 200, JSON.stringify(body)); return body
 }
 
+test('the owner sees only exact model routes and advertised effort IDs from the current catalog', async () => {
+  let catalog = liveCatalog(); const host = fixture({}, { catalog: () => catalog })
+  assert.deepEqual(await ok(host, { action: 'models' }), { routes: [
+    { provider: 'alpha', model: 'shared', efforts: ['high'] }, { provider: 'other', model: 'shared', efforts: [] },
+  ], partial: true })
+  catalog = { groups: [], failures: [] }
+  assert.deepEqual(await ok(host, { action: 'models' }), { routes: [], partial: false })
+})
+
+test('an unavailable model catalog does not leak its error or prevent a legacy repository from being paused or removed', async () => {
+  const legacy = { repo: 'team/old', path: settings.path }
+  for (const opts of [{ missing: 'sessionController' }, { catalog: () => { throw Error('private adapter detail') } }, { catalog: () => ({}) }]) {
+    const host = fixture({ repos: [legacy] }, opts)
+    const unavailable = await host.post({ action: 'models' })
+    assert.equal(unavailable.status, 503); assert.doesNotMatch(JSON.stringify(unavailable.body), /private adapter detail/)
+    const view = await ok(host, { action: 'list' }); assert.equal(view.repos[0].modelSelection, undefined)
+    const paused = await ok(host, { action: 'toggle', repo: legacy.repo, enabled: false, revision: view.revision })
+    assert.deepEqual((await ok(host, { action: 'remove', repo: legacy.repo, revision: paused.revision })).repos, [])
+  }
+})
+
 test('panel changes only managed fields and never returns unrelated raw config', async () => {
   const globals = { githubToken: 'private', pollIntervalSec: 25, futureSetting: { __jsExpr: 'existing setting' } }
   const advanced = { testCommand: 'check', trustedAuthors: ['owner'], remote: 'upstream', permissionMode: 'configured', future: { a: 1 } }
@@ -71,12 +101,35 @@ test('panel changes only managed fields and never returns unrelated raw config',
   assert.deepEqual(host.entry.options.config, { ...globals, pollIntervalSec: 30, repos: [{ ...first, ...settings, testCommand: 'new check' }] })
 })
 
+test('add, edit and enable require an explicit exact route and supported effort in the current Web catalog', async () => {
+  for (const modelSelection of [undefined, null, { ...selection, token: 'private' }, { ...selection, model: 'absent' },
+    { ...selection, provider: 'other' }, { ...selection, reasoningEffort: 'high\n' }, { provider: 'unknown', model: 'shared' }]) {
+    const { modelSelection: _, ...legacy } = addValue
+    const row = { ...legacy, ...(modelSelection !== undefined && { modelSelection }) }
+    const host = fixture({ repos: [legacy] }); const { revision } = await ok(host, { action: 'list' })
+    const { repo, ...value } = row
+    for (const action of [{ action: 'add', value: { ...row, repo: 'team/new' } }, { action: 'edit', repo, value }]) {
+      assert.equal((await host.post({ ...action, revision })).status, 400)
+    }
+    assert.equal((await host.post({ action: 'toggle', repo, enabled: true, revision })).status, 400)
+    assert.deepEqual(host.entry.options.config.repos, [legacy])
+  }
+  let catalog = liveCatalog(); const host = fixture({}, { catalog: () => catalog }); const { revision } = await ok(host, { action: 'list' })
+  const value = { ...addValue, modelSelection: { provider: 'other', model: 'shared' } } // No effort required.
+  const added = await ok(host, { action: 'add', value, revision }); catalog = { groups: [], failures: [] }
+  assert.equal((await host.post({ action: 'toggle', repo: value.repo, enabled: true, revision: added.revision })).status, 400)
+  assert.deepEqual((await ok(host, { action: 'list' })).repos, [{ ...value, enabled: false }])
+})
+
 test('a stale panel request cannot overwrite settings reconciled by the editor', async () => {
-  const host = fixture({ repos: [addValue] }, { beforeEdit: raw => { raw.repos[0].baseBranch = 'updated' } })
-  const { revision } = await ok(host, { action: 'list' })
-  const resp = await host.post({ action: 'remove', repo: addValue.repo, revision })
-  assert.equal(resp.status, 409); assert.equal(typeof resp.body.error, 'string')
-  assert.deepEqual(host.entry.options.config.repos, [{ ...addValue, baseBranch: 'updated' }])
+  for (const concurrent of [{ baseBranch: 'updated' }, { modelSelection: { provider: 'other', model: 'shared' } },
+    { modelSelection: { provider: 'alpha', model: 'shared' } }]) {
+    const host = fixture({ repos: [addValue] }, { beforeEdit: raw => Object.assign(raw.repos[0], concurrent) })
+    const { revision } = await ok(host, { action: 'list' })
+    const resp = await host.post({ action: 'edit', repo: addValue.repo, value: settings, revision })
+    assert.equal(resp.status, 409); assert.equal(typeof resp.body.error, 'string')
+    assert.deepEqual(host.entry.options.config.repos, [{ ...addValue, ...concurrent }])
+  }
 })
 
 test('rejected profile writes do not report success or disclose editor errors', async () => {
@@ -117,8 +170,22 @@ test('managed fields reject unsafe Git refspecs, checkout paths and GitHub coord
   assert.deepEqual(host.entry.options.config, {})
 })
 
+test('legacy empty model settings can be listed, paused and repaired without changing other repositories', async () => {
+  for (const modelSelection of [undefined, null, {}]) {
+    const row = { ...addValue, enabled: true, modelSelection }; const other = { ...addValue, repo: 'team/other' }
+    const host = fixture({ repos: [row, other] }); const list = await ok(host, { action: 'list' })
+    assert.equal(list.repos[0].modelSelection, undefined); assert.equal(list.repos[0].enabled, true)
+    assert.deepEqual(list.repos[1].modelSelection, selection)
+    const paused = await ok(host, { action: 'toggle', repo: row.repo, enabled: false, revision: list.revision })
+    const edited = await ok(host, { action: 'edit', repo: row.repo, value: settings, revision: paused.revision })
+    assert.deepEqual(edited.repos[0], { ...addValue, enabled: false }); assert.deepEqual(edited.repos[1], list.repos[1])
+  }
+})
+
 test('expression-backed managed settings are never evaluated, leaked or overwritten', async () => {
-  for (const raw of [{ repos: { __jsExpr: 'private expression' } }, { repos: [{ ...addValue, path: { __jsExpr: 'private expression' } }] }]) {
+  for (const raw of [{ repos: { __jsExpr: 'private expression' } }, { repos: [{ ...addValue, path: { __jsExpr: 'private expression' } }] },
+    { repos: [{ ...addValue, modelSelection: { ...selection, provider: { __jsExpr: 'private expression' } } }] },
+    { repos: [{ ...addValue, modelSelection: { ...selection, extra: 'private expression' } }] }]) {
     const host = fixture(raw); const response = await host.post({ action: 'list' })
     assert.equal(response.status, 422); assert.doesNotMatch(JSON.stringify(response.body), /private expression/)
     assert.deepEqual(host.entry.options.config, raw)
@@ -147,7 +214,7 @@ test('only the authenticated local browser can read or mutate repository setting
   ]
   for (const [name, setup, opts] of denied) {
     const host = fixture(raw); setup?.(host)
-    for (const action of [{ action: 'list' }, { action: 'remove', repo: addValue.repo, revision }]) {
+    for (const action of [{ action: 'list' }, { action: 'models' }, { action: 'remove', repo: addValue.repo, revision }]) {
       const { status, body, headers } = await host.post(action, opts)
       assert.equal(status, 403, name); assert.deepEqual(Object.keys(body), ['error'], name)
       assert.equal(headers['cache-control'], 'no-store', name); assert.equal(headers['access-control-allow-origin'], undefined, name)
