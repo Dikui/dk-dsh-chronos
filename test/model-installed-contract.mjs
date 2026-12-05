@@ -47,6 +47,16 @@ test('installed rc.5 launcher: offline route, default effort, cold retry, no sou
   assert.deepEqual(seen, [explicit, { ...selection, reasoningEffort: 'low' }])
   assert.deepEqual(readFileSync(calls, 'utf8').trim().split('\n').map(s => JSON.parse(s)),
     ['high', 'low'].map(effort => [first.sessionId, selection.provider, selection.model, effort]))
+  // Two repositories sharing a source profile must not share each other's model binding.
+  const otherCwd = join(root, 'other-checkout'); mkdirSync(otherCwd)
+  const other = { ...selection, model: 'fixture-text', reasoningEffort: 'low' }
+  const [left, right] = await Promise.all([run(explicit), run(other, { cwd: otherCwd, logFile: join(root, 'other.log') })])
+  assert.equal(left.code, 0); assert.equal(right.code, 0); assert.notEqual(left.sessionId, right.sessionId)
+  const parallelCalls = new Map(readFileSync(calls, 'utf8').trim().split('\n').slice(2).map(line => {
+    const [id, ...route] = JSON.parse(line); return [id, route]
+  }))
+  assert.deepEqual(parallelCalls.get(left.sessionId), [explicit.provider, explicit.model, explicit.reasoningEffort])
+  assert.deepEqual(parallelCalls.get(right.sessionId), [other.provider, other.model, other.reasoningEffort])
   assert.deepEqual(readdirSync(dirname(profile)), ['headless'])
   assert.equal(readFileSync(join(profile, 'cordis.patch.yml'), 'utf8'), patch)
   assert.equal(readFileSync(join(profile, 'package.json'), 'utf8'), manifest)

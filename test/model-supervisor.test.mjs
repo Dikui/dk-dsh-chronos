@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { runSession } from '../lib/session.js'
 import { publicModelError } from '../lib/model-runtime.js'
+import { adapterError } from '../lib/model-guard.js'
 
 const modelSelection = { provider: 'fixture', model: 'only', reasoningEffort: 'high' }
 function harness(t) {
@@ -45,5 +46,7 @@ test('a valid opening and final cannot replace exact dispatch evidence', async t
 
 test('model diagnostics do not forward adapter messages, paths or secrets', () => {
   for (const code of [null, '__proto__', 'toString', 'raw private diagnostic']) assert.equal(publicModelError(code), undefined)
-  assert.match(publicModelError('CHRONOS_MODEL_CREDENTIAL_UNAVAILABLE'), /凭据/)
+  for (const code of ['MISSING_CREDENTIAL', 'ACCOUNT_SIGN_IN_REQUIRED', 'ACCOUNT_TOKEN_INVALID']) {
+    assert.match(publicModelError(adapterError(code)) ?? '', /凭据/)
+  }
 })
