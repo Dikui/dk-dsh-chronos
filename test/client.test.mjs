@@ -204,6 +204,17 @@ test('A stale revision is reported to the editor without replaying the change', 
   assert.equal(requests.length, 1)
 })
 
+// small/regression — Feedback refused before delivery is distinct from a lost or ambiguous response.
+test('both feedback panels identify only a verified remote conflict without replaying instructions', async () => {
+  for (const [status,code,expected] of [[409,'REMOTE_FIX_CONFLICT','remoteFeedbackConflict'],[409,'untrusted',undefined],[503,'REMOTE_FIX_CONFLICT',undefined]]) {
+    const {api, slots, requests} = mount(() => ({status,json:{code,error:'ignored diagnostic'}}))
+    for (const service of [api,slots.get('sidebar.right.pane.tab').inject('here').reviews]) {
+      await assert.rejects(service.act('continue',{repo:entry.repo,number:1,revision:'attempt'},'Keep both'), e => e.status === status && e.feedbackKey === expected)
+    }
+    assert.equal(requests.length,2)
+  }
+})
+
 test('Invalid host responses are not shown as an empty or successful repository list', async () => {
   for (const json of [null, { repos: [] }, { revision: '', repos: [null] }, { revision: 'v', repos: [{ ...entry, enabled: 'false' }] }]) {
     const { api } = mount(() => ({ json }))
@@ -242,6 +253,8 @@ test('refresh can restore feedback text on its own actionable issue but cannot a
   const saved = { repo: row.repo, number: 7, action: 'continue', note: 'Keep both names', revision: 'old' }
   assert.deepEqual({ ...recoveredFeedback(saved, row) }, { action: 'continue', note: 'Keep both names' })
   for (const change of [{repo:'elsewhere/app'}, {number:8}, {canContinue:false}, {phase:'reconciling'}]) assert.equal(recoveredFeedback(saved, {...row,...change}), null)
+  assert.equal(recoveredFeedback({...saved,conflictAt:'new'},row).remoteConflict,true)
+  assert.equal(recoveredFeedback({...saved,conflictAt:'old'},row).remoteConflict,undefined)
   assert.equal(recoveredFeedback({...saved,action:'approve'}, row), null); assert.deepEqual(requests, [])
 })
 

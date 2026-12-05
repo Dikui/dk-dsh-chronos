@@ -8,6 +8,7 @@ window.__ModuleLoader__.load({
     const messages = {
       en: {
         reviews: 'Chronos issues', reviewIntro: 'View work in progress, review fixes and see confirmed merges for this workspace.', pending: 'Needs attention', merged: 'Merged', noPending: 'No issues need a decision.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'Action not accepted. Refresh to check the current commit and waiting reason.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Action accepted.', reviewPaused: 'The watcher is not active.', approve: 'Approve merge', confirmApprove: 'Confirm merge', rerun: 'Retry issue', confirmRetry: 'Confirm retry', retryNote: 'Instructions for retry (optional)', retryIssueConfirm: 'Resume issue #{number} in its recorded session? The original worktree is reused.', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Commit for review', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Trusted author; automatic fix checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', noCommit: 'No reviewed changes to merge.', mergeHeld: 'Remote outcome is unknown. Approval and retry are locked to avoid a duplicate merge.', unavailable: 'Not recorded',
+        remoteFeedbackConflict: 'Feedback was not delivered. The remote fix branch differs from this review. Check the branch in the repository; refreshing does not import commits.', remoteActionConflict: 'Action not accepted. The remote fix branch differs from this review. Check the branch in the repository; refreshing does not import commits.', acceptedNotRefreshed: 'Action accepted, but the list could not be refreshed. Refresh to check progress; do not submit again.',
         decisionNote: 'Your instructions', continueIssue: 'Submit feedback and continue', continued: 'Feedback sent to the original session. No merge was approved. Check In progress for updates.', restored: 'Your feedback is still here. Check the current issue before sending it again.', noMergeHint: 'Continues work in the original session. Does not merge.', feedbackHint: 'Describe what the next revision should do…', lastReport: 'Previous run report', checks: 'Checks and branch', options: 'See the options', changeRequest: 'Request changes', reviewReady: 'Changes ready for review', decisionTitle: 'Your decision', noReason: 'No specific question was recorded.', moreReasons: 'Other checks', partialReport: 'Report preview is truncated. Open the session for the full report.', diffStale: 'The changes are no longer current. Refresh this issue.', diffFailed: 'Could not read the changes. Refresh the issue and try again.', viewDiff: 'View changes to review', hideDiff: 'Hide changes', partialDiff: 'Showing the first 64 KiB.', noDiff: 'No changed lines.', waitingReason: 'Waiting reason',
         discardNote: 'Leave this page and discard your unsent feedback?', readOnlyDecision: 'Feedback and approval are unavailable here for this record. Check the original session or GitHub issue for context.',
         approveQuestion: 'Merge commit {sha} into {target}? This does not send feedback or rerun the issue.',
@@ -41,6 +42,7 @@ window.__ModuleLoader__.load({
       },
       zh: {
         reviews: 'Chronos 议题', reviewIntro: '查看当前工作区进行中的议题、待处理的修复和已确认的合入记录。', pending: '待处理', merged: '已合入', noPending: '没有需要决定的议题。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '操作已受理。', reviewPaused: '监听器当前未运行。', approve: '批准合入', confirmApprove: '确认合入', rerun: '重试议题', confirmRetry: '确认重试', retryNote: '补充说明（可选）', retryIssueConfirm: '在原来的会话上继续处理议题 #{number}？会复用原工作树。', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '本次提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '可信作者，修复满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '没有可批准合入的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受批准或重试。', unavailable: '未记录',
+        remoteFeedbackConflict: '本次意见未送入会话。远端修复分支与审核记录不一致，请先到仓库核对分支。刷新不会导入提交。', remoteActionConflict: '本次操作未受理。远端修复分支与审核记录不一致，请先到仓库核对分支。刷新不会导入提交。', acceptedNotRefreshed: '操作已受理，但列表未能更新。请刷新查看进度，不要重复提交。',
         decisionNote: '处理意见', continueIssue: '提交意见并继续', continued: '意见已交给原会话，未批准合入。可在「进行中」查看进度。', restored: '上次填写的意见已保留，请核对当前议题后再发送。', noMergeHint: '只续跑原会话，不会合入。', feedbackHint: '告诉 Chronos 下一步怎么改…', lastReport: '上一轮处理报告', checks: '测试与分支', options: '查看备选方案', changeRequest: '要求修改', reviewReady: '改动已就绪，请审核', decisionTitle: '需要你决定', noReason: '本轮没有记录具体问题。', moreReasons: '其他检查', partialReport: '这里只展示报告节选；完整内容请查看原会话。', diffStale: '待审改动已变化，请刷新议题。', diffFailed: '未能读取待审改动，请刷新议题后重试。', viewDiff: '查看待审改动', hideDiff: '收起改动', partialDiff: '仅展示前 64 KiB。', noDiff: '没有更改的行。', waitingReason: '等待原因',
         discardNote: '离开此页并放弃尚未发送的意见？', readOnlyDecision: '这条记录目前不能在此提交意见或批准合入。可从原会话或 GitHub 议题核对进展。',
         approveQuestion: '确认将提交 {sha} 合入 {target}？此操作不会提交意见或重新处理议题。',
@@ -267,13 +269,21 @@ window.__ModuleLoader__.load({
       return data
     }
 
+    function httpError(action, status, data) {
+      const err = Object.assign(new Error(typeof data?.error === 'string' ? data.error : ''), { status })
+      if (status === 409 && data?.code === 'REMOTE_FIX_CONFLICT' && ['continue','approve','retry'].includes(action)) {
+        err.feedbackKey = action === 'continue' ? 'remoteFeedbackConflict' : 'remoteActionConflict'
+      }
+      return err
+    }
+
     async function request(payload, signal) {
       const response = await fetch('/api/dk-dsh-chronos/repos', {
         method: 'POST', credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', signal,
         headers: { 'Content-Type': 'application/json', 'x-dk-chronos': '1' }, body: JSON.stringify(payload),
       })
       const data = await response.json().catch(() => null)
-      if (!response.ok) throw Object.assign(new Error(typeof data?.error === 'string' ? data.error : ''), { status: response.status })
+      if (!response.ok) throw httpError(payload.action, response.status, data)
       if (payload.action === 'models') return modelCatalog(data)
       if (payload.action === 'diff') return data
       if (['retry', 'continue', 'approve'].includes(payload.action)) {
@@ -460,7 +470,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'dc-stack' }, inline && h('form', { className: 'dc-decision', onSubmit: e => { e.preventDefault(); if (!disabled && (mode === 'retry' || note.trim())) submit({ action: mode, row, note }) } },
         h('label', null, t(mode === 'retry' ? 'retryNote' : 'decisionNote'), h('textarea', { rows: 2, maxLength: 2000, required: mode === 'continue', value: note, disabled,
           autoFocus: row.phase !== 'needs-decision' && !!draft, placeholder: t('feedbackHint'), onChange: e => change(mode, row, e.target.value) })),
-        saved && h('small', null, t('restored')),
+        saved && h('small', { role: saved.remoteConflict ? 'alert' : undefined }, t(saved.remoteConflict ? mode === 'continue' ? 'remoteFeedbackConflict' : 'remoteActionConflict' : 'restored')),
         h('div', { className: 'dc-controls' }, h(Button, { primary: true, type: 'submit', disabled: disabled || (mode === 'continue' && !note.trim()) }, t(mode === 'retry' ? 'confirmRetry' : 'continueIssue')),
           editing && h(Button, { className: 'dc-quiet', disabled, onClick: discard }, t('cancel')), mode === 'continue' && h('small', null, t('noMergeHint')))),
         !editing && h('div', { className: 'dc-controls' },
@@ -496,11 +506,12 @@ window.__ModuleLoader__.load({
       }))
     }
 
-    // Drafts live only in this page. Rebinding text never reuses a revision, confirm state or POST.
+    // Only restore text. Keep a definitive refusal attached to that exact review, not to a later attempt.
     function recoveredFeedback(saved, row) {
       if (!saved || saved.repo !== row.repo || saved.number !== row.number || !saved.note) return null
       if (saved.action === 'continue' && row.canContinue && ['needs-decision', 'awaiting-approval'].includes(row.phase)
-        || saved.action === 'retry' && row.canRetry && row.phase === 'failed') return { action: saved.action, note: saved.note }
+        || saved.action === 'retry' && row.canRetry && row.phase === 'failed') return { action: saved.action, note: saved.note,
+          ...(saved.conflictAt === row.revision && row.revision && { remoteConflict: true }) }
       return null
     }
 
@@ -516,7 +527,7 @@ window.__ModuleLoader__.load({
         if (!silent) { setBusy(true); setError('') }
         try {
           const result = group ? await repositories.sessions(repo, group.key, number, ctl.signal) : await repositories.issues(repo, number, ctl.signal)
-          if (!ctl.signal.aborted) { page.current = result.page; setData(result); setError(''); setBlocked(false); setFeedback(f => ['localOnly', 'repoGone', 'reviewStale', 'reviewUncertain'].includes(f) ? '' : f) }
+          if (!ctl.signal.aborted) { page.current = result.page; setData(result); setError(''); setBlocked(false); setFeedback(f => ['localOnly', 'repoGone', 'reviewStale', 'reviewUncertain', 'remoteFeedbackConflict', 'remoteActionConflict'].includes(f) ? '' : f) }
         } catch (err) {
           if (!ctl.signal.aborted) { setData(null); setError(err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : 'reviewFailed') }
         } finally {
@@ -556,8 +567,8 @@ window.__ModuleLoader__.load({
           if (!ctl.signal.aborted) { setDraft(null); clearSaved(row); setFeedback(action === 'continue' ? 'continued' : 'submitted'); await load(page.current) }
         } catch (err) {
           if (!ctl.signal.aborted) {
-            if (note && action !== 'approve') setSaved({ action, repo: row.repo, number: row.number, note })
-            setDraft(null); setBlocked(true); setFeedback(err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : err.status === 409 ? 'reviewStale' : 'reviewUncertain')
+            if (note && action !== 'approve') setSaved({ action, repo: row.repo, number: row.number, note, ...(err.feedbackKey && { conflictAt: row.revision }) })
+            setDraft(null); setBlocked(true); setFeedback(err.feedbackKey ?? (err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : err.status === 409 ? 'reviewStale' : 'reviewUncertain'))
           }
         } finally { if (!ctl.signal.aborted) setSending(false); intent.current = null }
       }
@@ -670,8 +681,8 @@ window.__ModuleLoader__.load({
       async function post(action, signal) {
         const res = await fetch('/api/dk-dsh-chronos/reviews', { method: 'POST', credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', signal,
           headers: { 'Content-Type': 'application/json', 'x-dk-chronos': '1' }, body: JSON.stringify({ ...action, sessionId }) })
-        if (!res.ok) throw Object.assign(new Error(), { status: res.status })
-        const data = await res.json()
+        const data = await res.json().catch(() => null)
+        if (!res.ok) throw httpError(action.action, res.status, data)
         if (action.action === 'list' ? !(typeof data?.tracked === 'boolean' && Array.isArray(data.active) && Array.isArray(data.pending) && Array.isArray(data.merged)) : data?.ok !== true) throw new Error('Invalid review response')
         return data
       }
@@ -705,12 +716,13 @@ window.__ModuleLoader__.load({
         if (inflight.current) return
         const ctl = new AbortController(); inflight.current = ctl
         if (!silent) { setBusy(true); setFeedback('') }
+        let accepted = false
         try {
-          if (intent) await reviews.act(intent.action, intent.row, intent.note, ctl.signal)
+          if (intent) { await reviews.act(intent.action, intent.row, intent.note, ctl.signal); accepted = true }
           const snapshot = await reviews.list(ctl.signal)
           if (!ctl.signal.aborted) { setView(snapshot); setDraft(null); setBlocked(false); if (intent) setFeedback(intent.action === 'continue' ? 'continued' : 'submitted'); else if (!silent) setFeedback('') }
         } catch (err) {
-          if (!ctl.signal.aborted) { setDraft(null); setBlocked(true); setFeedback(err.status === 403 ? 'localOnly' : err.status === 409 ? 'reviewStale' : err.status === 503 ? 'reviewPaused' : intent ? 'reviewUncertain' : 'reviewFailed') }
+          if (!ctl.signal.aborted) { setDraft(null); setBlocked(true); setFeedback(accepted ? 'acceptedNotRefreshed' : err.feedbackKey ?? (err.status === 403 ? 'localOnly' : err.status === 409 ? 'reviewStale' : intent ? 'reviewUncertain' : err.status === 503 ? 'reviewPaused' : 'reviewFailed')) }
         } finally {
           if (inflight.current === ctl) { inflight.current = null; setBusy(false) }
         }

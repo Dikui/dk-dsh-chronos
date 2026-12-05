@@ -44,6 +44,13 @@ test('owner answers a feature decision, inspects the exact resumed fix, and sepa
   const [question] = listing('needs-decision'); assert.ok(question); assert.equal(question.repo,repo)
   assert.equal(question.review.canContinue,true); assert.equal(question.review.canApprove,false); assert.ok(question.review.reasons.includes('是否增加开关？'))
   const old = {repo,number,revision:question.revision}
+  // External publication before any Chronos push: keep the actual branch and do not deliver the note.
+  git(path,'push','origin','main:refs/heads/fix/issue-1')
+  const before = structuredClone(engine.state.getIssue(repo,number))
+  await assert.rejects(act({...old,action:'continue',note:feedback}),{status:409,code:'REMOTE_FIX_CONFLICT'})
+  await engine.queue.onIdle(); assert.deepEqual(engine.state.getIssue(repo,number),before); assert.equal(turns.length,1)
+  assert.equal(git(remote,'rev-parse','fix/issue-1'),base)
+  git(path,'push','origin',':refs/heads/fix/issue-1') // reset only our disposable bare fixture
   // A chat turn may have left useful uncommitted edits. Reuse them; do not reset the tree or bless them as a review.
   writeFileSync(join(turns[0].cwd,'mode.txt'),'enabled by default\n')
   await act({...old,action:'continue',note:feedback}); await engine.queue.onIdle()

@@ -38,6 +38,17 @@ test('a workspace decision requires instructions and a resumable issue session, 
   f.add(number, { ...rec, sessionId: '' }); assert.equal((await f.post(act)).status, 409)
 })
 
+// small/regression: a pre-admission ref conflict is public, not the underlying command or diagnostics.
+test('only the known remote mismatch is exposed by the workspace owner route', async t => {
+  const f = fixture(t); f.add(1,{})
+  const request = { sessionId:'ordinary',repo:'team/app',action:'approve',number:1,revision:'attempt-a' }
+  for (const [status,code,expected] of [[409,'REMOTE_FIX_CONFLICT','REMOTE_FIX_CONFLICT'],[409,'private-detail',undefined],[503,'REMOTE_FIX_CONFLICT',undefined]]) {
+    f.engine.reviewAction = async () => { throw Object.assign(new Error('private diagnostic'),{status,code}) }
+    const res = await f.post(request); assert.equal(res.status,status); assert.equal(res.data.code,expected)
+    assert.doesNotMatch(JSON.stringify(res.data),/private/)
+  }
+})
+
 // Chronos #1 [small/spec]: review the attempt, not the current repository preference.
 test('review cards distinguish requested, confirmed and unverified models without projecting arbitrary state', async t => {
   const f = fixture(t), requested = { provider: 'studio', model: 'chat' }, confirmed = { ...requested, reasoningEffort: 'high' }
@@ -72,7 +83,7 @@ function fixture(t) {
   const add = (number, fields) => state.putIssue(repo.repo, number, { title: `Issue ${number}`, workspacePath: path, phase: 'needs-decision',
     revision: 'attempt-a', reasons: ['owner decision'], result: { testsPassed: true, summary: 'Repaired parser' },
     review: { headSha: 'a'.repeat(40), baseBranch: 'main', commitsAhead: 1, verification: { status: 'not-run' } }, ...fields })
-  return { add, post, peer, calls, repo, queue, offline: () => { live = undefined } }
+  return { add, post, peer, calls, repo, queue, engine, offline: () => { live = undefined } }
 }
 
 test('a review being retried stays visible from queue to completion without stale approval actions', async t => {
