@@ -1016,6 +1016,19 @@ function createChatApprovalInput(sessionId, post, publish) {
     && typeof b.revision === 'string' && b.revision.length > 0 && typeof b.target === 'string' && b.target.length > 0
   const same = (a, b) => a && b && ['repo', 'number', 'revision', 'target'].every(k => a[k] === b[k])
   const clear = () => { binding = typed = null }
+  async function send() {
+    const { repo, number, revision, target } = spent = binding
+    submitting = true; reading?.abort(); clear(); publish({ binding, note: 'sending' })
+    try {
+      const res = await post({ action: 'approve', sessionId, repo, number, revision, text: '批准' }, lifetime.signal)
+      const confirmed = res?.ok === true && res.target === target && typeof res.sha === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(res.sha)
+      if (!lifetime.signal.aborted) publish({ binding, note: confirmed ? 'merged' : 'unknown', sha: confirmed ? res.sha : '' })
+    } catch (err) {
+      const note = err?.code === 'REMOTE_MERGE_UNCONFIRMED' ? 'unknown' : err?.code === 'REMOTE_CHECK_FAILED' ? 'checks'
+        : err?.status === 403 ? 'denied' : err?.status === 503 ? 'unavailable' : [404, 409].includes(err?.status) ? 'changed' : 'unknown'
+      if (!lifetime.signal.aborted) publish({ binding, note })
+    } finally { submitting = false }
+  }
   return {
     dispose() { lifetime.abort(); reading?.abort(); clear() },
     async refresh() {
@@ -1045,17 +1058,14 @@ function createChatApprovalInput(sessionId, post, publish) {
         || native?.target !== typed || native.isTrusted !== true || native.type !== 'keydown' || native.key !== 'Enter'
         || native.isComposing || native.keyCode === 229 || native.repeat || native.altKey || native.ctrlKey || native.metaKey || native.shiftKey) return
       e.preventDefault(); e.stopPropagation()
-      const { repo, number, revision, target } = spent = binding
-      submitting = true; reading?.abort(); clear(); publish({ binding, note: 'sending' })
-      try {
-        const res = await post({ action: 'approve', sessionId, repo, number, revision, text: '批准' }, lifetime.signal)
-        const confirmed = res?.ok === true && res.target === target && typeof res.sha === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(res.sha)
-        if (!lifetime.signal.aborted) publish({ binding, note: confirmed ? 'merged' : 'unknown', sha: confirmed ? res.sha : '' })
-      } catch (err) {
-        const note = err?.code === 'REMOTE_MERGE_UNCONFIRMED' ? 'unknown' : err?.code === 'REMOTE_CHECK_FAILED' ? 'checks'
-          : err?.status === 403 ? 'denied' : err?.status === 503 ? 'unavailable' : [404, 409].includes(err?.status) ? 'changed' : 'unknown'
-        if (!lifetime.signal.aborted) publish({ binding, note })
-      } finally { submitting = false }
+      return send()
+    },
+    click(shown, e, consume) {
+      const native = e.nativeEvent
+      if (!binding || shown !== binding || native?.isTrusted !== true || native.type !== 'click' || native.target !== e.currentTarget
+        || native.button !== 0 || native.shiftKey || native.ctrlKey || native.altKey || native.metaKey || !consume()) return
+      e.preventDefault(); e.stopPropagation()
+      return send()
     },
   }
 }
@@ -1063,11 +1073,13 @@ function createChatApprovalInput(sessionId, post, publish) {
 function registerChatApprovalDock(ctx, { createElement: h, useEffect, useRef, useState }) {
   const slot = 'conversation.input.dock', id = 'dk-dsh-chronos-chat-approval'
   const messages = {
-    en: { label: 'Approve merge: {issue} → {target}', hint: 'Type 批准 here and press Enter. This approves the merge; it does not send a chat message.',
+    en: { label: 'Approve merge: {issue} → {target}', hint: 'Type 批准 here and press Enter, or type it in chat and choose Send approval. Normal chat Send does not approve.',
+      send: 'Send approval → {target}',
       sending: 'Submitting your approval…', merged: 'Merge confirmed:', changed: 'The review changed. Check the current issue before approving.',
       unknown: 'Merge outcome unknown. Check the issue before taking another action.', denied: 'Approval requires the local owner window.',
       checks: 'Checks did not pass for this commit. Review the issue in Chronos.', unavailable: 'Approval is unavailable. Check the issue in Chronos.' },
-    zh: { label: '批准合并：{issue} → {target}', hint: '在此输入「批准」并按回车。这将批准合并，不会发送聊天消息。',
+    zh: { label: '批准合并：{issue} → {target}', hint: '在此输入「批准」按回车，或在聊天框输入「批准」后选择「发送批准」。普通聊天发送不会批准。',
+      send: '发送批准 → {target}',
       sending: '正在提交批准…', merged: '已确认合并：', changed: '此审查已变化，请查看当前议题后再决定。',
       unknown: '合并结果未确认。请先查看议题，不要重复批准。', denied: '仅本地所有者窗口可批准。',
       checks: '当前提交未通过检查，请在 Chronos 查看议题。', unavailable: '当前无法批准，请在 Chronos 查看议题。' },
@@ -1084,8 +1096,24 @@ function registerChatApprovalDock(ctx, { createElement: h, useEffect, useRef, us
     }
     return res.json()
   }
-  function Input({ sessionId, t }) {
+  // SDK InputState.draft is the clipboard projection; quotes include their Markdown prefix.
+  const plainApproval = s => s?.phase === 'plain' && s.draft === '批准' && !s.claim
+    && Array.isArray(s.occurrences) && s.occurrences.length === 0 && Array.isArray(s.attachmentIds) && s.attachmentIds.length === 0
+  function consume(sessionId, displayed) {
+    try {
+      const session = ctx.get('sessions')?.binding(sessionId)
+      if (session?.sessionId !== sessionId) return false
+      const facade = ctx.get('conversation')?.input.for(session.ctx)
+      const live = facade?.state.getSnapshot()
+      // useInput observes this exact store. Even attachment-only changes (no draftRev bump)
+      // must invalidate the rendered candidate. Never clear the editor asynchronously.
+      if (live !== displayed || !plainApproval(live)) return false
+      facade.setDraft(''); return true
+    } catch { return false } // Session generation or optional service has gone away.
+  }
+  function Input({ sessionId, t, useInput }) {
     const [view, setView] = useState(null), interaction = useRef(null)
+    const draft = useInput(s => plainApproval(s) ? s : null)
     useEffect(() => {
       const current = interaction.current = createChatApprovalInput(sessionId, post, setView)
       void current.refresh()
@@ -1103,9 +1131,11 @@ function registerChatApprovalDock(ctx, { createElement: h, useEffect, useRef, us
           style: { minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '.35em .55em', color: 'inherit', background: 'var(--dsw-alias-bg-base)',
             border: '1px solid var(--dsw-alias-border-l4)', borderRadius: 'var(--dsw-radius-sm)', font: 'inherit' },
           onInput: e => interaction.current?.edit(b, e), onKeyDown: e => { void interaction.current?.key(b, e) } })),
+      b && draft && h('button', { type: 'button', onClick: e => { void interaction.current?.click(b, e, () => consume(sessionId, draft)) } },
+        t('send', { target: b.target })),
       view.note && h('span', { role: 'status' }, t(view.note), view.sha ? ` ${view.sha}` : ''))
   }
-  // Standard session prop, not the active main Session, URL, composer draft, or log.
-  function Dock({ sessionId, t }) { return sessionId ? h(Input, { key: sessionId, sessionId, t }) : null }
+  // Use only this slot's Session, never the active main Session, URL or log.
+  function Dock({ sessionId, t, useInput }) { return sessionId ? h(Input, { key: sessionId, sessionId, t, useInput }) : null }
   ctx.slots.inject(slot, () => ctx.slots.register({ name: slot, id, order: 50, locale: id }, Dock))
 }
