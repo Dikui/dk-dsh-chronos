@@ -31,7 +31,7 @@ window.__ModuleLoader__.load({
         uncertain: 'The save could not be confirmed. Reload the list to check the saved settings before trying again. Reloading discards this draft.',
         statusRunning: 'Watcher running', statusStarting: 'Watcher starting', statusError: 'Watcher failed', statusStopped: 'Watcher stopped', statusDisabled: 'No enabled repositories',
         pollEvery: 'Every {seconds}s', lastPoll: 'Last poll {time}', notPolled: 'Not polled yet',
-        phaseQueued: 'Queued', phaseWorking: 'Processing', phaseDone: 'Done', allRepos: 'All repositories', issueCounts: 'Issues by status', countsUnavailable: 'Issue counts unavailable.',
+        phaseQueued: 'Queued', phaseWorking: 'Processing', phaseDone: 'Done', phaseActive: 'In progress', phasePending: 'Needs attention', allRepos: 'All repositories', issueCounts: 'Issues by status', countsUnavailable: 'Issue counts unavailable.',
         issueHistory: 'Issue history', noActivity: 'Chronos has not received any issues for this repository yet.', viewIssue: 'Open GitHub issue', openSession: 'Open session', untitled: 'Untitled',
         repoGone: 'This repository is no longer configured.', previous: 'Previous', next: 'Next', pageOf: 'Page {page} of {pages}',
       },
@@ -60,7 +60,7 @@ window.__ModuleLoader__.load({
         uncertain: '无法确认更改是否已保存。请重新加载列表，核对已保存的设置后再操作。重新加载将放弃本次草稿。',
         statusRunning: '监听器运行中', statusStarting: '监听器正在启动', statusError: '监听器未能运行', statusStopped: '监听器已停止', statusDisabled: '没有已启用的仓库',
         pollEvery: '每 {seconds} 秒轮询', lastPoll: '上次轮询 {time}', notPolled: '尚未轮询',
-        phaseQueued: '排队中', phaseWorking: '处理中', phaseDone: '已完成', allRepos: '全部仓库合计', issueCounts: '各状态议题数', countsUnavailable: '议题统计暂不可用。',
+        phaseQueued: '排队中', phaseWorking: '处理中', phaseDone: '已完成', phaseActive: '进行中', phasePending: '待处理', allRepos: '全部仓库合计', issueCounts: '各状态议题数', countsUnavailable: '议题统计暂不可用。',
         issueHistory: '议题处理记录', noActivity: 'Chronos 尚未收到此仓库的议题。', viewIssue: '打开 GitHub 议题', openSession: '打开会话', untitled: '未命名',
         repoGone: '此仓库已不在配置列表中。', previous: '上一页', next: '下一页', pageOf: '第 {page} 页，共 {pages} 页',
       },
@@ -71,7 +71,7 @@ window.__ModuleLoader__.load({
 .dk-chronos {box-sizing:border-box; width:100%; height:100%; min-width:0; min-height:0; overflow:auto; color:var(--dsw-alias-label-primary); background:var(--dsw-alias-bg-base); font:inherit; font-size:13px; line-height:1.5; overflow-wrap:anywhere}
 .dk-chronos *, .dk-chronos *::before {box-sizing:border-box}
 .dk-chronos [hidden] {display:none !important}
-.dk-chronos .dc-page {max-width:56rem; margin:auto; padding:clamp(1rem,4%,2.75rem); padding-top:calc(var(--dsh-frame-top-clearance,0px) + 1.25rem); padding-bottom:4rem}
+.dk-chronos .dc-page {container-type:inline-size; max-width:60rem; margin:auto; padding:clamp(1rem,4%,2.75rem); padding-top:calc(var(--dsh-frame-top-clearance,0px) + 1.25rem); padding-bottom:4rem}
 .dk-chronos h1,.dk-chronos h2,.dk-chronos h3,.dk-chronos p,.dk-chronos dl,.dk-chronos dd {margin:0}
 .dk-chronos h1,.dk-chronos h2,.dk-chronos h3 {font-weight:600}
 .dk-chronos h1 {font-size:18px; line-height:1.35}
@@ -85,8 +85,10 @@ window.__ModuleLoader__.load({
 .dk-chronos .dc-list {list-style:none; padding:0; margin:0; display:grid; gap:.65rem}
 .dk-chronos .dc-card {padding:1rem; border:1px solid var(--dsw-alias-settings-card-stroke); border-radius:var(--dsw-radius-md); background:var(--dsw-alias-settings-card-fill)}
 .dk-chronos .dc-card > * + *,.dk-chronos .dc-stack > * + * {margin-top:.8rem}
-.dk-chronos .dc-badge {padding:.1em .55em; border-radius:var(--dsw-radius-xs); color:var(--dsw-alias-label-secondary); background:var(--dsw-alias-card-fill)}
-.dk-chronos .dc-badge[data-enabled=true] {background:var(--dsw-alias-state-success-tertiary); color:var(--dsw-alias-label-primary)}
+.dk-chronos .dc-badge {display:inline-flex; align-items:center; gap:.4em; padding:.1em .6em; border-radius:var(--dsw-radius-pill,999px); color:var(--dsw-alias-label-secondary); background:var(--dsw-alias-card-fill); white-space:nowrap}
+.dk-chronos .dc-badge[data-enabled] {border:1px solid var(--dsw-alias-settings-card-stroke); background:transparent}
+.dk-chronos .dc-badge[data-enabled]::before {content:''; width:.4rem; height:.4rem; border-radius:50%; background:currentColor}
+.dk-chronos .dc-badge[data-enabled=true] {border-color:transparent; background:var(--dsw-alias-state-success-tertiary); color:var(--dsw-alias-state-success-primary)}
 .dk-chronos dl {display:flex; flex-wrap:wrap; gap:.45rem 1.5rem}
 .dk-chronos dl > div:first-child {width:100%}
 .dk-chronos button,.dk-chronos input,.dk-chronos select {font:inherit; color:inherit; border:1px solid var(--dsw-alias-border-l4); border-radius:var(--dsw-radius-sm); background:var(--dsw-alias-bg-layer-1); max-width:100%}
@@ -106,15 +108,48 @@ window.__ModuleLoader__.load({
 .dk-chronos .dc-alert button {margin-top:.45rem}
 .dk-chronos .dc-status:not(:empty) {margin:.7rem 0; color:var(--dsw-alias-label-secondary)}
 @media (pointer:coarse) {.dk-chronos button {min-height:44px}.dk-chronos input,.dk-chronos select {font-size:max(16px,1em)}}
-.dk-chronos .dc-status-strip {display:grid; gap:.5rem; margin:1.35rem 0 .25rem; padding:.75rem .9rem; border:1px solid var(--dsw-alias-settings-card-stroke); border-radius:var(--dsw-radius-md); background:var(--dsw-alias-settings-card-fill)}
+.dk-chronos .dc-status-strip {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.75rem 0; margin:1.5rem 0 .25rem; padding:1rem 1.2rem; border:1px solid var(--dsw-alias-settings-card-stroke); border-radius:var(--dsw-radius-md); background:var(--dsw-alias-settings-card-fill)}
+.dk-chronos .dc-strip-status {grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.4rem 1rem}
+.dk-chronos .dc-strip-total {grid-column:1/-1; padding-top:.65rem; border-top:1px solid var(--dsw-alias-settings-card-stroke); font-size:12px; color:var(--dsw-alias-label-secondary)}
+.dk-chronos .dc-strip-total .dc-counts {margin-top:.5rem}
 .dk-chronos .dc-strip-head {display:flex; align-items:center; gap:.45rem}
 .dk-chronos .dc-dot {width:.55rem; height:.55rem; border-radius:50%; background:var(--dsw-alias-label-secondary)}
 .dk-chronos .dc-dot[data-tone=ok] {background:var(--dsw-alias-state-success-primary)}
 .dk-chronos .dc-dot[data-tone=warn] {background:var(--dsw-alias-state-warn-primary)}
 .dk-chronos .dc-dot[data-tone=error] {background:var(--dsw-alias-state-error-primary)}
 .dk-chronos .dc-strip-meta {display:flex; flex-wrap:wrap; gap:.2rem 1rem; color:var(--dsw-alias-label-secondary); font-size:12px}
-.dk-chronos dl.dc-counts {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(6.5rem,100%),1fr)); gap:.5rem .75rem}
-.dk-chronos .dc-counts dd {font-size:16px; font-weight:600; font-variant-numeric:tabular-nums}
+.dk-chronos dl.dc-counts {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0}
+.dk-chronos .dc-counts > div {min-width:0; padding:0 .85rem; border-inline-start:1px solid var(--dsw-alias-settings-card-stroke)}
+.dk-chronos .dc-counts > div:first-child {width:auto; padding-inline-start:0; border-inline-start:0}
+.dk-chronos .dc-counts dt {font-size:12px; overflow-wrap:normal; word-break:normal}
+.dk-chronos .dc-counts dd {margin-top:.2rem; font-size:21px; line-height:1.25; font-weight:600; font-variant-numeric:tabular-nums}
+.dk-chronos .dc-counts [data-active=false] dd,.dk-chronos .dc-counts [data-tone=done] dd {color:var(--dsw-alias-label-secondary); font-weight:500}
+.dk-chronos .dc-strip-total .dc-counts dd {font-size:18px}
+.dk-chronos .dc-counts [data-active=true][data-tone=working] dd {color:var(--dsw-alias-state-business-primary)}
+.dk-chronos .dc-counts [data-active=true][data-tone=warning] dd {color:var(--dsw-alias-state-warn-primary)}
+.dk-chronos .dc-counts [data-active=true][data-tone=failed] dd {color:var(--dsw-alias-state-error-primary)}
+.dk-chronos .dc-counts [data-active=true][data-tone=done] dd {color:var(--dsw-alias-state-success-primary)}
+.dk-chronos .dc-repositories {gap:0; overflow:hidden; border:1px solid var(--dsw-alias-settings-card-stroke); border-radius:var(--dsw-radius-md); background:var(--dsw-alias-settings-card-fill)}
+.dk-chronos .dc-repositories > .dc-repo {padding:1.15rem 1.2rem; border:0; border-radius:0; background:transparent}
+.dk-chronos .dc-repositories > .dc-repo + .dc-repo {border-top:1px solid var(--dsw-alias-settings-card-stroke)}
+.dk-chronos .dc-repo > * + * {margin-top:1rem}
+.dk-chronos .dc-repo-head {display:flex; align-items:center; gap:1rem; min-width:0}
+.dk-chronos .dc-repo-title {display:flex; align-items:center; flex:1; flex-wrap:wrap; gap:.5rem; min-width:0}
+.dk-chronos .dc-repo-title h3 {font-size:15px}
+.dk-chronos .dc-repo-actions {gap:.35rem}
+.dk-chronos .dc-repo-actions .dc-danger {margin-inline-start:auto}
+.dk-chronos .dc-quiet {border-color:transparent; background:transparent; color:var(--dsw-alias-label-secondary)}
+.dk-chronos .dc-quiet:hover:not(:disabled) {color:var(--dsw-alias-label-primary)}
+.dk-chronos .dc-history {display:inline-flex; align-items:center; gap:.35rem; flex-shrink:0; font-weight:500}
+.dk-chronos .dc-strip-error {grid-column:1/-1; color:var(--dsw-alias-state-error-primary)}
+@container (max-width:30rem) {
+  .dk-chronos .dc-counts {grid-template-columns:repeat(2,minmax(0,1fr)); row-gap:1rem}
+  .dk-chronos .dc-counts > div {padding-inline:.425rem}
+  .dk-chronos .dc-counts > div:nth-child(odd) {padding-inline-start:0; border-inline-start:0}
+  .dk-chronos .dc-repo-head {align-items:flex-start; flex-wrap:wrap; gap:.65rem}
+  .dk-chronos .dc-repo-title {flex-basis:100%}
+  .dk-chronos .dc-repo-actions .dc-danger {margin-inline-start:0}
+}
 .dk-chronos .dc-issues > h1 {margin-top:.85rem}
 .dk-chronos .dc-pager {justify-content:center; margin-top:1rem}
 .dk-chronos .dc-record-head {display:flex; align-items:baseline; gap:.45rem; min-width:0}
@@ -216,35 +251,47 @@ window.__ModuleLoader__.load({
     const routeLabel = r => `${r.provider} → ${r.model}`
     const modelLabel = s => `${routeLabel(s)}${s.reasoningEffort ? ` · ${s.reasoningEffort}` : ''}`
 
+    // The overview groups states; issue history and the repository protocol keep all six phases.
+    const issueSummaryGroups = [
+      { key: 'active', label: 'phaseActive', tone: 'working', phases: ['queued', 'working'] },
+      { key: 'pending', label: 'phasePending', tone: 'warning', phases: ['awaiting-approval', 'needs-decision'] },
+      { key: 'done', label: 'phaseDone', tone: 'done', phases: ['done'] },
+      { key: 'failed', label: 'failedIssue', tone: 'failed', phases: ['failed'] },
+    ]
     const knownCount = value => Number.isSafeInteger(value) && value >= 0
+    const issueSummary = values => {
+      const sum = values.every(knownCount) ? values.reduce((total, n) => total + n, 0) : null
+      return knownCount(sum) ? sum : null
+    }
+    const summarizeIssues = (counts = {}) => Object.fromEntries(issueSummaryGroups.map(({ key, phases }) =>
+      [key, issueSummary(phases.map(phase => counts[phase]))]))
 
     function IssueCounts({ counts, t, label }) {
-      if (!phaseNames.some(phase => knownCount(counts?.[phase]))) {
-        return h('p', { className: 'dc-caption' }, t('countsUnavailable'))
-      }
-      return h('dl', { className: 'dc-counts', 'aria-label': label }, phaseNames.map(phase =>
-        h('div', { key: phase }, h('dt', null, t(phaseKey(phase))),
-          h('dd', null, knownCount(counts[phase]) ? counts[phase] : '—'))))
+      const values = summarizeIssues(counts)
+      return h('dl', { className: 'dc-counts', 'aria-label': label }, issueSummaryGroups.map(({ key, label: text, tone }) => {
+        const value = values[key]
+        return h('div', { key, 'data-active': value > 0, 'data-tone': tone }, h('dt', null, t(text)),
+          h('dd', { 'aria-label': value === null ? `${t(text)}: ${t('countsUnavailable')}` : undefined }, value ?? '—'))
+      }))
     }
 
     function StatusStrip({ status, repos, t }) {
       if (!status) return null
-      // Sum only the configured rows, using the same snapshot as their cards.
-      const totals = Object.fromEntries(phaseNames.map(phase => {
-        const values = repos.map(({ repo }) => status.repos[repo]?.counts?.[phase])
-        return [phase, values.every(knownCount) ? values.reduce((sum, n) => sum + n, 0) : null]
-      }))
+      // Sum only configured rows and known values from the same snapshot.
+      const totals = Object.fromEntries(phaseNames.map(phase =>
+        [phase, issueSummary(repos.map(({ repo }) => status.repos[repo]?.counts?.[phase]))]))
       const tone = status.phase === 'running' ? 'ok' : status.phase === 'error' ? 'error' : status.phase === 'starting' ? 'warn' : 'idle'
       const label = status.phase === 'running' ? 'statusRunning' : status.phase === 'starting' ? 'statusStarting'
         : status.phase === 'error' ? 'statusError' : status.enabled ? 'statusStopped' : 'statusDisabled'
       return h('section', { className: 'dc-status-strip', 'data-tone': tone, 'aria-label': t(label) },
-        h('div', { className: 'dc-strip-head' }, h('span', { className: 'dc-dot', 'data-tone': tone, 'aria-hidden': true }), h('strong', null, t(label))),
-        h('div', { className: 'dc-strip-meta' },
-          status.intervalSec && h('span', null, t('pollEvery', { seconds: String(status.intervalSec) })),
-          h('span', null, status.lastPollAt ? t('lastPoll', { time: new Date(status.lastPollAt).toLocaleTimeString() }) : t('notPolled'))),
-        repos.length > 0 && h('strong', null, t('allRepos')),
-        repos.length > 0 && h(IssueCounts, { counts: totals, t, label: t('allRepos') }),
-        status.error && h('p', { className: 'dc-caption', role: 'status' }, status.error))
+        h('div', { className: 'dc-strip-status' },
+          h('div', { className: 'dc-strip-head' }, h('span', { className: 'dc-dot', 'data-tone': tone, 'aria-hidden': true }), h('strong', null, t(label))),
+          h('div', { className: 'dc-strip-meta' },
+            status.intervalSec && h('span', null, t('pollEvery', { seconds: String(status.intervalSec) })),
+            h('span', null, status.lastPollAt ? t('lastPoll', { time: new Date(status.lastPollAt).toLocaleTimeString() }) : t('notPolled')))),
+        repos.length > 0 && h('div', { className: 'dc-strip-total' }, h('strong', null, t('allRepos')),
+          h(IssueCounts, { counts: totals, t, label: t('allRepos') })),
+        status.error && h('p', { className: 'dc-strip-error', role: 'status' }, status.error))
     }
 
     function IssueRecords({ records, t, openSession }) {
@@ -303,12 +350,18 @@ window.__ModuleLoader__.load({
     }
 
     function RepositoryCard({ row, counts, t, open, disabled }) {
-      return h('li', { className: 'dc-card' },
-        h('div', { className: 'dc-controls' }, h('h3', null, row.repo), h('span', { className: 'dc-badge', 'data-enabled': row.enabled }, t(row.enabled ? 'enabled' : 'paused'))),
+      const action = (name, className) => h(Button, {
+        key: name, className, disabled, 'aria-label': `${t(name)} · ${row.repo}`, onClick: e => open(name, row, e.currentTarget),
+      }, t(name))
+      return h('li', { className: 'dc-card dc-repo' },
+        h('div', { className: 'dc-repo-head' },
+          h('div', { className: 'dc-repo-title' }, h('h3', null, row.repo),
+            h('span', { className: 'dc-badge', 'data-enabled': row.enabled }, t(row.enabled ? 'enabled' : 'paused'))),
+          h(Button, { className: 'dc-quiet dc-history', disabled, 'aria-label': `${t('issueHistory')} · ${row.repo}`,
+            onClick: e => open('issueHistory', row, e.currentTarget) }, t('issueHistory'), h('span', { 'aria-hidden': true }, '↗'))),
         h(IssueCounts, { counts, t, label: `${row.repo} · ${t('issueCounts')}` }),
-        h('div', { className: 'dc-controls' }, ...['issueHistory', 'edit', row.enabled ? 'pause' : 'enable', 'remove'].map(action => h(Button, {
-          key: action, disabled, 'aria-label': `${t(action)} · ${row.repo}`, onClick: e => open(action, row, e.currentTarget),
-        }, t(action)))))
+        h('div', { className: 'dc-controls dc-repo-actions' },
+          action('edit', 'dc-quiet'), action(row.enabled ? 'pause' : 'enable', 'dc-quiet'), action('remove', 'dc-quiet dc-danger')))
     }
 
     function useModelCatalog(load, needed) {
@@ -520,7 +573,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dc-controls' }, !error?.reload && h(Button, { disabled: !!busy, onClick: () => run('list') }, t('refresh')),
               h('button', { ref: addButton, type: 'button', className: 'dc-primary', disabled, onClick: e => open('add', null, e.currentTarget) }, t('add')))),
           !view && feedback,
-          snapshot && (snapshot.repos.length ? h('ul', { className: 'dc-list' }, ...snapshot.repos.map(row => h(RepositoryCard, {
+          snapshot && (snapshot.repos.length ? h('ul', { className: 'dc-list dc-repositories' }, ...snapshot.repos.map(row => h(RepositoryCard, {
             key: row.repo, row, counts: snapshot.status?.repos[row.repo]?.counts, disabled, open, t,
           })))
             : h('div', { className: 'dc-card dc-stack' }, h('h3', null, t('empty')), h('p', { className: 'dc-caption' }, t('emptyHint'))))),
@@ -546,7 +599,7 @@ window.__ModuleLoader__.load({
           right.slots.inject('sidebar.right.pane.tab', () => right.slots.register({ name: 'sidebar.right.pane.tab', key: id, locale: ID,
             inject: sessionId => ({ reviews: sessionReviews(sessionId) }) }, ReviewPanel))
         })
-        ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: ID, locale: ID, inject: () => ({ repositories, openSession }) }, Panel))
+        ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: ID, locale: ID, inject: () => ({ repositories, openSession, summarizeIssues }) }, Panel))
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: ID, order: 30, locale: ID, label: () => t('title') }, Icon))
       },
     }

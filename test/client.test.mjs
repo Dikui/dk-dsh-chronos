@@ -82,6 +82,19 @@ test('a shell without the workspace service still registers the panel', () => {
   assert.doesNotThrow(() => slots.get('main').inject().openSession('session-11111111-2222-3333-4444-555555555555'))
 })
 
+// small / spec — Repository overview combines progress without hiding unavailable counts.
+test('The issue overview groups progress and preserves unavailable counts', () => {
+  const { summarizeIssues } = mount().slots.get('main').inject()
+  assert.deepEqual({ ...summarizeIssues({ queued: 2, working: 3, 'awaiting-approval': 4, 'needs-decision': 5, done: 6, failed: 7 }) }, {
+    active: 5, pending: 9, done: 6, failed: 7,
+  })
+  for (const counts of [{}, { queued: 1 }, { done: null }, { failed: -1 }, { 'needs-decision': '2' }]) {
+    assert.ok(Object.values(summarizeIssues(counts)).includes(null))
+  }
+  assert.equal(summarizeIssues({ done: Number.MAX_SAFE_INTEGER }).done, Number.MAX_SAFE_INTEGER)
+  assert.equal(summarizeIssues({ queued: Number.MAX_SAFE_INTEGER, working: 1 }).active, null)
+})
+
 // small / spec — Project subpages: the overview does not require an issue history.
 test('Loading the repository overview accepts counts without fetching any issue records', async () => {
   const summary = { enabled: true, phase: 'running', error: '', startedAt: null, lastPollAt: null, intervalSec: 60,
