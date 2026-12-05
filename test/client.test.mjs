@@ -171,3 +171,18 @@ test('Invalid host responses are not shown as an empty or successful repository 
     await assert.rejects(api.list())
   }
 })
+
+test('Retrying one issue sends only its evidence revision and note', async () => {
+  const { api, requests } = mount(() => ({ json: { ok: true, action: 'retry', number: 3 } }))
+  assert.deepEqual(await api.retry(entry.repo, 3, '11111111-1111-4111-8111-111111111111', 'add a test'), { ok: true, action: 'retry', number: 3 })
+  assert.deepEqual(requests, [{ action: 'retry', repo: entry.repo, number: 3, revision: '11111111-1111-4111-8111-111111111111', note: 'add a test' }])
+})
+
+test('Invalid retry replies are rejected rather than shown as accepted', async () => {
+  const bad = [null, {}, { ok: true }, { ok: true, action: 'retry', number: 0 },
+    { ok: true, action: 'retry', number: '3' }, { ok: true, action: 'approve', number: 3 }]
+  for (const json of bad) {
+    const { api } = mount(() => ({ json }))
+    await assert.rejects(api.retry(entry.repo, 3, '11111111-1111-4111-8111-111111111111', ''))
+  }
+})

@@ -6,8 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { test } from 'node:test'
-import { registerManagement } from '../lib/management.js'
-
+import { PanelError, registerManagement } from '../lib/management.js'
 const route = '/api/dk-dsh-chronos/repos'
 const selection = { provider: 'alpha', model: 'shared', reasoningEffort: 'high' }
 const settings = { path: resolve('checkout'), baseBranch: 'release/1.0', mergeMode: 'pr', modelSelection: selection }
@@ -71,6 +70,37 @@ test('the list carries watcher summaries while settings mutations return setting
   assert.deepEqual(list.status, status)
   const editor = await ok(host, { action: 'add', value: { ...addValue, repo: 'team/new' }, revision: list.revision })
   assert.equal('status' in editor, false, 'a settings mutation returns settings only')
+})
+
+test('retrying one failed issue delegates the verified body without writing settings', async () => {
+  const calls = []
+  const host = fixture({ repos: [{ repo: 'team/app', ...settings }] },
+    { apply: ctx => registerManagement(ctx, () => null, undefined, body => { calls.push(body); return { ok: true, action: 'retry', number: body.number } }) })
+  const list = await ok(host, { action: 'list' })
+  const input = { action: 'retry', repo: 'team/app', number: 3, revision: '11111111-1111-4111-8111-111111111111', note: 'add a test' }
+  assert.deepEqual(await ok(host, input), { ok: true, action: 'retry', number: 3 })
+  assert.deepEqual(calls, [input], 'the live watcher receives exactly the verified body')
+  assert.deepEqual(await ok(host, { action: 'list' }), list, 'retrying never writes settings')
+  assert.deepEqual((await host.post({ ...input, note: '' })).body, { ok: true, action: 'retry', number: 3 }, 'an empty retry note is fine')
+})
+
+test('a retry request needs the exact evidence revision and a valid issue', async () => {
+  const host = fixture({ repos: [{ repo: 'team/app', ...settings }] })
+  const query = { action: 'retry', repo: 'team/app', number: 3, revision: '11111111-1111-4111-8111-111111111111', note: '' }
+  for (const fields of [{ note: undefined }, { number: 0 }, { number: '3' }, { number: 3.5 }, { revision: 'review-4' },
+    { revision: undefined }, { repo: '../x' }, { note: 'x'.repeat(2001) }, { number: undefined }]) {
+    assert.equal((await host.post({ ...query, ...fields })).status, 400, JSON.stringify(fields))
+  }
+  assert.equal((await host.post({ ...query, path: '/tmp' })).status, 400, 'retry must not accept settings fields')
+})
+
+test('retrying one failed issue fails cleanly when no watcher is available', async () => {
+  const host = fixture({ repos: [{ repo: 'team/app', ...settings }] })
+  const request = { action: 'retry', repo: 'team/app', number: 3, revision: '11111111-1111-4111-8111-111111111111', note: '' }
+  const response = await host.post(request)
+  assert.equal(response.status, 503); assert.deepEqual(Object.keys(response.body), ['error'])
+  const stopped = fixture({}, { apply: ctx => registerManagement(ctx, null, null, () => { throw new PanelError(503, 'Watcher is not running.') }) })
+  assert.equal((await stopped.post(request)).status, 503)
 })
 
 test('a failing status view never breaks repository management', async () => {
@@ -295,7 +325,7 @@ test('repository issue pages read all records in update order without exposing r
   for (let number = 1; number <= 27; number++) issues[number] = {
     number, updatedAt: new Date(Date.UTC(2026, 0, number === 1 ? 28 : number)).toISOString(), phase: 'failed',
     title: `issue ${number}`, author: 'alice', reviewFailure: 'model unavailable', requestedModel: selection,
-    sessionId, workspacePath: '/private/checkout', transcript: 'private contents',
+    revision: '7d9f6c2a-1b2c-4d3e-8f90-123456789abc', sessionId, workspacePath: '/private/checkout', transcript: 'private contents',
   }
   const saved = JSON.stringify({ repos: { [repo]: { issues }, 'team/removed': { issues } } }); writeFileSync(path, saved)
   const raw = { storageDir: dir, repos: [repo, other].map(repo => ({ ...addValue, repo, enabled: false })) }
@@ -310,7 +340,7 @@ test('repository issue pages read all records in update order without exposing r
   assert.deepEqual(first.records.map(r => r.number), [1, ...Array.from({ length: 24 }, (_, i) => 27 - i)])
   assert.deepEqual(first.records[0], { number: 1, title: 'issue 1', phase: 'failed', author: 'alice', trusted: false,
     updatedAt: '2026-01-28T00:00:00.000Z', reason: 'model unavailable', requestedModel: selection, confirmedModel: null,
-    sessionId, issueUrl: 'https://github.com/team/app/issues/1' })
+    sessionId, revision: '7d9f6c2a-1b2c-4d3e-8f90-123456789abc', issueUrl: 'https://github.com/team/app/issues/1' })
   const last = await ok(host, query(repo, 2))
   assert.deepEqual(last.records.map(r => r.number), [3, 2]); assert.equal(last.page, 2)
   assert.deepEqual(await ok(host, query(repo, Number.MAX_SAFE_INTEGER)), last)
@@ -337,6 +367,7 @@ test('idle configuration keeps management available without starting a watcher',
   for (const raw of [{}, { repos: [{ ...addValue, enabled: false }] }]) {
     const host = fixture(raw, { apply }); assert.equal(host.effects, 0); assert.equal(host.mounted, true)
     const list = await ok(host, { action: 'list' }); assert.equal(list.repos.length, raw.repos?.length ?? 0)
+    assert.equal((await host.post({ action: 'retry', repo: addValue.repo, number: 3, revision: '11111111-1111-4111-8111-111111111111', note: '' })).status, 503)
   }
   for (const missing of ['connection', 'webServer', 'configEditor']) {
     const host = fixture({ repos: [addValue] }, { apply, missing }); assert.equal(host.mounted, false, missing)

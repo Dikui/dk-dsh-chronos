@@ -7,7 +7,7 @@ window.__ModuleLoader__.load({
     const modes = ['branch', 'direct', 'pr']
     const messages = {
       en: {
-        reviews: 'Chronos issues', reviewIntro: 'Review fixes and confirmed merges for this workspace.', pending: 'Needs attention', merged: 'Merged', noPending: 'No issues need a decision.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'Action not accepted. Refresh to check the current commit and waiting reason.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Action accepted.', reviewPaused: 'The watcher is not active.', approve: 'Approve merge', confirmApprove: 'Confirm merge', rerun: 'Retry issue', confirmRetry: 'Confirm retry', retryNote: 'Instructions for retry (optional)', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Reviewed commit', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Trusted author; automatic fix checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', noCommit: 'No reviewed changes to merge.', mergeHeld: 'Remote outcome is unknown. Approval and retry are locked to avoid a duplicate merge.', unavailable: 'Not recorded',
+        reviews: 'Chronos issues', reviewIntro: 'Review fixes and confirmed merges for this workspace.', pending: 'Needs attention', merged: 'Merged', noPending: 'No issues need a decision.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'Action not accepted. Refresh to check the current commit and waiting reason.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Action accepted.', reviewPaused: 'The watcher is not active.', approve: 'Approve merge', confirmApprove: 'Confirm merge', rerun: 'Retry issue', confirmRetry: 'Confirm retry', retryNote: 'Instructions for retry (optional)', retryIssueConfirm: 'Resume issue #{number} in its recorded session? The original worktree is reused.', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Reviewed commit', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Trusted author; automatic fix checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', noCommit: 'No reviewed changes to merge.', mergeHeld: 'Remote outcome is unknown. Approval and retry are locked to avoid a duplicate merge.', unavailable: 'Not recorded',
         title: 'Chronos', repositories: 'Repositories', intro: 'Track issue counts by repository. Open issue history to see individual issues.',
         add: 'Add repository', edit: 'Edit settings', pause: 'Pause', enable: 'Enable', remove: 'Remove', refresh: 'Refresh', cancel: 'Cancel', backToRepos: 'Back to repositories', save: 'Save changes',
         loading: 'Loading repositories…', saving: 'Saving changes…', saved: 'Repository settings saved.', retry: 'Reload list',
@@ -36,7 +36,7 @@ window.__ModuleLoader__.load({
         repoGone: 'This repository is no longer configured.', previous: 'Previous', next: 'Next', pageOf: 'Page {page} of {pages}',
       },
       zh: {
-        reviews: 'Chronos 议题', reviewIntro: '查看当前工作区待处理的修复和已确认的合入记录。', pending: '待处理', merged: '已合入', noPending: '没有需要决定的议题。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '操作已受理。', reviewPaused: '监听器当前未运行。', approve: '批准合入', confirmApprove: '确认合入', rerun: '重试议题', confirmRetry: '确认重试', retryNote: '补充说明（可选）', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '审核的提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '可信作者，修复满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '没有可批准合入的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受批准或重试。', unavailable: '未记录',
+        reviews: 'Chronos 议题', reviewIntro: '查看当前工作区待处理的修复和已确认的合入记录。', pending: '待处理', merged: '已合入', noPending: '没有需要决定的议题。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '操作已受理。', reviewPaused: '监听器当前未运行。', approve: '批准合入', confirmApprove: '确认合入', rerun: '重试议题', confirmRetry: '确认重试', retryNote: '补充说明（可选）', retryIssueConfirm: '在原来的会话上继续处理议题 #{number}？会复用原工作树。', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '审核的提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '可信作者，修复满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '没有可批准合入的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受批准或重试。', unavailable: '未记录',
         title: 'Chronos 议题自愈', repositories: '仓库', intro: '按仓库查看各状态的议题数量。打开「议题处理记录」可查看单个议题的进展。',
         add: '添加仓库', edit: '编辑配置', pause: '暂停', enable: '启用', remove: '移除', refresh: '刷新', cancel: '取消', backToRepos: '返回仓库列表', save: '保存更改',
         loading: '正在读取仓库…', saving: '正在保存更改…', saved: '仓库配置已保存。', retry: '重新加载列表',
@@ -188,7 +188,8 @@ window.__ModuleLoader__.load({
         || !Number.isSafeInteger(data.pageCount) || data.pageCount < data.page || !Array.isArray(data.records)
         || !data.records.every(rec => Number.isSafeInteger(rec?.number) && rec.number > 0 && typeof rec.title === 'string'
           && phaseNames.includes(rec.phase) && typeof rec.author === 'string' && typeof rec.reason === 'string'
-          && typeof rec.sessionId === 'string' && typeof rec.issueUrl === 'string' && (!rec.issueUrl || rec.issueUrl.startsWith('https://'))
+          && typeof rec.sessionId === 'string' && (rec.revision === undefined || typeof rec.revision === 'string')
+          && typeof rec.issueUrl === 'string' && (!rec.issueUrl || rec.issueUrl.startsWith('https://'))
           && (rec.updatedAt === null || typeof rec.updatedAt === 'string'))) throw new Error('Invalid issue history')
       return data
     }
@@ -201,6 +202,10 @@ window.__ModuleLoader__.load({
       const data = await response.json().catch(() => null)
       if (!response.ok) throw Object.assign(new Error(typeof data?.error === 'string' ? data.error : ''), { status: response.status })
       if (payload.action === 'models') return modelCatalog(data)
+      if (payload.action === 'retry') {
+        if (data?.ok !== true || data.action !== 'retry' || !Number.isSafeInteger(data.number) || data.number < 1) throw new Error('Invalid retry response')
+        return data
+      }
       if (payload.action === 'issues') return issuePage(data, payload.repo)
       if (typeof data?.revision !== 'string' || !Array.isArray(data.repos) || !data.repos.every(r =>
         typeof r?.repo === 'string' && typeof r.path === 'string' && typeof r.baseBranch === 'string' && modes.includes(r.mergeMode) && typeof r.enabled === 'boolean')) throw new Error()
@@ -229,6 +234,7 @@ window.__ModuleLoader__.load({
       list: signal => request({ action: 'list' }, signal),
       issues: (repo, page, signal) => request({ action: 'issues', repo, page }, signal),
       models: signal => request({ action: 'models' }, signal),
+      retry: (repo, number, revision, note, signal) => request({ action: 'retry', repo, number, revision, note }, signal),
       save(action, fields, revision, signal) {
         const { repo, path, baseBranch, mergeMode } = fields
         if (action === 'add' || action === 'edit') {
@@ -294,7 +300,7 @@ window.__ModuleLoader__.load({
         status.error && h('p', { className: 'dc-strip-error', role: 'status' }, status.error))
     }
 
-    function IssueRecords({ records, t, openSession }) {
+    function IssueRecords({ records, t, openSession, retry }) {
       if (!records.length) return h('p', { className: 'dc-caption' }, t('noActivity'))
       return h('ul', { className: 'dc-list' }, records.map(rec => h('li', { key: rec.number, className: 'dc-card' },
         h('div', { className: 'dc-record-head' },
@@ -306,11 +312,13 @@ window.__ModuleLoader__.load({
           rec.reason && h('span', { className: 'dc-reason' }, rec.reason)),
         h('div', { className: 'dc-controls' },
           rec.issueUrl && h('a', { className: 'dc-link', href: rec.issueUrl, target: '_blank', rel: 'noopener noreferrer' }, t('viewIssue')),
-          rec.sessionId && openSession && h(Button, { onClick: () => openSession(rec.sessionId) }, t('openSession'))))))
+          rec.sessionId && openSession && h(Button, { onClick: () => openSession(rec.sessionId) }, t('openSession')),
+          retry && rec.phase === 'failed' && rec.revision && rec.sessionId && h(Button, { danger: true, onClick: () => retry(rec) }, t('rerun'))))))
     }
 
     function IssueHistory({ repo, repositories, t, openSession, back }) {
       const [data, setData] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(true)
+      const [retryAsk, setRetryAsk] = useState(null), [retryBusy, setRetryBusy] = useState(false), [retryFeedback, setRetryFeedback] = useState('')
       const heading = useRef(null), pending = useRef(null), page = useRef(1)
       const load = useCallback(async (number, silent = false) => {
         if (silent && pending.current) return
@@ -332,17 +340,48 @@ window.__ModuleLoader__.load({
       }, [load])
       useEffect(() => { heading.current?.focus() }, [repo, data?.page ?? 1])
       useEffect(() => {
-        if (!data || busy || error) return
-        const id = setInterval(() => { if (!document.hidden) void load(page.current, true) }, 15000)
-        return () => clearInterval(id)
-      }, [load, data, busy, error])
+        if (!data || busy || error || retryAsk) return
+        const refresh = () => { if (!document.hidden) void load(page.current, true) }
+        const id = setInterval(refresh, 15000)
+        window.addEventListener('focus', refresh)
+        document.addEventListener('visibilitychange', refresh)
+        return () => {
+          clearInterval(id)
+          window.removeEventListener('focus', refresh)
+          document.removeEventListener('visibilitychange', refresh)
+        }
+      }, [load, data, busy, error, retryAsk])
+      // Retry one failed issue: the displayed revision is the evidence token,
+      // and the host resumes the recorded session or refuses; it never starts
+      // a new one from this page.
+      const askRetry = rec => { if (retryBusy) return; setRetryFeedback(''); setRetryAsk({ number: rec.number, revision: rec.revision, note: '' }) }
+      const submitRetry = async () => {
+        if (!retryAsk || retryBusy) return
+        setRetryBusy(true)
+        try {
+          await repositories.retry(repo, retryAsk.number, retryAsk.revision, retryAsk.note)
+          setRetryAsk(null); setRetryFeedback('submitted')
+          await load(page.current, true)
+        } catch (err) {
+          setRetryFeedback(err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : err.status === 409 ? 'reviewStale' : err.status === 503 ? 'reviewPaused' : 'reviewUncertain')
+          if (err.status === 404 || err.status === 409 || err.status === 503) setRetryAsk(null)
+        } finally { setRetryBusy(false) }
+      }
       return h('div', { className: 'dc-issues' },
         h(Button, { onClick: back }, h('span', { 'aria-hidden': true }, '← '), t('backToRepos')),
         h('h1', { ref: heading, tabIndex: -1 }, repo),
         h('div', { className: 'dc-bar' }, h('h2', null, t('issueHistory')),
           h(Button, { disabled: busy, onClick: () => load(page.current) }, t('refresh'))),
+        retryFeedback && h('p', { className: 'dc-alert', role: retryFeedback === 'submitted' ? 'status' : 'alert' }, t(retryFeedback)),
+        retryAsk && h('div', { className: 'dc-alert' },
+          h('p', null, t('retryIssueConfirm', { number: String(retryAsk.number) })),
+          h('label', null, t('retryNote'), h('input', { maxLength: 2000, value: retryAsk.note, disabled: retryBusy,
+            onChange: e => setRetryAsk({ ...retryAsk, note: e.target.value }) })),
+          h('div', { className: 'dc-controls' },
+            h(Button, { disabled: retryBusy, onClick: () => setRetryAsk(null) }, t('cancel')),
+            h(Button, { primary: true, disabled: retryBusy, onClick: submitRetry }, t('confirmRetry')))),
         busy && h('p', { role: 'status' }, t('loadingReviews')), error && h('p', { className: 'dc-alert', role: 'alert' }, t(error)),
-        data && h(IssueRecords, { records: data.records, t, openSession }),
+        data && h(IssueRecords, { records: data.records, t, openSession, retry: askRetry }),
         data?.pageCount > 1 && h('div', { className: 'dc-controls dc-pager' },
           h(Button, { disabled: busy || data.page === 1, onClick: () => load(data.page - 1) }, t('previous')),
           h('span', { role: 'status' }, t('pageOf', { page: String(data.page), pages: String(data.pageCount) })),
@@ -523,11 +562,13 @@ window.__ModuleLoader__.load({
         const ctl = new AbortController()
         pending.current = ctl
         const list = action === 'list'
+        let changed = false
         if (!silent) { setBusy(list ? 'loading' : 'saving'); setNotice(''); setError(null) }
         try {
           const result = list ? await repositories.list(ctl.signal) : await repositories.save(action, fields, revision, ctl.signal)
           if (!ctl.signal.aborted) {
             setSnapshot(result)
+            changed = !list
             if (!silent) { setView(null); setNotice(list ? '' : 'saved') }
           }
         } catch (e) {
@@ -538,17 +579,29 @@ window.__ModuleLoader__.load({
         } finally {
           if (pending.current === ctl) { pending.current = null; setBusy('') }
         }
+        // A settings mutation answers with settings only: follow it with one
+        // silent list so the watcher strip and the per-repository counts show
+        // the state the operation just produced instead of the previous one.
+        if (changed && !ctl.signal.aborted) void run('list', undefined, undefined, true)
       }, [repositories])
       useEffect(() => {
         void run('list')
         return () => { pending.current?.abort(); pending.current = null }
       }, [run])
-      // Poll while the list is idle; a hidden window keeps its last view and
-      // resumes naturally on the next tick.
+      // Poll while the list is idle. A window that was hidden while the state
+      // changed refreshes as soon as it is visible again: showing the state
+      // from before the switch is exactly the case a user reads as "stale".
       useEffect(() => {
         if (!snapshot || view || busy || error) return
-        const id = setInterval(() => { if (!document.hidden) void run('list', undefined, undefined, true) }, 15000)
-        return () => clearInterval(id)
+        const refresh = () => { if (!document.hidden) void run('list', undefined, undefined, true) }
+        const id = setInterval(refresh, 15000)
+        window.addEventListener('focus', refresh)
+        document.addEventListener('visibilitychange', refresh)
+        return () => {
+          clearInterval(id)
+          window.removeEventListener('focus', refresh)
+          document.removeEventListener('visibilitychange', refresh)
+        }
       }, [snapshot, view, busy, error, run])
       useEffect(() => {
         if (!view && origin.current) {
@@ -559,7 +612,13 @@ window.__ModuleLoader__.load({
       const open = (action, row, button) => {
         origin.current = button; setNotice(''); setError(null); setView({ action, row })
       }
-      const cancel = () => { if (!error?.reload) setError(null); setView(null) }
+      const cancel = () => {
+        if (!error?.reload) setError(null)
+        setView(null)
+        // Coming back from the history or the editor should show the state the
+        // visit just changed, not the snapshot from before it opened.
+        void run('list', undefined, undefined, true)
+      }
       const feedback = error && h('div', { className: 'dc-alert' }, h('p', { role: 'alert' }, t(error.key), error.detail ? ` ${error.detail}` : ''),
         error.reload && h('button', { type: 'button', ref: reloadButton, disabled: !!busy, onClick: () => run('list') }, t('retry')))
       const disabled = !!busy || !!error?.reload || !snapshot
@@ -570,7 +629,8 @@ window.__ModuleLoader__.load({
         h('div', { hidden: !!view },
           snapshot?.status && h(StatusStrip, { status: snapshot.status, repos: snapshot.repos, t }),
           h('div', { className: 'dc-bar' }, h('h2', null, t('repositories'), snapshot && ` · ${snapshot.repos.length}`),
-            h('div', { className: 'dc-controls' }, !error?.reload && h(Button, { disabled: !!busy, onClick: () => run('list') }, t('refresh')),
+            h('div', { className: 'dc-controls' },
+              !error?.reload && h(Button, { disabled: !!busy, onClick: () => run('list') }, t('refresh')),
               h('button', { ref: addButton, type: 'button', className: 'dc-primary', disabled, onClick: e => open('add', null, e.currentTarget) }, t('add')))),
           !view && feedback,
           snapshot && (snapshot.repos.length ? h('ul', { className: 'dc-list dc-repositories' }, ...snapshot.repos.map(row => h(RepositoryCard, {

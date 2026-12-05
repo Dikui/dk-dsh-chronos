@@ -137,3 +137,21 @@ test('private exception details never become reviewFailure', async t => {
   engine.runSession = async () => { throw new Error('fixture-secret') }
   await action('retry'); await engine.queue.onIdle(); assert.equal(rec().phase, 'failed'); assert.ok(rec().reviewFailure); assert.doesNotMatch(rec().reviewFailure, /fixture-secret/)
 })
+
+test('retrying one failed issue resumes its recorded session instead of starting a new one', async t => {
+  const { engine, action, rec, repo, cycle } = fixture(t)
+  const base = engine.runSession, sessions = []
+  engine.runSession = async ({ sessionId, onSessionId }) => {
+    sessions.push(sessionId); onSessionId?.('fixture-session')
+    throw Object.assign(new Error('fixture offline'), { code: 'CHRONOS_MODEL_CREDENTIAL_UNAVAILABLE' })
+  }
+  await cycle()
+  assert.equal(rec().phase, 'failed'); assert.equal(rec().sessionId, 'fixture-session'); assert.ok(rec().worktree)
+  engine.runSession = async opts => { sessions.push(opts.sessionId); return base(opts) }
+  assert.deepEqual(await action('retry'), { ok: true, action: 'retry', number })
+  await engine.queue.onIdle()
+  assert.deepEqual(sessions, ['', 'fixture-session'], 'the retry continues the recorded session, not a new one')
+  assert.equal(rec().phase, 'awaiting-approval'); assert.equal(rec().attempt, 2)
+  assert.equal(rec().sessionId, 'fixture-session')
+  await engine.stop()
+})
