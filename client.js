@@ -1005,3 +1005,106 @@ window.__ModuleLoader__.load({
     }
   },
 })
+
+// Internal to this browser bundle. The Host must separately admit the local owner
+// browser and re-resolve this session/issue/revision; no event flag is sent as proof.
+function createChatApprovalInput(sessionId, post, publish) {
+  const lifetime = new AbortController()
+  let binding = null, typed = null, reading = null, submitting = false, spent = null
+  const valid = b => typeof b?.repo === 'string' && b.repo.length > 0 && Number.isSafeInteger(b.number) && b.number > 0
+    && typeof b.revision === 'string' && b.revision.length > 0 && typeof b.target === 'string' && b.target.length > 0
+  const same = (a, b) => a && b && ['repo', 'number', 'revision', 'target'].every(k => a[k] === b[k])
+  const clear = () => { binding = typed = null }
+  return {
+    dispose() { lifetime.abort(); reading?.abort(); clear() },
+    async refresh() {
+      if (lifetime.signal.aborted || reading || submitting) return
+      const check = reading = new AbortController()
+      try {
+        const next = (await post({ action: 'context', sessionId }, check.signal))?.binding
+        if (check.signal.aborted || same(binding, next) || same(spent, next)) return
+        if (!valid(next)) {
+          if (binding) { clear(); publish({ binding, note: 'changed' }) }
+          return
+        }
+        typed = null; binding = next
+        publish({ binding, note: '' })
+      } catch {
+        if (!check.signal.aborted && binding) { clear(); publish({ binding, note: 'unavailable' }) }
+      } finally { if (reading === check) reading = null }
+    },
+    edit(shown, e) {
+      const native = e.nativeEvent
+      typed = binding && shown === binding && native?.isTrusted === true && native.type === 'input'
+        && native.target === e.currentTarget && e.currentTarget.value === '批准' ? e.currentTarget : null
+    },
+    async key(shown, e) {
+      const native = e.nativeEvent
+      if (!binding || shown !== binding || !typed || typed !== e.currentTarget || typed.value !== '批准'
+        || native?.target !== typed || native.isTrusted !== true || native.type !== 'keydown' || native.key !== 'Enter'
+        || native.isComposing || native.keyCode === 229 || native.repeat || native.altKey || native.ctrlKey || native.metaKey || native.shiftKey) return
+      e.preventDefault(); e.stopPropagation()
+      const { repo, number, revision, target } = spent = binding
+      submitting = true; reading?.abort(); clear(); publish({ binding, note: 'sending' })
+      try {
+        const res = await post({ action: 'approve', sessionId, repo, number, revision, text: '批准' }, lifetime.signal)
+        const confirmed = res?.ok === true && res.target === target && typeof res.sha === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(res.sha)
+        if (!lifetime.signal.aborted) publish({ binding, note: confirmed ? 'merged' : 'unknown', sha: confirmed ? res.sha : '' })
+      } catch (err) {
+        const note = err?.code === 'REMOTE_MERGE_UNCONFIRMED' ? 'unknown' : err?.code === 'REMOTE_CHECK_FAILED' ? 'checks'
+          : err?.status === 403 ? 'denied' : err?.status === 503 ? 'unavailable' : [404, 409].includes(err?.status) ? 'changed' : 'unknown'
+        if (!lifetime.signal.aborted) publish({ binding, note })
+      } finally { submitting = false }
+    },
+  }
+}
+
+function registerChatApprovalDock(ctx, { createElement: h, useEffect, useRef, useState }) {
+  const slot = 'conversation.input.dock', id = 'dk-dsh-chronos-chat-approval'
+  const messages = {
+    en: { label: 'Approve merge: {issue} → {target}', hint: 'Type 批准 here and press Enter. This approves the merge; it does not send a chat message.',
+      sending: 'Submitting your approval…', merged: 'Merge confirmed:', changed: 'The review changed. Check the current issue before approving.',
+      unknown: 'Merge outcome unknown. Check the issue before taking another action.', denied: 'Approval requires the local owner window.',
+      checks: 'Checks did not pass for this commit. Review the issue in Chronos.', unavailable: 'Approval is unavailable. Check the issue in Chronos.' },
+    zh: { label: '批准合并：{issue} → {target}', hint: '在此输入「批准」并按回车。这将批准合并，不会发送聊天消息。',
+      sending: '正在提交批准…', merged: '已确认合并：', changed: '此审查已变化，请查看当前议题后再决定。',
+      unknown: '合并结果未确认。请先查看议题，不要重复批准。', denied: '仅本地所有者窗口可批准。',
+      checks: '当前提交未通过检查，请在 Chronos 查看议题。', unavailable: '当前无法批准，请在 Chronos 查看议题。' },
+  }
+  ctx.effect(() => ctx.locale.register(id, messages), `${id}: dictionaries`)
+  async function post(payload, signal) {
+    const res = await fetch('/api/dk-dsh-chronos/chat-approval', {
+      method: 'POST', mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal,
+      headers: { 'Content-Type': 'application/json', 'x-dk-chronos': '1' }, body: JSON.stringify(payload),
+    })
+    if (!res.ok) {
+      const detail = res.status === 409 ? await res.json().catch(() => null) : null
+      throw Object.assign(new Error('Approval request refused.'), { status: res.status, code: detail?.code })
+    }
+    return res.json()
+  }
+  function Input({ sessionId, t }) {
+    const [view, setView] = useState(null), interaction = useRef(null)
+    useEffect(() => {
+      const current = interaction.current = createChatApprovalInput(sessionId, post, setView)
+      void current.refresh()
+      // Only discovery is polled. An uncertain mutation is never replayed.
+      const timer = setInterval(() => { if (!document.hidden) void current.refresh() }, 15000)
+      return () => { clearInterval(timer); interaction.current = null; current.dispose() }
+    }, [sessionId])
+    if (!view?.binding && !view?.note) return null
+    const b = view.binding
+    return h('div', { style: { marginBlockEnd: '.4rem', padding: '.5rem .75rem', borderRadius: 'var(--dsw-radius-sm)',
+      background: 'var(--dsw-alias-settings-card-fill)', color: 'var(--dsw-alias-label-primary)', overflowWrap: 'anywhere', fontSize: '13px' } },
+      b && h('label', { style: { display: 'grid', gap: '.25rem' } },
+        t('label', { issue: `${b.repo}#${b.number}`, target: b.target }), h('small', null, t('hint')),
+        h('input', { key: JSON.stringify([b.repo, b.number, b.revision, b.target]), type: 'text', autoComplete: 'off', enterKeyHint: 'done', spellCheck: false,
+          style: { minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '.35em .55em', color: 'inherit', background: 'var(--dsw-alias-bg-base)',
+            border: '1px solid var(--dsw-alias-border-l4)', borderRadius: 'var(--dsw-radius-sm)', font: 'inherit' },
+          onInput: e => interaction.current?.edit(b, e), onKeyDown: e => { void interaction.current?.key(b, e) } })),
+      view.note && h('span', { role: 'status' }, t(view.note), view.sha ? ` ${view.sha}` : ''))
+  }
+  // Standard session prop, not the active main Session, URL, composer draft, or log.
+  function Dock({ sessionId, t }) { return sessionId ? h(Input, { key: sessionId, sessionId, t }) : null }
+  ctx.slots.inject(slot, () => ctx.slots.register({ name: slot, id, order: 50, locale: id }, Dock))
+}
