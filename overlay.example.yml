@@ -14,6 +14,11 @@
         path: /Users/you/Project/your-repo
         baseBranch: main
         mergeMode: direct        # direct | pr | branch
+        # Example only: choose IDs from the DSH catalog that this headless profile can use.
+        modelSelection:
+          provider: qoder-local
+          model: deepseek-v4-flash
+          # reasoningEffort: max   # optional; only if listed for this route
         testCommand: npm test
         trustedAuthors: []       # repo creator is always trusted
         excludeLabels: [wontfix]

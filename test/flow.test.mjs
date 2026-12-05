@@ -57,7 +57,7 @@ function setup(repoOverrides = {}, globalOverrides = {}, gh = new FakeGitHub()) 
     dshCommand: FAKE_DSH,
     startFrom: 'all-open',
     ...globalOverrides,
-    repos: [{ repo: 'me/proj', path: clone, testCommand: '! grep -q broken fix-*.txt 2>/dev/null', ...repoOverrides }],
+    repos: [{ repo: 'me/proj', path: clone, modelSelection: { provider: 'fixture', model: 'fixture-chat' }, testCommand: '! grep -q broken fix-*.txt 2>/dev/null', ...repoOverrides }],
   })
   const queue = new JobQueue({ concurrency: config.concurrency, onError: (e) => { throw e } })
   const query = { observeSession: id => {
@@ -79,6 +79,29 @@ const remoteHas = (file, ref = 'main') => {
   try { execFileSync('git', ['--git-dir', remote, 'cat-file', '-e', `${ref}:${file}`]); return true } catch { return false }
 }
 const remoteBranches = () => execFileSync('git', ['--git-dir', remote, 'branch', '--format=%(refname:short)'], { encoding: 'utf8' }).trim().split('\n')
+
+// Chronos #1 [medium/regression]: fake CLI boundary, real worktree and trusted retry.
+test('initial dispatch and retry bind the repository selection and record only backend-confirmed models', async () => {
+  const selected = { provider: 'fixture', model: 'first-chat', reasoningEffort: 'high' }
+  const { c, gh, config } = setup({ modelSelection: selected })
+  c.logger = { ...quiet, error() {} }
+  const calls = []
+  c.runSession = async opts => {
+    calls.push({ selection: opts.modelSelection, sessionId: opts.sessionId })
+    if (calls.length === 1) { opts.onModelConfirmed(opts.modelSelection); opts.onSessionId('session-fixture') }
+    throw new Error('private transport details')
+  }
+  gh.openIssue(11, { title: 'check parsing', author: 'me' })
+  await cycle(c)
+  const first = c.state.getIssue('me/proj', 11)
+  assert.deepEqual(calls, [{ selection: selected, sessionId: '' }]); assert.deepEqual(first.requestedModel, selected); assert.deepEqual(first.confirmedModel, selected)
+  const next = { provider: 'other-fixture', model: 'second-chat' }
+  config.repos[0].modelSelection = next
+  gh.userComment(11, 'me', '/retry use updated selection'); await cycle(c)
+  const second = c.state.getIssue('me/proj', 11)
+  assert.deepEqual(calls[1], { selection: next, sessionId: 'session-fixture' }); assert.deepEqual(second.requestedModel, next); assert.equal(second.confirmedModel, null)
+  assert.doesNotMatch(gh.botComments(11).at(-1).body, /private transport/)
+})
 
 test('trusted author: reproduced + fixed -> merged into main, issue closed, worktree removed', async () => {
   const { c, gh } = setup()

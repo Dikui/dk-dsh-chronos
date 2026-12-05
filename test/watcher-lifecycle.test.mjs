@@ -18,7 +18,7 @@ function gate() {
   return { promise, resolve }
 }
 const logger = { info() {}, warn() {}, error: assert.fail }
-const config = (storageDir) => normalizeConfig({ storageDir, repos: [{ repo: 'me/proj', path: '/fake/proj' }] })
+const config = (storageDir) => normalizeConfig({ storageDir, repos: [{ repo: 'me/proj', path: '/fake/proj', modelSelection: { provider: 'fixture', model: 'fixture-chat' } }] })
 
 // Fake Cordis effect scope and watcher; no network or profile writes.
 test('[small/spec] config reload waits for the previous watcher to drain, skipping superseded configs', async () => {

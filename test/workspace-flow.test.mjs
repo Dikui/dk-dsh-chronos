@@ -24,7 +24,7 @@ test('two issue worktrees share only the parent workspace panel; an ordinary ses
   git(root, 'init', '-q', '--bare', '-b', 'main', remote); git(root, 'clone', '-q', remote, path)
   writeFileSync(join(path, 'note'), 'baseline'); git(path, 'add', 'note'); git(path, 'commit', '-qm', 'init'); git(path, 'push', '-q', 'origin', 'HEAD:main')
   writeFileSync(join(path, 'note'), 'my pending work'); const pendingDiff = git(path, 'diff')
-  const config = normalizeConfig({ storageDir: join(root, 'store'), startFrom: 'all-open', dshCommand: fileURLToPath(new URL('./fixtures/fake-dsh.mjs', import.meta.url)), repos: [{ repo: 'me/proj', path, mergeMode: 'direct' }] })
+  const config = normalizeConfig({ storageDir: join(root, 'store'), startFrom: 'all-open', dshCommand: fileURLToPath(new URL('./fixtures/fake-dsh.mjs', import.meta.url)), repos: [{ repo: 'me/proj', path, mergeMode: 'direct', modelSelection: { provider: 'fixture', model: 'fixture-chat' } }] })
   const gh = new FakeGitHub(); gh.getRepo = async () => ({ owner: gh.owner, clone_url: remote })
   const state = new StateStore(config.storageDir)
   const c = new Chronos({ config, state, github: gh, git: new Git(), queue: new JobQueue(), runSession, runTests })

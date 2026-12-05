@@ -8,7 +8,7 @@ DeepSeek Harness 插件：监控 GitHub 仓库的 issue。新 issue 出现时，
 轮询 issue / 评论（每个仓库各一对游标）
   → 新 issue 进队列（并发数可配置，默认 1，即排队）
   → 在 <worktreeRoot>/<owner>__<repo>/issue-N 建 worktree，分支 fix/issue-N，基于 <remote>/<baseBranch>
-  → dsh --profile <sessionProfile> --json --permission-mode <permissionMode> --approval-policy never
+  → 启动受限的 headless 会话，为本次处理绑定仓库指定的服务商、模型和可选推理强度；不回退默认模型
       会话用 triage / diagnosing-bugs / tdd 技能处理，提交到 fix 分支，
       并把结论写到 <worktree>/.chronos/result.json（这个目录已加入 git 忽略）
   → 插件复跑 testCommand（如果配置了）
@@ -53,10 +53,14 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 ## 从侧边栏管理仓库
 
 1. 在侧栏切到 **功能导航（Navigation）**，点击 **Chronos**。未使用分组插件时，Chronos 直接显示在侧栏的功能列表中。即使还没有配置仓库，也可以打开管理页。
-2. 添加 GitHub 仓库名（`owner/name`）和对应本机检出的绝对路径，核对基线分支与合入方式。页面新建记录默认暂停，合入方式预选 `branch`，不会在保存时开始处理 issue。
-3. 确认本机可访问该仓库且已配置 GitHub 凭据，再启用监控。也可在此编辑、暂停或移除记录；暂停或移除不会强制终止已开始的任务，移除不删除本机检出或处理记录。
+2. 填写 GitHub 仓库名（`owner/name`）和本机检出的绝对路径，核对基线分支与合入方式。从当前 DSH 的模型目录选择**服务商和模型**。推理强度可不选；要指定时，只能选这条路由支持的值。页面新建记录默认暂停，合入方式预选 `branch`。
+3. 确认本机可访问仓库，已配置 GitHub 凭据，且用于执行任务的 headless profile 可访问所选模型，再启用监控。也可在此编辑、暂停或移除记录；暂停或移除不会强制终止已开始的任务，移除不删除本机检出或处理记录。
 
 管理页只在未开放远程访问的本机 DSH 环境提供仓库配置读写，不显示 GitHub token。修改检出路径或基线分支前，请先处理完该仓库尚待审批的任务，以免复用旧 worktree。列表反映已保存的启用状态，不代表 GitHub 连接正常。无已启用仓库时，监听器保持空闲。高级配置（如 `trustedAuthors`、标签筛选、`testCommand`）仍可参考 `overlay.example.yml` 设置；侧栏编辑不会覆盖它们。
+
+**已有仓库升级**：没有指定模型的仓库会停止领取任务，不会继承当前对话或全局的默认模型。旧配置的启用开关不变：若原来已启用，保存有效模型后就会恢复监听；想稍后再运行，请先暂停。修改模型用于之后的处理，包括 `/retry`；不会切换已在运行的会话，也不会自动重试先前失败的 issue。
+
+**目录可见 ≠ 后台可调用**：列表来自当前 DSH，后台任务使用仓库的 `sessionProfile`。若该 profile 缺少所选服务商、模型或凭据，请配置后台环境，或回到仓库设置改选可用模型，再用 `/retry` 重试。Chronos 不复制桌面端凭据，不替换成其他路由。右侧「Chronos 议题」会区分本次指定的模型和后台已确认的模型；确认路由不等于首个模型请求成功。
 
 ## 在原仓库会话里处理议题
 
@@ -96,6 +100,7 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 |---|---|---|
 | `repo` | 必填 | `owner/name` |
 | `path` | 必填 | 本机仓库的主检出目录；插件只用它建 worktree，不改动其中的工作区 |
+| `modelSelection` | 无 | 对象，须指定 `provider` 和 `model` 两个目录 ID；可选 `reasoningEffort`。仅对这个仓库有效。缺失或无效时不会使用默认模型 |
 | `remote` | `origin` | |
 | `baseBranch` | `main` | |
 | `mergeMode` | `direct` | `direct`、`pr` 或 `branch` |

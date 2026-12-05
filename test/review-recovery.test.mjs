@@ -22,7 +22,7 @@ function fixture(t, mergeMode = 'direct') {
   const bare = join(root, 'fixture.git'), path = join(root, 'repo')
   git(root, 'init', '--bare', '-b', 'main', bare); git(root, 'clone', bare, path)
   git(path, 'commit', '--allow-empty', '-qm', 'base'); git(path, 'push', 'origin', 'HEAD:main')
-  const config = normalizeConfig({ startFrom: 'all-open', storageDir: join(root, 'store'), repos: [{ repo: 'me/proj', path, mergeMode, closeOnMerge: false }] })
+  const config = normalizeConfig({ startFrom: 'all-open', storageDir: join(root, 'store'), repos: [{ repo: 'me/proj', path, mergeMode, closeOnMerge: false, modelSelection: { provider: 'fixture', model: 'fixture-chat' } }] })
   const repo = config.repos[0], gh = new FakeGitHub(), stats = { runs: 0, merges: 0 }
   gh.getRepo = async () => ({ owner: gh.owner, clone_url: bare })
   gh.getPull = async (_, n) => {

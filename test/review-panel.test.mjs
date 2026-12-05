@@ -23,6 +23,17 @@ test('actions cannot cross a workspace, bypass owner admission, replay an old ca
   assert.equal((await f.post(act)).status, 503)
 })
 
+// Chronos #1 [small/spec]: review the attempt, not the current repository preference.
+test('review cards distinguish requested, confirmed and unverified models without projecting arbitrary state', async t => {
+  const f = fixture(t), requested = { provider: 'studio', model: 'chat' }, confirmed = { ...requested, reasoningEffort: 'high' }
+  f.add(1, { requestedModel: requested, confirmedModel: confirmed })
+  f.add(2, { requestedModel: requested, confirmedModel: { ...confirmed, extra: 'private' } })
+  f.add(3, {})
+  const { data: { pending } } = await f.post({ sessionId: 'ordinary', action: 'list' })
+  assert.deepEqual(pending.map(r => [r.requestedModel, r.confirmedModel]), [[null, null], [requested, null], [requested, confirmed]])
+  assert.doesNotMatch(JSON.stringify(pending), /private/)
+})
+
 function fixture(t) {
   const path = realpathSync(mkdtempSync(join(tmpdir(), 'chronos-reviews-')))
   t.after(() => rmSync(path, { recursive: true, force: true }))
