@@ -38,6 +38,14 @@ test('a workspace decision requires instructions and a resumable issue session, 
   f.add(number, { ...rec, sessionId: '' }); assert.equal((await f.post(act)).status, 409)
 })
 
+// small/regression: legacy workspace approval cannot bypass a pinned remote decision.
+test('remote proposals cannot be approved with the old workspace action', async t => {
+  const f = fixture(t); f.add(1,{review:{remoteCandidate:true,headSha:'a'.repeat(40),commitsAhead:1}})
+  const list = await f.post({sessionId:'ordinary',action:'list'}), [row] = list.data.pending
+  assert.equal(row.remoteCandidate,true);assert.equal(row.canApprove,false);assert.equal(row.canRetry,false)
+  assert.equal((await f.post({sessionId:'ordinary', action:'approve',repo:f.repo.repo,number:1,revision:'attempt-a'})).status,409);assert.equal(f.calls.length,0)
+})
+
 // small/regression: a pre-admission ref conflict is public, not the underlying command or diagnostics.
 test('only the known remote mismatch is exposed by the workspace owner route', async t => {
   const f = fixture(t); f.add(1,{})
