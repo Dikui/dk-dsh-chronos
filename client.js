@@ -8,7 +8,8 @@ window.__ModuleLoader__.load({
     const messages = {
       en: {
         reviews: 'Chronos issues', reviewIntro: 'View work in progress, review fixes and see confirmed merges for this workspace.', pending: 'Needs attention', merged: 'Merged', noPending: 'No issues need a decision.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'Action not accepted. Refresh to check the current commit and waiting reason.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Action accepted.', reviewPaused: 'The watcher is not active.', approve: 'Approve merge', confirmApprove: 'Confirm merge', rerun: 'Retry issue', confirmRetry: 'Confirm retry', retryNote: 'Instructions for retry (optional)', retryIssueConfirm: 'Resume issue #{number} in its recorded session? The original worktree is reused.', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Commit for review', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Trusted author; automatic fix checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', noCommit: 'No reviewed changes to merge.', mergeHeld: 'Remote outcome is unknown. Approval and retry are locked to avoid a duplicate merge.', unavailable: 'Not recorded',
-        decisionNote: 'Your instructions', continueIssue: 'Submit feedback and continue', continued: 'Feedback sent to the original session. No merge was approved. Check In progress for updates.', draftCopy: 'Your last instructions (copy before retrying)', diffStale: 'The changes are no longer current. Refresh this issue.', diffFailed: 'Could not read the changes. Refresh the issue and try again.', viewDiff: 'View changes to review', hideDiff: 'Hide changes', partialDiff: 'Showing the first 64 KiB.', noDiff: 'No changed lines.', waitingReason: 'Waiting reason',
+        decisionNote: 'Your instructions', continueIssue: 'Submit feedback and continue', continued: 'Feedback sent to the original session. No merge was approved. Check In progress for updates.', restored: 'Your feedback is still here. Check the current issue before sending it again.', noMergeHint: 'Continues work in the original session. Does not merge.', feedbackHint: 'Describe what the next revision should do…', lastReport: 'Previous run report', checks: 'Checks and branch', options: 'See the options', changeRequest: 'Request changes', reviewReady: 'Changes ready for review', decisionTitle: 'Your decision', noReason: 'No specific question was recorded.', moreReasons: 'Other checks', partialReport: 'Report preview is truncated. Open the session for the full report.', diffStale: 'The changes are no longer current. Refresh this issue.', diffFailed: 'Could not read the changes. Refresh the issue and try again.', viewDiff: 'View changes to review', hideDiff: 'Hide changes', partialDiff: 'Showing the first 64 KiB.', noDiff: 'No changed lines.', waitingReason: 'Waiting reason',
+        discardNote: 'Leave this page and discard your unsent feedback?', readOnlyDecision: 'Feedback and approval are unavailable here for this record. Check the original session or GitHub issue for context.',
         approveQuestion: 'Merge commit {sha} into {target}? This does not send feedback or rerun the issue.',
         title: 'Chronos', repositories: 'Repositories', intro: 'Select a status or open a repository’s issues to review changes, give feedback or approve a merge.',
         add: 'Add repository', edit: 'Edit settings', pause: 'Pause', enable: 'Enable', remove: 'Remove', refresh: 'Refresh', cancel: 'Cancel', backToRepos: 'Back to repositories', save: 'Save changes',
@@ -40,7 +41,8 @@ window.__ModuleLoader__.load({
       },
       zh: {
         reviews: 'Chronos 议题', reviewIntro: '查看当前工作区进行中的议题、待处理的修复和已确认的合入记录。', pending: '待处理', merged: '已合入', noPending: '没有需要决定的议题。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '操作已受理。', reviewPaused: '监听器当前未运行。', approve: '批准合入', confirmApprove: '确认合入', rerun: '重试议题', confirmRetry: '确认重试', retryNote: '补充说明（可选）', retryIssueConfirm: '在原来的会话上继续处理议题 #{number}？会复用原工作树。', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '本次提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '可信作者，修复满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '没有可批准合入的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受批准或重试。', unavailable: '未记录',
-        decisionNote: '处理意见', continueIssue: '提交意见并继续', continued: '意见已交给原会话，未批准合入。可在「进行中」查看进度。', draftCopy: '上次填写的意见（可复制）', diffStale: '待审改动已变化，请刷新议题。', diffFailed: '未能读取待审改动，请刷新议题后重试。', viewDiff: '查看待审改动', hideDiff: '收起改动', partialDiff: '仅展示前 64 KiB。', noDiff: '没有更改的行。', waitingReason: '等待原因',
+        decisionNote: '处理意见', continueIssue: '提交意见并继续', continued: '意见已交给原会话，未批准合入。可在「进行中」查看进度。', restored: '上次填写的意见已保留，请核对当前议题后再发送。', noMergeHint: '只续跑原会话，不会合入。', feedbackHint: '告诉 Chronos 下一步怎么改…', lastReport: '上一轮处理报告', checks: '测试与分支', options: '查看备选方案', changeRequest: '要求修改', reviewReady: '改动已就绪，请审核', decisionTitle: '需要你决定', noReason: '本轮没有记录具体问题。', moreReasons: '其他检查', partialReport: '这里只展示报告节选；完整内容请查看原会话。', diffStale: '待审改动已变化，请刷新议题。', diffFailed: '未能读取待审改动，请刷新议题后重试。', viewDiff: '查看待审改动', hideDiff: '收起改动', partialDiff: '仅展示前 64 KiB。', noDiff: '没有更改的行。', waitingReason: '等待原因',
+        discardNote: '离开此页并放弃尚未发送的意见？', readOnlyDecision: '这条记录目前不能在此提交意见或批准合入。可从原会话或 GitHub 议题核对进展。',
         approveQuestion: '确认将提交 {sha} 合入 {target}？此操作不会提交意见或重新处理议题。',
         title: 'Chronos 议题自愈', repositories: '仓库', intro: '选择状态或打开仓库的议题列表，可查看改动、提交意见或批准合入。',
         add: '添加仓库', edit: '编辑配置', pause: '暂停', enable: '启用', remove: '移除', refresh: '刷新', cancel: '取消', backToRepos: '返回仓库列表', save: '保存更改',
@@ -166,6 +168,38 @@ window.__ModuleLoader__.load({
 .dk-chronos .dc-reason {flex-basis:100%}
 .dk-chronos .dc-link {color:var(--dsw-alias-state-business-primary); font-size:12px; text-decoration:none}
 .dk-chronos .dc-link:hover {text-decoration:underline}
+.dk-chronos .dc-issue-toolbar {display:flex;justify-content:space-between;align-items:center;gap:1rem;margin:.75rem 0 1.1rem}
+.dk-chronos .dc-issue-toolbar h1 {font-size:clamp(18px,3cqi,24px);line-height:1.25}
+.dk-chronos .dc-trail {display:flex;align-items:center;flex-wrap:wrap;gap:.4rem;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dk-chronos .dc-trail button {padding:.1rem 0;border:0;background:transparent;color:inherit}
+.dk-chronos .dc-issue-card {padding:clamp(.95rem,3cqi,1.55rem);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-settings-card-fill)}
+.dk-chronos .dc-identity {display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dk-chronos .dc-identity .dc-badge {gap:.35em;color:var(--dsw-alias-label-primary)}
+.dk-chronos .dc-identity .dc-badge::before {content:'';width:.45em;height:.45em;border-radius:50%;background:var(--dsw-alias-label-secondary)}
+.dk-chronos .dc-identity [data-phase=needs-decision]::before {background:var(--dsw-alias-state-warn-primary)}
+.dk-chronos .dc-identity [data-phase=awaiting-approval]::before,.dk-chronos .dc-identity [data-phase=working]::before {background:var(--dsw-alias-state-business-primary)}
+.dk-chronos .dc-identity [data-phase=failed]::before {background:var(--dsw-alias-state-error-primary)}
+.dk-chronos .dc-identity [data-phase=done]::before {background:var(--dsw-alias-state-success-primary)}
+.dk-chronos .dc-issue-card h2 {font-size:clamp(15px,2.4cqi,18px);line-height:1.45;margin-top:.4rem}
+.dk-chronos .dc-question {margin:1.05rem 0;padding:.1rem 0 .1rem .85rem;border-inline-start:2px solid var(--dsw-alias-state-warn-primary);max-width:80ch;white-space:pre-line}
+.dk-chronos .dc-question > strong,.dk-chronos .dc-decision label {font-size:12px;font-weight:600}
+.dk-chronos .dc-question p {margin-top:.25rem}.dk-chronos .dc-question summary {margin-top:.35rem}
+.dk-chronos .dc-decision {display:grid;gap:.5rem;margin-block:1rem}
+.dk-chronos .dc-decision textarea {display:block;width:100%;min-height:4.6rem;resize:vertical;font:inherit;line-height:1.5;color:inherit;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-sm);padding:.6rem .75rem}
+.dk-chronos .dc-decision label {display:grid;gap:.4rem}
+.dk-chronos .dc-decision small {color:var(--dsw-alias-label-secondary);font-size:12px}
+.dk-chronos .dc-issue-card .dc-primary {font-weight:600;padding-inline:1em}
+.dk-chronos .dc-support {padding-top:.65rem;border-top:1px solid var(--dsw-alias-settings-card-stroke);display:flex;align-items:baseline;flex-wrap:wrap;gap:.35rem 1.2rem;color:var(--dsw-alias-label-secondary);font-size:12px}
+.dk-chronos .dc-issue-card summary {cursor:pointer;color:var(--dsw-alias-label-secondary);font-size:12px;padding-block:.18rem}
+.dk-chronos .dc-support details[open] {flex-basis:100%}
+.dk-chronos .dc-support .dc-quiet {padding:0;border:0;background:transparent;font-size:12px}
+.dk-chronos .dc-report,.dk-chronos .dc-checks {margin:.6rem 0 .4rem;color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.65}
+.dk-chronos .dc-report {max-width:82ch}.dk-chronos .dc-report > * + * {margin-top:.55rem}
+.dk-chronos .dc-report h4 {font-size:inherit;margin-block:.9rem .2rem}.dk-chronos .dc-report pre {overflow:auto;padding:.5rem;background:var(--dsw-alias-bg-base)}
+.dk-chronos .dc-report ul,.dk-chronos .dc-checks ul {margin-block:.25rem;padding-inline-start:1.4rem}
+.dk-chronos .dc-report a {color:var(--dsw-alias-state-business-primary);text-decoration:underline}
+.dk-chronos .dc-checks dl > div:first-child {width:auto}.dk-chronos .dc-checks dl {gap:.4rem 1.5rem}
+@media (pointer:coarse) {.dk-chronos .dc-decision textarea {font-size:max(16px,1em)}}
 `
 
     function Icon({ size = 18 }) {
@@ -205,6 +239,15 @@ window.__ModuleLoader__.load({
         && (!r.canContinue || (rec.canRetry && ['needs-decision', 'awaiting-approval'].includes(r.phase))))
     }
 
+    function safeReportLink(href) {
+      if (typeof href !== 'string' || !/^https?:\/\/[^/?#@]+(?:[/?#]|$)/i.test(href) || /[\s\\<>"`]/u.test(href)) return false
+      try { const url = new URL(href); return !url.username && !url.password && url.href === href } catch { return false }
+    }
+    function validReport(blocks) {
+      const part = p => p && typeof p.text === 'string' && (p.kind === 'text' || p.kind === 'code' || (p.kind === 'link' && safeReportLink(p.href)))
+      return Array.isArray(blocks) && blocks.every(b => b && (b.type === 'code' ? typeof b.code === 'string'
+        : ['paragraph', 'heading', 'list'].includes(b.type) && Array.isArray(b.lines) && b.lines.every(line => Array.isArray(line) && line.every(part))))
+    }
     function issuePage(data, { repo, phases }) {
       if (data?.repo !== repo || (phases && (!Array.isArray(data.phases) || data.phases.length !== phases.length
         || !phases.every(phase => data.phases.includes(phase)))) || !Number.isSafeInteger(data.page) || data.page < 1
@@ -219,6 +262,8 @@ window.__ModuleLoader__.load({
             && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(rec.revision)))
           && typeof rec.issueUrl === 'string' && (!rec.issueUrl || rec.issueUrl.startsWith('https://'))
           && (rec.updatedAt === null || typeof rec.updatedAt === 'string'))) throw new Error('Invalid issue history')
+      // Formatting is optional; a malformed block must never hide an otherwise valid issue.
+      for (const { review } of data.records) if (review?.report !== undefined && !validReport(review.report)) delete review.report
       return data
     }
 
@@ -376,50 +421,102 @@ window.__ModuleLoader__.load({
         preview?.truncated && h('p', { className: 'dc-caption' }, t('partialDiff')))
     }
 
-    function IssueRecords({ records, repo, t, repositories, openSession, filtered, showRepo, ...controls }) {
+    function Report({ review, t }) {
+      const part = (p, i) => p.kind === 'code' ? h('code', { key: i }, p.text)
+        : p.kind === 'link' && /^https?:\/\//i.test(p.href) ? h('a', { key: i, href: p.href, target: '_blank', rel: 'noopener noreferrer' }, p.text) : p.text
+      return h('details', null, h('summary', null, t('lastReport')), h('div', { className: 'dc-report' },
+        review.report ? review.report.map((b, i) => b.type === 'code' ? h('pre', { key: i }, h('code', null, b.code))
+          : b.type === 'list' ? h('ul', { key: i }, b.lines.map((line, n) => h('li', { key: n }, line.map(part))))
+          : h(b.type === 'heading' ? 'h4' : 'p', { key: i }, b.lines.map((line, n) => h('span', { key: n }, n > 0 && ' ', line.map(part)))))
+          : h('p', { style: { whiteSpace: 'pre-wrap' } }, review.summary), review.partialReport && h('small', null, t('partialReport'))))
+    }
+
+    // Fold explicit lettered alternatives, never invent options or rewrite the question.
+    function DecisionReason({ reason, t }) {
+      const split = /(?:^|\s)(?=A[.、．]\s*)/.exec(reason)
+      const choices = split && reason.slice(split.index).trim().split(/\s+(?=[B-Z][.、．]\s*)/)
+      const hasChoices = choices?.length > 1 && split.index > 0
+      return h('section', { className: 'dc-question' }, h('strong', null, t('decisionTitle')),
+        h('p', null, hasChoices ? reason.slice(0, split.index).trim() : reason || t('noReason')),
+        hasChoices && h('details', null, h('summary', null, t('options')), choices.map((s, i) => h('p', { key: i }, s))))
+    }
+
+    function ReviewChecks({ row, reasons, t }) {
+      const fact = (key, value) => h('div', null, h('dt', null, t(key)), h('dd', null, value))
+      const test = value => t(value === 'failed' ? 'testFailed' : value)
+      return h('details', null, h('summary', null, t('checks')), h('div', { className: 'dc-checks dc-stack' },
+        h('dl', null, fact('target', row.target), fact('agentTest', test(row.agentTest)),
+          fact('verification', [test(row.verification), row.verificationSha].filter(Boolean).join(' · ')), row.hasCommits && fact('reviewed', row.headSha)),
+        !row.hasCommits && h('p', null, t('noCommit')), reasons.length > 0 && h('div', null, h('strong', null, t('moreReasons')), h('ul', null, reasons.map((s, i) => h('li', { key: i }, s))))))
+    }
+
+    function CardActions({ row, t, draft, saved, select, change, discard, submit, disabled }) {
+      if (row.phase === 'reconciling') return h('p', { role: 'status' }, t('mergeHeld'))
+      const action = draft?.action ?? saved?.action
+      const editing = action === 'continue' || action === 'retry'
+      const inline = row.canContinue && (row.phase === 'needs-decision' || action === 'continue') || row.canRetry && row.phase === 'failed' && action === 'retry'
+      if (draft?.action === 'approve') return h(IssueActions, { row, t, draft, disabled, setDraft: discard, submit: () => submit(draft) })
+      const mode = row.phase === 'failed' ? 'retry' : 'continue', note = draft?.note ?? saved?.note ?? ''
+      return h('div', { className: 'dc-stack' }, inline && h('form', { className: 'dc-decision', onSubmit: e => { e.preventDefault(); if (!disabled && (mode === 'retry' || note.trim())) submit({ action: mode, row, note }) } },
+        h('label', null, t(mode === 'retry' ? 'retryNote' : 'decisionNote'), h('textarea', { rows: 2, maxLength: 2000, required: mode === 'continue', value: note, disabled,
+          autoFocus: row.phase !== 'needs-decision' && !!draft, placeholder: t('feedbackHint'), onChange: e => change(mode, row, e.target.value) })),
+        saved && h('small', null, t('restored')),
+        h('div', { className: 'dc-controls' }, h(Button, { primary: true, type: 'submit', disabled: disabled || (mode === 'continue' && !note.trim()) }, t(mode === 'retry' ? 'confirmRetry' : 'continueIssue')),
+          editing && h(Button, { className: 'dc-quiet', disabled, onClick: discard }, t('cancel')), mode === 'continue' && h('small', null, t('noMergeHint')))),
+        !editing && h('div', { className: 'dc-controls' },
+          row.canApprove && h(Button, { primary: row.phase === 'awaiting-approval', disabled, onClick: () => select('approve', row) }, t('approve')),
+          !inline && row.canContinue && h(Button, { disabled, onClick: () => select('continue', row) }, t('changeRequest')),
+          !inline && row.phase === 'failed' && row.canRetry && h(Button, { disabled, onClick: () => select('retry', row) }, t('rerun'))))
+    }
+
+    function IssueRecords({ records, repo, t, repositories, openSession, filtered, ...controls }) {
       if (!records.length) return h('p', { className: 'dc-caption', role: 'status' }, t(filtered ? 'noMatchingIssues' : 'noActivity'))
       return h('ul', { className: 'dc-list' }, records.map(rec => {
         const r = rec.review, row = { ...r, repo: rec.repo ?? repo, number: rec.number, revision: rec.revision, canRetry: rec.canRetry, phase: r?.phase ?? rec.phase }
         const selected = controls.draft?.row
         const draft = selected?.repo === row.repo && selected.number === row.number && selected.revision === row.revision ? controls.draft : null
-        return h('li', { key: `${row.repo}#${row.number}:${row.revision}:${row.headSha ?? ''}`, className: 'dc-card' },
-        h('div', { className: 'dc-record-head' },
-          h('span', { className: 'dc-badge', 'data-phase': rec.phase }, t(phaseKey(rec.phase))),
-          h('h3', { className: 'dc-record-title' }, `${showRepo ? `${rec.repo} ` : ''}#${rec.number} · ${rec.title || t('untitled')}`)),
-        h('div', { className: 'dc-record-meta' },
-          rec.updatedAt && h('time', { dateTime: rec.updatedAt }, new Date(rec.updatedAt).toLocaleString()),
-          rec.author && h('span', null, rec.author),
-          rec.reason && !r?.reasons.includes(rec.reason) && h('span', { className: 'dc-reason' }, rec.reason)),
-        r && h('div', { className: 'dc-stack' }, r.summary && h('p', null, r.summary),
-          r.reasons.length > 0 && h('div', null, h('strong', null, t('waitingReason')), h('ul', null, r.reasons.map((s, i) => h('li', { key: i }, s)))),
-          h('dl', null, h('div', null, h('dt', null, t('target')), h('dd', null, r.target)),
-            h('div', null, h('dt', null, t('agentTest')), h('dd', null, t(r.agentTest === 'failed' ? 'testFailed' : r.agentTest))),
-            h('div', null, h('dt', null, t('verification')), h('dd', null, [t(r.verification === 'failed' ? 'testFailed' : r.verification), r.verificationSha].filter(Boolean).join(' · '))),
-            r.hasCommits && h('div', null, h('dt', null, t('reviewed')), h('dd', null, r.headSha))),
-          r.phase === 'reconciling' ? h('p', null, t('mergeHeld')) : !r.hasCommits && h('p', null, t('noCommit')),
-          r.canDiff && h(DiffPreview, { row, t, repositories, disabled: controls.disabled })),
-        rec.merge && h('p', { className: 'dc-caption' }, `${t('merged')} · ${t(rec.merge.trigger)} · ${rec.merge.target} · ${rec.merge.sha}`),
-        h('div', { className: 'dc-controls' },
-          rec.sessionId && openSession && h(Button, { onClick: () => openSession(rec.sessionId) }, t('openSession')),
-          filtered && (!rec.sessionId || !openSession) && h('span', { className: 'dc-caption' }, t(rec.sessionId ? 'cannotOpenSession' : 'noSession')),
-          rec.issueUrl && h('a', { className: 'dc-link', href: rec.issueUrl, target: '_blank', rel: 'noopener noreferrer' }, t('viewIssue'))),
-        h(IssueActions, { ...controls, row, t, draft, disabled: controls.disabled || (!!selected && !draft) }))
+        const saved = controls.recoveredFeedback(controls.saved, row)
+        const reason = r?.reasons[0] || rec.reason, primaryReason = ['needs-decision', 'failed'].includes(row.phase) ? reason : ''
+        return h('li', { key: `${row.repo}#${row.number}:${row.revision}:${row.headSha ?? ''}`, className: 'dc-card dc-issue-card' },
+          h('div', { className: 'dc-identity' }, h('span', null, `${row.repo} · #${row.number}`),
+            h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(phaseKey(row.phase)))),
+          h('h2', null, rec.title || t('untitled')),
+          row.phase === 'needs-decision' ? h(DecisionReason, { reason: primaryReason, t }) : row.phase === 'failed' && primaryReason ? h('p', { className: 'dc-alert' }, primaryReason)
+            : !r && rec.reason && h('p', { className: 'dc-caption' }, rec.reason),
+          ['needs-decision', 'awaiting-approval'].includes(row.phase) && !r?.canContinue && !r?.canApprove && h('p', { className: 'dc-caption' }, t('readOnlyDecision')),
+          r?.canDiff && h(DiffPreview, { row, t, repositories, disabled: controls.disabled }),
+          (r || row.canRetry) && h(CardActions, { ...controls, row, t, draft, saved, discard: () => controls.discard(row), disabled: controls.disabled || (!!selected && !draft) }),
+          rec.merge && h('p', null, `${t('merged')} · ${t(rec.merge.trigger)} · ${rec.merge.target} · ${rec.merge.sha}`),
+          h('div', { className: 'dc-support' },
+            r?.summary && h(Report, { review: r, t }), r && h(ReviewChecks, { row, t, reasons: r.reasons.filter(s => s !== primaryReason) }),
+            rec.sessionId && openSession && h(Button, { className: 'dc-quiet', onClick: () => openSession(rec.sessionId) }, t('openSession'), ' ↗'),
+            filtered && (!rec.sessionId || !openSession) && h('span', null, t(rec.sessionId ? 'cannotOpenSession' : 'noSession')),
+            rec.issueUrl && h('a', { className: 'dc-link', href: rec.issueUrl, target: '_blank', rel: 'noopener noreferrer' }, t('viewIssue'), ' ↗'),
+            rec.updatedAt && h('time', { dateTime: rec.updatedAt }, new Date(rec.updatedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })), rec.author && h('span', null, rec.author)))
       }))
     }
 
-    function IssueHistory({ repo, group, repositories, t, openSession, back }) {
+    // Drafts live only in this page. Rebinding text never reuses a revision, confirm state or POST.
+    function recoveredFeedback(saved, row) {
+      if (!saved || saved.repo !== row.repo || saved.number !== row.number || !saved.note) return null
+      if (saved.action === 'continue' && row.canContinue && ['needs-decision', 'awaiting-approval'].includes(row.phase)
+        || saved.action === 'retry' && row.canRetry && row.phase === 'failed') return { action: saved.action, note: saved.note }
+      return null
+    }
+
+    function IssueHistory({ repo, group, repositories, t, openSession, back, recoveredFeedback }) {
       const [data, setData] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(true)
       const [draft, setDraft] = useState(null), [sending, setSending] = useState(false), [feedback, setFeedback] = useState(''), [blocked, setBlocked] = useState(false)
-      const [lastNote, setLastNote] = useState('')
+      const [saved, setSaved] = useState(null)
       const heading = useRef(null), pending = useRef(null), intent = useRef(null), page = useRef(1)
       const load = useCallback(async (number, silent = false) => {
-        if (silent && pending.current) return
+        if (silent && (pending.current || intent.current)) return
         pending.current?.abort()
         const ctl = new AbortController(); pending.current = ctl; page.current = number
         if (!silent) { setBusy(true); setError('') }
         try {
           const result = group ? await repositories.sessions(repo, group.key, number, ctl.signal) : await repositories.issues(repo, number, ctl.signal)
-          if (!ctl.signal.aborted) { page.current = result.page; setData(result); setError(''); setBlocked(false) }
+          if (!ctl.signal.aborted) { page.current = result.page; setData(result); setError(''); setBlocked(false); setFeedback(f => ['localOnly', 'repoGone', 'reviewStale', 'reviewUncertain'].includes(f) ? '' : f) }
         } catch (err) {
           if (!ctl.signal.aborted) { setData(null); setError(err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : 'reviewFailed') }
         } finally {
@@ -443,31 +540,36 @@ window.__ModuleLoader__.load({
           document.removeEventListener('visibilitychange', refresh)
         }
       }, [load, data, busy, error, draft, sending, blocked])
-      const select = (action, row) => {
+      const select = (action, row, note = '') => {
         if (intent.current || blocked) return
         pending.current?.abort(); pending.current = null
-        setLastNote(''); setFeedback(''); setDraft({ action, row, note: '' })
+        setFeedback(''); setDraft({ action, row, note })
       }
-      const submit = async () => {
-        if (!draft || intent.current || blocked) return
+      const clearSaved = row => setSaved(prev => prev?.repo === row.repo && prev.number === row.number ? null : prev)
+      const discard = row => { setDraft(null); clearSaved(row) }
+      const submit = async ({ action, row, note }) => {
+        if (intent.current || blocked || busy || (action === 'continue' && !note.trim())) return
+        pending.current?.abort(); pending.current = null
         const ctl = new AbortController(); intent.current = ctl; setSending(true)
         try {
-          await repositories.act(draft.action, draft.row, draft.note, ctl.signal)
-          if (!ctl.signal.aborted) { setDraft(null); setFeedback(draft.action === 'continue' ? 'continued' : 'submitted'); await load(page.current) }
+          await repositories.act(action, row, note, ctl.signal)
+          if (!ctl.signal.aborted) { setDraft(null); clearSaved(row); setFeedback(action === 'continue' ? 'continued' : 'submitted'); await load(page.current) }
         } catch (err) {
-          if (!ctl.signal.aborted) { setLastNote(draft.note); setDraft(null); setBlocked(true); setFeedback(err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : err.status === 409 ? 'reviewStale' : 'reviewUncertain') }
+          if (!ctl.signal.aborted) {
+            if (note && action !== 'approve') setSaved({ action, repo: row.repo, number: row.number, note })
+            setDraft(null); setBlocked(true); setFeedback(err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : err.status === 409 ? 'reviewStale' : 'reviewUncertain')
+          }
         } finally { if (!ctl.signal.aborted) setSending(false); intent.current = null }
       }
       const locked = busy || sending || !!draft
+      const leave = () => { if (!intent.current && (!(draft?.note || saved?.note) || window.confirm(t('discardNote')))) back() }
       return h('div', { className: 'dc-issues' },
-        h(Button, { onClick: back }, h('span', { 'aria-hidden': true }, '← '), t('backToRepos')),
-        h('h1', { ref: heading, tabIndex: -1 }, group ? `${repo ?? t('scopeAll')} · ${t(group.label)}` : repo),
-        h('div', { className: 'dc-bar' }, h('h2', null, t(group ? 'sessions' : 'issueHistory')),
-          h(Button, { disabled: locked, onClick: () => { setFeedback(''); void load(page.current) } }, t('refresh'))),
-        feedback && h('p', { className: 'dc-alert', role: blocked ? 'alert' : 'status' }, t(feedback)),
-        lastNote && h('label', null, t('draftCopy'), h('textarea', { readOnly: true, value: lastNote })),
+        h('div', { className: 'dc-trail' }, h(Button, { disabled: sending, onClick: leave }, '← ', t('backToRepos')), h('span', { 'aria-hidden': true }, '/'), repo ?? t('scopeAll')),
+        h('div', { className: 'dc-issue-toolbar' }, h('h1', { ref: heading, tabIndex: -1 }, t(group?.label ?? 'issueHistory')),
+          h(Button, { disabled: locked, onClick: () => { if (!blocked) setFeedback(''); void load(page.current) } }, t('refresh'))),
+        feedback && h('p', { className: blocked ? 'dc-alert' : 'dc-status', role: blocked ? 'alert' : 'status' }, t(feedback)),
         busy && h('p', { role: 'status' }, t('loadingReviews')), error && h('p', { className: 'dc-alert', role: 'alert' }, t(error)),
-        data && h(IssueRecords, { records: data.records, repo, repositories, t, openSession, filtered: !!group, showRepo: repo === null, draft, setDraft, submit, select, disabled: busy || sending || blocked }),
+        data && h(IssueRecords, { records: data.records, repo, repositories, t, openSession, filtered: !!group, draft, saved, recoveredFeedback, discard, submit, select, change: select, disabled: busy || sending || blocked }),
         data?.pageCount > 1 && h('div', { className: 'dc-controls dc-pager' },
           h(Button, { disabled: locked || data.page === 1, onClick: () => load(data.page - 1) }, t('previous')),
           h('span', { role: 'status' }, t('pageOf', { page: String(data.page), pages: String(data.pageCount) })),
@@ -630,7 +732,7 @@ window.__ModuleLoader__.load({
         !view ? null : !view.tracked ? h('p', null, t('untracked')) : h('div', { className: 'dc-stack' }, view.active.length > 0 && group('active'), group('pending'), group('merged'))))
     }
 
-    function Panel({ t, repositories, openSession }) {
+    function Panel({ t, repositories, openSession, recoveredFeedback }) {
       const [snapshot, setSnapshot] = useState(null)
       const [view, setView] = useState(null)
       const [busy, setBusy] = useState('loading')
@@ -719,7 +821,7 @@ window.__ModuleLoader__.load({
           })))
             : h('div', { className: 'dc-card dc-stack' }, h('h3', null, t('empty')), h('p', { className: 'dc-caption' }, t('emptyHint'))))),
         view && (view.action === 'issueHistory'
-          ? h(IssueHistory, { repo: view.row?.repo ?? null, group: view.group, repositories, t, openSession, back: cancel })
+          ? h(IssueHistory, { repo: view.row?.repo ?? null, group: view.group, repositories, recoveredFeedback, t, openSession, back: cancel })
           : h(Editor, { view, t, repositories, busy: !!busy, blocked: !!error?.reload, feedback, cancel, submit: (action, fields) => run(action, fields, snapshot.revision) }))))
     }
 
@@ -733,7 +835,7 @@ window.__ModuleLoader__.load({
         // the link is simply not offered.
         const panelProps = () => {
           const workspace = ctx.get('uiWorkspace')
-          return { repositories, summarizeIssues, openSession: workspace?.openSession?.bind(workspace) }
+          return { repositories, summarizeIssues, recoveredFeedback, openSession: workspace?.openSession?.bind(workspace) }
         }
         ctx.inject(['sidebarRightTabs'], right => {
           const id = `${ID}.reviews`, title = () => t('reviews')

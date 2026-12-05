@@ -16,6 +16,7 @@ function mount(respond = () => { throw new Error('Registration must not access c
   const slots = new Map(), requests = [], opened = []
   let module, messages, reviewTab, language = 'en'
   vm.runInNewContext(client, {
+    URL,
     window: { __ModuleLoader__: { load: value => { module = value } } },
     fetch: async (url, options) => {
       assert.equal(url, JSON.parse(options.body).sessionId ? '/api/dk-dsh-chronos/reviews' : '/api/dk-dsh-chronos/repos')
@@ -232,6 +233,28 @@ test('issue histories reject contradictory review evidence or unrelated merge re
   const fetchRow = rec => mount(() => ({ json: { repo, page: 1, pageCount: 1, records: [rec] } })).api.issues(repo, 1)
   assert.equal((await fetchRow(row)).records[0].review.verification, 'passed')
   for (const extra of [{ review: { ...review, verificationSha: '' } }, { review: { ...review, headSha: 'HEAD' } }, { merge: { sha: headSha } }]) await assert.rejects(fetchRow({ ...row, ...extra }))
+})
+
+// small / regression — A failed submission keeps text by issue, never the old execution intent.
+test('refresh can restore feedback text on its own actionable issue but cannot approve or send it', () => {
+  const { slots, requests } = mount(), { recoveredFeedback } = slots.get('main').inject()
+  const row = { repo: 'acme/app', number: 7, revision: 'new', phase: 'needs-decision', canContinue: true }
+  const saved = { repo: row.repo, number: 7, action: 'continue', note: 'Keep both names', revision: 'old' }
+  assert.deepEqual({ ...recoveredFeedback(saved, row) }, { action: 'continue', note: 'Keep both names' })
+  for (const change of [{repo:'elsewhere/app'}, {number:8}, {canContinue:false}, {phase:'reconciling'}]) assert.equal(recoveredFeedback(saved, {...row,...change}), null)
+  assert.equal(recoveredFeedback({...saved,action:'approve'}, row), null); assert.deepEqual(requests, [])
+})
+
+// small / spec — Formatted reports are data, not markup. Discard malformed formatting, not the issue.
+test('a broken or unsafe report falls back to plain text without losing the decision card', async () => {
+  const review = {phase:'needs-decision', summary:'plain report', reasons:['Choose a format'], hasCommits:false, headSha:'', target:'main', canContinue:false, canApprove:false, canDiff:false, agentTest:'unknown', verification:'not-run', verificationSha:''}
+  const row = {phase:review.phase,title:'Support exports',number:7,author:'',reason:'',sessionId:'',issueUrl:'',updatedAt:null}
+  for (const [report, keep] of [[[{type:'paragraph',lines:[[{kind:'link',text:'docs',href:'https://example.com/docs'}]]}],true],
+    [[{type:'paragraph',lines:[[{kind:'link',text:'docs',href:'javascript:alert(1)'}]]}],false], [[{type:'paragraph',lines:[[{kind:'link',text:'docs',href:'https://a:b@example.com/'}]]}],false], [[{type:'list',lines:[null]}],false]]) {
+    const {api} = mount(() => ({json:{repo:entry.repo,page:1,pageCount:1,records:[{...row,review:{...review,report}}]}}))
+    const actual = (await api.issues(entry.repo,1)).records[0].review
+    assert.equal(actual.summary,'plain report'); assert.deepEqual(actual.report,keep ? report : undefined)
+  }
 })
 
 test('Retrying one issue sends only its evidence revision and note', async () => {

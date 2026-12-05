@@ -392,10 +392,13 @@ test('issue pages expose only the selected pending attempt’s reasons, summary 
   const cfg = { repo, path, baseBranch: 'main', enabled: true }, config = { repos: [cfg] }
   const rec = { number: 8, revision, phase: 'needs-decision', workspacePath: path, branch,
     reviewTarget: { repo, number: 8, checkout: path, branch, baseBranch: 'main' }, result: { summary: 'Parser fixed', decisionReason: 'Retain old syntax?' },
-    reasons: ['Tests failed'], review: { repo, branch, baseBranch: 'main', headSha, commitsAhead: 2, privateField: 'not public' } }
+    reasons: ['会话判定需要确认：Retain old syntax?', 'Tests failed'], review: { repo, branch, baseBranch: 'main', headSha, commitsAhead: 2, privateField: 'not public' } }
   const engine = { state: { records: () => [rec] }, queue: { pending: [] } }
   const row = () => buildIssuePage({ config, watcher: { engine } }, repo, 1).records[0]
-  assert.equal(row().review.summary, 'Parser fixed'); assert.ok(row().review.reasons.includes('Retain old syntax?'))
+  assert.equal(row().review.summary, 'Parser fixed'); assert.deepEqual(row().review.reasons, ['Retain old syntax?', 'Tests failed'])
+  rec.result.summary = '## What changed\n- `parser` fixed\n\n' + 'x'.repeat(2500)
+  const evidence = row().review
+  assert.deepEqual(evidence.report.slice(0,2), [{type:'heading',lines:[[{kind:'text',text:'What changed'}]]},{type:'list',lines:[[{kind:'code',text:'parser'},{kind:'text',text:' fixed'}]]}]); assert.equal(evidence.partialReport,true); assert.equal(evidence.summary.length,2000)
   assert.ok(row().review.reasons.includes('Tests failed')); assert.equal(row().review.headSha, headSha)
   assert.equal(row().review.canApprove, true, 'approval does not need a session'); assert.equal(row().review.canDiff, true)
   assert.doesNotMatch(JSON.stringify(row()), /not public|privateField|chronos-review-page/)
