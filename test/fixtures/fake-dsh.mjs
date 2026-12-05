@@ -6,16 +6,20 @@
 //   [nothing]  write no result file
 //   [breaktests] commit a fix that makes the repo's test command fail
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync, writeSync } from 'node:fs'
 import { dirname } from 'node:path'
 
 const args = process.argv.slice(2)
 const sid = args.includes('--session-id') ? args[args.indexOf('--session-id') + 1] : `session-fake${Date.now()}`
+const rows = JSON.parse(readFileSync(args[args.indexOf('--patch') + 1], 'utf8'))
+const modelSelection = rows.find(row => row.id === 'agent-default-model').config
+writeSync(3, JSON.stringify({ ready: modelSelection }) + '\n')
 let prompt = ''
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (c) => { prompt += c })
 process.stdin.on('end', () => {
-  if (process.env.FAKE_DSH_LOG) appendFileSync(process.env.FAKE_DSH_LOG, JSON.stringify({ args, cwd: process.cwd(), sessionId: sid }) + '\n')
+  writeSync(3, JSON.stringify({ confirmed: modelSelection, sessionId: sid }) + '\n')
+  if (process.env.FAKE_DSH_LOG) appendFileSync(process.env.FAKE_DSH_LOG, JSON.stringify({ args, cwd: process.cwd(), sessionId: sid, modelSelection }) + '\n')
   console.log(JSON.stringify({ type: 'session', sessionId: sid, cwd: process.cwd() }))
   const resultPath = prompt.match(/写到 `([^`]+result\.json)`/)[1]
   const scenario = (prompt.match(/\[(fix|decide|nothing|breaktests)\]/) || [])[1] || 'fix'

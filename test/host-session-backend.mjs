@@ -62,11 +62,13 @@ test('successful exit requires one opening at the pinned cwd and a completed mat
   const opening = { type: 'session', sessionId: 'pinned', cwd }
   const final = { type: 'final', sessionId: 'pinned', reason: { kind: 'completed' } }
   const retry = { sessionId: 'pinned', preflightResume: async () => {} }
+  const modelSelection = { provider: 'fixture', model: 'fixture-chat' }
+  const proof = [JSON.stringify({ ready: modelSelection }), JSON.stringify({ confirmed: modelSelection, sessionId: 'pinned' })].join('\n') + '\n'
   const run = (events, options = {}) => runSession({
     dshCommand: 'fixture', profile: 'headless', permissionMode: 'workspace-write', cwd, prompt: 'test',
-    logFile: join(cwd, 'session.log'), ...options,
+    logFile: join(cwd, 'session.log'), modelSelection, env: { ...process.env, DSH_HOME: join(cwd, 'home') }, ...options,
     spawn: (_cmd, _args, opts) => spawn(process.execPath, ['-e',
-      `process.stdin.resume(); process.stdin.on('end', () => process.stdout.write(${JSON.stringify(events.map(e => JSON.stringify(e)).join('\n') + '\n')}));`], opts),
+      `require('node:fs').writeSync(3, ${JSON.stringify(proof)}); process.stdin.resume(); process.stdin.on('end', () => process.stdout.write(${JSON.stringify(events.map(e => JSON.stringify(e)).join('\n') + '\n')}));`], opts),
   })
   await assert.rejects(run([opening, final], { sessionId: 'pinned' }), /preflight/)
   const ids = []
