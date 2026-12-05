@@ -59,6 +59,27 @@ async function ok(host, action, opts) {
   assert.equal(status, 200, JSON.stringify(body)); return body
 }
 
+test('the list carries the watcher status while every other action stays unchanged', async () => {
+  const status = { enabled: true, phase: 'running', error: '', startedAt: '2026-12-05T00:00:00.000Z', lastPollAt: null, intervalSec: 120,
+    repos: { 'team/app': { paused: false, counts: { queued: 0, working: 1, 'awaiting-approval': 0, 'needs-decision': 0, done: 0, failed: 1 },
+      running: [4], queued: [], lastActivityAt: '2026-12-05T00:00:00.000Z', records: [] } } }
+  const host = fixture({ repos: [{ repo: 'team/app', ...settings }] }, { apply: ctx => registerManagement(ctx, () => status) })
+  const list = await ok(host, { action: 'list' })
+  assert.deepEqual(list.repos, [{ repo: 'team/app', path: settings.path, baseBranch: 'release/1.0', mergeMode: 'pr', enabled: true, modelSelection: selection }])
+  assert.deepEqual(list.status, status)
+  const editor = await ok(host, { action: 'add', value: { ...addValue, repo: 'team/new' }, revision: list.revision })
+  assert.equal('status' in editor, false, 'a settings mutation returns settings only')
+})
+
+test('a failing status view never breaks repository management', async () => {
+  const host = fixture({ repos: [{ repo: 'team/app', ...settings }] }, { apply: ctx => registerManagement(ctx, () => { throw Error('private watcher state') }) })
+  const list = await ok(host, { action: 'list' })
+  assert.equal('status' in list, false)
+  assert.doesNotMatch(JSON.stringify(list), /private watcher state/)
+  const editor = await ok(host, { action: 'toggle', repo: 'team/app', enabled: false, revision: list.revision })
+  assert.equal('status' in editor, false)
+})
+
 test('the owner sees only exact model routes and advertised effort IDs from the current catalog', async () => {
   let catalog = liveCatalog(); const host = fixture({}, { catalog: () => catalog })
   assert.deepEqual(await ok(host, { action: 'models' }), { routes: [

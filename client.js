@@ -29,6 +29,10 @@ window.__ModuleLoader__.load({
         failed: 'Could not load the repository list.', rejected: 'Could not save these settings.', localOnly: 'Use the local owner’s DSH window with remote access disabled to manage repositories.',
         stale: 'Settings changed elsewhere. Reload the list and review the latest version before trying again. Reloading discards this draft.',
         uncertain: 'The save could not be confirmed. Reload the list to check the saved settings before trying again. Reloading discards this draft.',
+        statusRunning: 'Watcher running', statusStarting: 'Watcher starting', statusError: 'Watcher failed', statusStopped: 'Watcher stopped', statusDisabled: 'No enabled repositories',
+        pollEvery: 'Every {seconds}s', lastPoll: 'Last poll {time}', notPolled: 'Not polled yet',
+        phaseQueued: 'Queued', phaseWorking: 'Processing', phaseDone: 'Done', recentFailures: 'Recent failures',
+        activity: 'Recent activity', noActivity: 'No issues received yet.', viewIssue: 'Open issue', openSession: 'Open session', untitled: 'Untitled',
       },
       zh: {
         reviews: 'Chronos 议题', reviewIntro: '查看当前工作区待处理的修复和已确认的合入记录。', pending: '待处理', merged: '已合入', noPending: '没有需要决定的议题。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '操作已受理。', reviewPaused: '监听器当前未运行。', approve: '批准合入', confirmApprove: '确认合入', rerun: '重试议题', confirmRetry: '确认重试', retryNote: '补充说明（可选）', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '审核的提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '可信作者，修复满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '没有可批准合入的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受批准或重试。', unavailable: '未记录',
@@ -53,6 +57,10 @@ window.__ModuleLoader__.load({
         failed: '无法读取仓库列表。', rejected: '无法保存这些设置。', localOnly: '请在禁用远程访问后，通过本机所有者的 DSH 界面管理仓库。',
         stale: '仓库配置已在别处更改。请重新加载列表，核对最新配置后再操作。重新加载将放弃本次草稿。',
         uncertain: '无法确认更改是否已保存。请重新加载列表，核对已保存的设置后再操作。重新加载将放弃本次草稿。',
+        statusRunning: '监听器运行中', statusStarting: '监听器正在启动', statusError: '监听器未能运行', statusStopped: '监听器已停止', statusDisabled: '没有已启用的仓库',
+        pollEvery: '每 {seconds} 秒轮询', lastPoll: '上次轮询 {time}', notPolled: '尚未轮询',
+        phaseQueued: '排队中', phaseWorking: '处理中', phaseDone: '已完成', recentFailures: '最近失败',
+        activity: '最近处理', noActivity: '还没有收到议题。', viewIssue: '查看议题', openSession: '打开会话', untitled: '未命名',
       },
     }
 
@@ -97,11 +105,52 @@ window.__ModuleLoader__.load({
 .dk-chronos .dc-alert button {margin-top:.45rem}
 .dk-chronos .dc-status:not(:empty) {margin:.7rem 0; color:var(--dsw-alias-label-secondary)}
 @media (pointer:coarse) {.dk-chronos button {min-height:44px}.dk-chronos input,.dk-chronos select {font-size:max(16px,1em)}}
+.dk-chronos .dc-status-strip {display:grid; gap:.5rem; margin:1.35rem 0 .25rem; padding:.75rem .9rem; border:1px solid var(--dsw-alias-settings-card-stroke); border-radius:var(--dsw-radius-md); background:var(--dsw-alias-settings-card-fill)}
+.dk-chronos .dc-strip-head {display:flex; align-items:center; gap:.45rem}
+.dk-chronos .dc-dot {width:.55rem; height:.55rem; border-radius:50%; background:var(--dsw-alias-label-secondary)}
+.dk-chronos .dc-dot[data-tone=ok] {background:var(--dsw-alias-state-success-primary)}
+.dk-chronos .dc-dot[data-tone=warn] {background:var(--dsw-alias-state-warn-primary)}
+.dk-chronos .dc-dot[data-tone=error] {background:var(--dsw-alias-state-error-primary)}
+.dk-chronos .dc-strip-meta {display:flex; flex-wrap:wrap; gap:.2rem 1rem; color:var(--dsw-alias-label-secondary); font-size:12px}
+.dk-chronos .dc-strip-counts {display:flex; flex-wrap:wrap; gap:.2rem 1.1rem; color:var(--dsw-alias-label-secondary); font-size:12px}
+.dk-chronos .dc-strip-counts strong {color:var(--dsw-alias-label-primary); font-size:13px}
+.dk-chronos .dc-activity {border-top:1px solid var(--dsw-alias-settings-card-stroke); padding-top:.65rem}
+.dk-chronos .dc-activity h4 {font-size:12px; font-weight:600; color:var(--dsw-alias-label-secondary)}
+.dk-chronos .dc-records {display:grid; gap:.45rem; margin:.45rem 0 0; padding:0; list-style:none}
+.dk-chronos .dc-record {display:grid; gap:.28rem; padding:.5rem .6rem; border-radius:var(--dsw-radius-sm); background:var(--dsw-alias-card-fill)}
+.dk-chronos .dc-record-head {display:flex; align-items:baseline; gap:.45rem; min-width:0}
+.dk-chronos .dc-record-title {min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.dk-chronos .dc-record-meta {display:flex; flex-wrap:wrap; gap:.2rem .9rem; color:var(--dsw-alias-label-secondary); font-size:12px}
+.dk-chronos .dc-reason {flex-basis:100%}
+.dk-chronos .dc-link {color:var(--dsw-alias-state-business-primary); font-size:12px; text-decoration:none}
+.dk-chronos .dc-link:hover {text-decoration:underline}
 `
 
     function Icon({ size = 18 }) {
       return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, focusable: false },
         h('circle', { cx: 12, cy: 12, r: 8.75 }), h('path', { d: 'M12 6.8V12l3.6 2.4' }))
+    }
+
+    const phaseNames = ['queued', 'working', 'awaiting-approval', 'needs-decision', 'done', 'failed']
+    const watchPhases = ['starting', 'running', 'error', 'stopped']
+    const phaseKey = phase => phase === 'queued' ? 'phaseQueued' : phase === 'working' ? 'phaseWorking'
+      : phase === 'done' ? 'phaseDone' : phase === 'failed' ? 'failedIssue' : phase
+
+    // A malformed status must never take the settings list offline: drop it and
+    // keep the repository rows.
+    function validStatus(status) {
+      const repos = status?.repos
+      return !!status && typeof status === 'object' && typeof status.enabled === 'boolean' && watchPhases.includes(status.phase)
+        && typeof status.error === 'string' && (status.startedAt === null || typeof status.startedAt === 'string')
+        && (status.lastPollAt === null || typeof status.lastPollAt === 'string')
+        && (status.intervalSec === null || (Number.isSafeInteger(status.intervalSec) && status.intervalSec > 0))
+        && !!repos && typeof repos === 'object' && !Array.isArray(repos)
+        && Object.values(repos).every(r => !!r && typeof r === 'object' && typeof r.paused === 'boolean'
+          && !!r.counts && typeof r.counts === 'object' && !Array.isArray(r.counts)
+          && Array.isArray(r.records) && r.records.every(rec => !!rec && typeof rec === 'object'
+            && Number.isSafeInteger(rec.number) && rec.number > 0 && typeof rec.title === 'string' && phaseNames.includes(rec.phase)
+            && typeof rec.sessionId === 'string' && typeof rec.issueUrl === 'string'
+            && (rec.updatedAt === null || typeof rec.updatedAt === 'string')))
     }
 
     async function request(payload, signal) {
@@ -114,6 +163,7 @@ window.__ModuleLoader__.load({
       if (payload.action === 'models') return modelCatalog(data)
       if (typeof data?.revision !== 'string' || !Array.isArray(data.repos) || !data.repos.every(r =>
         typeof r?.repo === 'string' && typeof r.path === 'string' && typeof r.baseBranch === 'string' && modes.includes(r.mergeMode) && typeof r.enabled === 'boolean')) throw new Error()
+      if (data.status !== undefined && !validStatus(data.status)) delete data.status
       return data
     }
 
@@ -159,12 +209,55 @@ window.__ModuleLoader__.load({
     const routeLabel = r => `${r.provider} → ${r.model}`
     const modelLabel = s => `${routeLabel(s)}${s.reasoningEffort ? ` · ${s.reasoningEffort}` : ''}`
 
-    function RepositoryCard({ row, t, open, disabled }) {
+    function StatusStrip({ status, t }) {
+      if (!status) return null
+      const totals = Object.values(status.repos).reduce((acc, repo) => {
+        const c = repo.counts ?? {}
+        acc.working += Number.isSafeInteger(c.working) ? c.working : 0
+        acc.queued += Number.isSafeInteger(c.queued) ? c.queued : 0
+        acc.failed += Number.isSafeInteger(c.failed) ? c.failed : 0
+        return acc
+      }, { working: 0, queued: 0, failed: 0 })
+      const tone = status.phase === 'running' ? 'ok' : status.phase === 'error' ? 'error' : status.phase === 'starting' ? 'warn' : 'idle'
+      const label = status.phase === 'running' ? 'statusRunning' : status.phase === 'starting' ? 'statusStarting'
+        : status.phase === 'error' ? 'statusError' : status.enabled ? 'statusStopped' : 'statusDisabled'
+      return h('section', { className: 'dc-status-strip', 'data-tone': tone, 'aria-label': t(label) },
+        h('div', { className: 'dc-strip-head' }, h('span', { className: 'dc-dot', 'data-tone': tone, 'aria-hidden': true }), h('strong', null, t(label))),
+        h('div', { className: 'dc-strip-meta' },
+          status.intervalSec && h('span', null, t('pollEvery', { seconds: String(status.intervalSec) })),
+          h('span', null, status.lastPollAt ? t('lastPoll', { time: new Date(status.lastPollAt).toLocaleTimeString() }) : t('notPolled'))),
+        h('div', { className: 'dc-strip-counts' },
+          h('span', null, h('strong', null, String(totals.working)), ` ${t('phaseWorking')}`),
+          h('span', null, h('strong', null, String(totals.queued)), ` ${t('phaseQueued')}`),
+          h('span', null, h('strong', null, String(totals.failed)), ` ${t('recentFailures')}`)),
+        status.error && h('p', { className: 'dc-caption', role: 'status' }, status.error))
+    }
+
+    function Activity({ status, t, openSession }) {
+      if (!status) return null
+      const records = status.records
+      return h('div', { className: 'dc-activity' }, h('h4', null, t('activity')),
+        records.length ? h('ul', { className: 'dc-records' }, records.map(rec => h('li', { key: rec.number, className: 'dc-record' },
+          h('div', { className: 'dc-record-head' },
+            h('span', { className: 'dc-badge dc-phase', 'data-phase': rec.phase }, t(phaseKey(rec.phase))),
+            h('span', { className: 'dc-record-title' }, `#${rec.number} · ${rec.title || t('untitled')}`)),
+          h('div', { className: 'dc-record-meta' },
+            rec.updatedAt && h('span', null, new Date(rec.updatedAt).toLocaleString()),
+            rec.author && h('span', null, rec.author),
+            rec.reason && h('span', { className: 'dc-reason' }, rec.reason)),
+          h('div', { className: 'dc-controls' },
+            rec.issueUrl && h('a', { className: 'dc-link', href: rec.issueUrl, target: '_blank', rel: 'noopener noreferrer' }, t('viewIssue')),
+            rec.sessionId && openSession && h(Button, { onClick: () => openSession(rec.sessionId) }, t('openSession'))))))
+          : h('p', { className: 'dc-caption' }, t('noActivity')))
+    }
+
+    function RepositoryCard({ row, status, t, open, disabled, openSession }) {
       const detail = (key, text, code) => h('div', null, h('dt', null, t(key)), h('dd', { className: code ? 'dc-code' : undefined }, text))
       return h('li', { className: 'dc-card' },
         h('div', { className: 'dc-controls' }, h('h3', null, row.repo), h('span', { className: 'dc-badge', 'data-enabled': row.enabled }, t(row.enabled ? 'enabled' : 'paused'))),
         h('dl', null, detail('path', row.path, true), detail('baseBranch', row.baseBranch, true), detail('mergeMode', t(row.mergeMode)),
           detail('nextModel', row.modelSelection ? modelLabel(row.modelSelection) : t('missingModel'), !!row.modelSelection)),
+        h(Activity, { status, t, openSession }),
         h('div', { className: 'dc-controls' }, ...['edit', row.enabled ? 'pause' : 'enable', 'remove'].map(action => h(Button, {
           key: action, disabled, 'aria-label': `${t(action)} · ${row.repo}`, onClick: e => open(action, row, e.currentTarget),
         }, t(action)))))
@@ -316,7 +409,7 @@ window.__ModuleLoader__.load({
         !view ? null : !view.tracked ? h('p', null, t('untracked')) : h('div', { className: 'dc-stack' }, group('pending'), group('merged'))))
     }
 
-    function Panel({ t, repositories }) {
+    function Panel({ t, repositories, openSession }) {
       const [snapshot, setSnapshot] = useState(null)
       const [view, setView] = useState(null)
       const [busy, setBusy] = useState('loading')
@@ -324,19 +417,20 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = useState('')
       const pending = useRef(null), origin = useRef(null), addButton = useRef(null), reloadButton = useRef(null), root = useRef(null)
       useEffect(() => { root.current?.scrollTo?.({ top: 0 }) }, [view])
-      const run = useCallback(async (action, fields, revision) => {
+      const run = useCallback(async (action, fields, revision, silent = false) => {
         if (pending.current) return
         const ctl = new AbortController()
         pending.current = ctl
         const list = action === 'list'
-        setBusy(list ? 'loading' : 'saving'); setNotice(''); setError(null)
+        if (!silent) { setBusy(list ? 'loading' : 'saving'); setNotice(''); setError(null) }
         try {
           const result = list ? await repositories.list(ctl.signal) : await repositories.save(action, fields, revision, ctl.signal)
           if (!ctl.signal.aborted) {
-            setSnapshot(result); setView(null); setNotice(list ? '' : 'saved')
+            setSnapshot(result)
+            if (!silent) { setView(null); setNotice(list ? '' : 'saved') }
           }
         } catch (e) {
-          if (!ctl.signal.aborted) {
+          if (!ctl.signal.aborted && !silent) {
             const key = e.status === 403 ? 'localOnly' : e.status === 409 ? 'stale' : list ? 'failed' : !e.status || e.status >= 500 ? 'uncertain' : 'rejected'
             setError({ key, detail: e.status && key !== 'stale' && key !== 'localOnly' ? e.message : '', reload: list || key !== 'rejected' })
           }
@@ -348,6 +442,13 @@ window.__ModuleLoader__.load({
         void run('list')
         return () => { pending.current?.abort(); pending.current = null }
       }, [run])
+      // Poll while the list is idle; a hidden window keeps its last view and
+      // resumes naturally on the next tick.
+      useEffect(() => {
+        if (!snapshot || view || busy || error) return
+        const id = setInterval(() => { if (!document.hidden) void run('list', undefined, undefined, true) }, 15000)
+        return () => clearInterval(id)
+      }, [snapshot, view, busy, error, run])
       useEffect(() => {
         if (!view && origin.current) {
           const target = origin.current.isConnected && !origin.current.disabled ? origin.current : reloadButton.current ?? addButton.current
@@ -365,11 +466,14 @@ window.__ModuleLoader__.load({
         h('h1', null, t('title')), h('p', { className: 'dc-intro dc-caption' }, t('intro')),
         h('p', { className: 'dc-status', role: 'status' }, busy || notice ? t(busy || notice) : ''),
         h('div', { hidden: !!view },
+          snapshot?.status && h(StatusStrip, { status: snapshot.status, t }),
           h('div', { className: 'dc-bar' }, h('h2', null, t('repositories'), snapshot && ` · ${snapshot.repos.length}`),
             h('div', { className: 'dc-controls' }, !error?.reload && h(Button, { disabled: !!busy, onClick: () => run('list') }, t('refresh')),
               h('button', { ref: addButton, type: 'button', className: 'dc-primary', disabled, onClick: e => open('add', null, e.currentTarget) }, t('add')))),
           !view && feedback,
-          snapshot && (snapshot.repos.length ? h('ul', { className: 'dc-list' }, ...snapshot.repos.map(row => h(RepositoryCard, { key: row.repo, row, disabled, open, t })))
+          snapshot && (snapshot.repos.length ? h('ul', { className: 'dc-list' }, ...snapshot.repos.map(row => h(RepositoryCard, {
+            key: row.repo, row, status: snapshot.status?.repos?.[row.repo], disabled, open, t, openSession,
+          })))
             : h('div', { className: 'dc-card dc-stack' }, h('h3', null, t('empty')), h('p', { className: 'dc-caption' }, t('emptyHint'))))),
         view && h(Editor, { view, t, repositories, busy: !!busy, blocked: !!error?.reload, feedback, cancel, submit: (action, fields) => run(action, fields, snapshot.revision) })))
     }
@@ -380,13 +484,18 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(ID, messages), `${ID}: dictionaries`)
         const t = ctx.locale.bind(ID)
+        // The workspace service owns session navigation; when it is not mounted
+        // the link is simply not offered.
+        const openSession = sessionId => {
+          try { ctx.get('uiWorkspace')?.openSession?.(sessionId) } catch { /* no workspace service in this shell */ }
+        }
         ctx.inject(['sidebarRightTabs'], right => {
           const id = `${ID}.reviews`, title = () => t('reviews')
           right.effect(() => right.sidebarRightTabs.register({ id, kind: id, title, guide: [{ id, title, order: 50, description: () => t('reviewIntro'), icon: Icon }] }), `${id}: tab`)
           right.slots.inject('sidebar.right.pane.tab', () => right.slots.register({ name: 'sidebar.right.pane.tab', key: id, locale: ID,
             inject: sessionId => ({ reviews: sessionReviews(sessionId) }) }, ReviewPanel))
         })
-        ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: ID, locale: ID, inject: () => ({ repositories }) }, Panel))
+        ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: ID, locale: ID, inject: () => ({ repositories, openSession }) }, Panel))
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: ID, order: 30, locale: ID, label: () => t('title') }, Icon))
       },
     }

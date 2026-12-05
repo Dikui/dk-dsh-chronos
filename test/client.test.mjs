@@ -12,8 +12,8 @@ const snapshot = { repos: [{ ...entry, enabled: false }], revision: 'abc' }
 
 // Stand-ins for the installed loader, slot registry, locale and HTTP service.
 // This exercises registration and the main slot's injected API; it does not render a page.
-function mount(respond = () => { throw new Error('Registration must not access configuration') }) {
-  const slots = new Map(), requests = []
+function mount(respond = () => { throw new Error('Registration must not access configuration') }, workspace = true) {
+  const slots = new Map(), requests = [], opened = []
   let module, messages, reviewTab, language = 'en'
   vm.runInNewContext(client, {
     window: { __ModuleLoader__: { load: value => { module = value } } },
@@ -31,6 +31,7 @@ function mount(respond = () => { throw new Error('Registration must not access c
   const plugin = module.factory(name => { assert.equal(name, 'react'); return {} })
   plugin.apply({
     effect: callback => callback(),
+    get: name => workspace && name === 'uiWorkspace' ? { openSession: sessionId => opened.push(sessionId) } : undefined,
     inject: (deps, fn) => { assert.deepEqual([...deps], ['sidebarRightTabs']); fn({ sidebarRightTabs: { register: tab => { reviewTab = tab } }, effect: f => f(), slots: { inject: (_slot, f) => f(), register: (options, _body) => slots.set(options.name, options) } }) },
     locale: {
       register(ns, value) { assert.equal(ns, id); messages = value },
@@ -41,7 +42,7 @@ function mount(respond = () => { throw new Error('Registration must not access c
       register(options, component) { slots.set(options.name, options); assert.equal(typeof component, 'function') },
     },
   })
-  return { reviewTab, slots, messages, requests, setLanguage: value => { language = value }, api: slots.get('main').inject().repositories }
+  return { reviewTab, slots, messages, requests, opened, setLanguage: value => { language = value }, api: slots.get('main').inject().repositories }
 }
 
 test('Chronos contributes one localized native navigation entry without touching configuration', () => {
@@ -66,6 +67,19 @@ test('the native right tab scopes requests to its own session and displayed revi
   const seat = slots.get('sidebar.right.pane.tab'); assert.equal(seat.key, reviewTab.id); assert.ok(reviewTab.guide[0].title())
   const { reviews } = seat.inject('session-two'); await reviews.list(); await reviews.act('retry', { number: 17, repo: 'owner/app', revision: 'review-4', path: '/foreign' }, 'add a test')
   assert.deepEqual(requests, [{ sessionId: 'session-two', action: 'list' }, { sessionId: 'session-two', repo: 'owner/app', number: 17, revision: 'review-4', action: 'retry', note: 'add a test' }])
+})
+
+test('the main panel opens the workspace session for a run', () => {
+  const { slots, opened } = mount(() => ({ json: snapshot }))
+  const { openSession } = slots.get('main').inject()
+  assert.equal(typeof openSession, 'function')
+  openSession('session-11111111-2222-3333-4444-555555555555')
+  assert.deepEqual(opened, ['session-11111111-2222-3333-4444-555555555555'])
+})
+
+test('a shell without the workspace service still registers the panel', () => {
+  const { slots } = mount(() => ({ json: snapshot }), false)
+  assert.doesNotThrow(() => slots.get('main').inject().openSession('session-11111111-2222-3333-4444-555555555555'))
 })
 
 test('Loading a repository snapshot sends only the list action', async () => {

@@ -19,6 +19,10 @@ function gate() {
 }
 const logger = { info() {}, warn() {}, error: assert.fail }
 const config = (storageDir) => normalizeConfig({ storageDir, repos: [{ repo: 'me/proj', path: '/fake/proj', modelSelection: { provider: 'fixture', model: 'fixture-chat' } }] })
+async function until(check, turns = 20) {
+  for (let i = 0; i < turns; i++) { if (check()) return; await nextTurn() }
+  assert.fail('condition did not settle')
+}
 
 // Fake Cordis effect scope and watcher; no network or profile writes.
 test('[small/spec] config reload waits for the previous watcher to drain, skipping superseded configs', async () => {
@@ -26,23 +30,26 @@ test('[small/spec] config reload waits for the previous watcher to drain, skippi
   const c = config('/fake/store')
   function install(name) {
     let dispose
-    registerWatcher({ effect: fn => { dispose = fn() } }, c, logger, async () => {
+    const status = registerWatcher({ effect: fn => { dispose = fn() } }, c, logger, async () => {
       active.push(name)
       return { start() {}, stop: () => finished.promise }
     })
-    return dispose
+    return { dispose, status }
   }
   const first = install('first')
   await nextTurn()
-  first()
-  install('superseded')()
+  first.dispose()
+  install('superseded').dispose()
   const last = install('last')
-  await nextTurn()
+  await nextTurn(); await nextTurn()
   assert.deepEqual(active, ['first'])
+  assert.equal(last.status().phase, 'starting')
   finished.resolve()
-  await nextTurn()
+  await until(() => active.length === 2)
+  assert.equal(last.status().phase, 'running')
   assert.deepEqual(active, ['first', 'last'])
-  last()
+  last.dispose()
+  assert.equal(last.status().phase, 'stopped')
 })
 
 test('[small/spec] an explicitly requested unsupported host backend fails before reading credentials', async t => {
@@ -50,7 +57,15 @@ test('[small/spec] an explicitly requested unsupported host backend fails before
   const c = { ...config(dir), sessionBackend: 'host', get githubToken() { assert.fail('accessed credentials before checking host isolation') } }
   const errors = []; let dispose
   const watcher = registerWatcher({ effect: fn => { dispose = fn() } }, c, { info: assert.fail, error: text => errors.push(text) })
-  await nextTurn(); dispose(); assert.equal(watcher(), undefined); assert.equal(errors.length, 1); assert.match(errors[0], /host Session unavailable/i)
+  await nextTurn()
+  const failed = watcher()
+  assert.equal(failed.phase, 'error')
+  assert.equal(failed.engine, undefined)
+  assert.match(failed.error, /host Session unavailable/i)
+  assert.equal(errors.length, 1)
+  assert.match(errors[0], /host Session unavailable/i)
+  dispose()
+  assert.equal(watcher().phase, 'stopped')
 })
 
 // Chronos #1: the fake GitHub stands in for the network; an unconfigured repo must keep its cursor.

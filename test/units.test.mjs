@@ -7,6 +7,8 @@ import { normalizeConfig } from '../lib/config.js'
 import { parseCommand, issueNumberOf } from '../lib/commands.js'
 import { clearResult, decide, readResult } from '../lib/policy.js'
 import { JobQueue } from '../lib/queue.js'
+import { StateStore } from '../lib/state.js'
+import { buildStatus } from '../lib/status.js'
 import { findSessionId, sessionArgs } from '../lib/session.js'
 import { buildPrompt } from '../lib/prompt.js'
 
@@ -110,6 +112,63 @@ test('queue: dedupes keys, honours concurrency, serialises locks', async () => {
     q.withLock('m', async () => { order.push(3) }),
   ])
   assert.deepEqual(order, [1, 2, 3])
+})
+
+test('queue: reports the keys currently running', async () => {
+  const q = new JobQueue({ concurrency: 1 })
+  let seen
+  const job = () => { seen ??= [...q.active]; return new Promise(r => setTimeout(r, 10)) }
+  q.push('a#1', job); q.push('a#2', job)
+  await q.onIdle()
+  assert.deepEqual(seen, ['a#1'])
+  assert.equal(q.active.size, 0)
+})
+
+test('state: records are ordered, read-only views and never create repositories', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'chronos-records-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const store = new StateStore(dir)
+  store.putIssue('a/b', 1, { phase: 'failed', title: 'old' })
+  store.putIssue('a/b', 2, { phase: 'working', title: 'new' })
+  const before = readFileSync(store.path, 'utf8')
+  assert.deepEqual(store.records('a/b').map(r => r.number), [2, 1])
+  assert.deepEqual(store.records('missing/repo'), [])
+  assert.equal('missing/repo' in store.data.repos, false)
+  assert.equal(readFileSync(store.path, 'utf8'), before)
+})
+
+test('status: watcher, queue and recent records are summarised without file paths', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'chronos-status-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const config = normalizeConfig({ storageDir: dir, repos: [
+    { repo: 'a/b', path: '/private/checkout', modelSelection: { provider: 'fixture', model: 'chat' } },
+    { repo: 'a/paused', path: '/private/paused', enabled: false, modelSelection: { provider: 'fixture', model: 'chat' } },
+  ] })
+  const state = new StateStore(dir)
+  state.putIssue('a/b', 1, { phase: 'failed', title: 'boom', author: 'me', reviewFailure: 'model route unavailable', note: 'x'.repeat(900),
+    sessionId: 'session-11111111-2222-3333-4444-555555555555' })
+  state.putIssue('a/b', 2, { phase: 'working', title: 'run', author: 'me' })
+  const engine = { stopped: false, state, isTrusted: () => true, queue: { active: new Set(['a/b#2']), pending: [{ key: 'a/b#3' }] } }
+  const status = buildStatus({ config, configError: '', watcher: { phase: 'running', error: '', startedAt: '2026-12-05T00:00:00.000Z', engine } })
+  assert.equal(status.phase, 'running'); assert.equal(status.intervalSec, 120)
+  assert.deepEqual(status.repos['a/b'].running, [2])
+  assert.deepEqual(status.repos['a/b'].queued, [3])
+  assert.deepEqual(status.repos['a/b'].counts, { queued: 0, working: 1, 'awaiting-approval': 0, 'needs-decision': 0, done: 0, failed: 1 })
+  assert.equal(status.repos['a/b'].paused, false)
+  assert.equal(status.repos['a/paused'].paused, true)
+  const [failed] = status.repos['a/b'].records.filter(r => r.number === 1)
+  assert.equal(failed.reason, 'model route unavailable')
+  assert.equal(failed.sessionId, 'session-11111111-2222-3333-4444-555555555555')
+  assert.equal(failed.trusted, true)
+  assert.equal(JSON.stringify(status).includes('/private'), false)
+})
+
+test('status: a broken state file degrades to an error instead of failing management', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'chronos-status-bad-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, 'state.json'), '{not json')
+  const config = normalizeConfig({ storageDir: dir, repos: [{ repo: 'a/b', path: '/p', modelSelection: { provider: 'fixture', model: 'chat' } }] })
+  const status = buildStatus({ config, configError: '', watcher: { phase: 'running', error: '', engine: undefined } })
+  assert.equal(status.phase, 'running')
+  assert.match(status.error, /state/)
+  assert.deepEqual(status.repos['a/b'].records, [])
 })
 
 test('session: args and session id detection', () => {
