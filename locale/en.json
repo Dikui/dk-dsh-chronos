@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Chronos",
-    "description": "Configure the GitHub repositories Chronos watches, where it works on issues, and how it merges fixes."
+    "description": "Manage watched repositories, give issue feedback, review the changes and approve a merge from the Chronos page."
   }
 }

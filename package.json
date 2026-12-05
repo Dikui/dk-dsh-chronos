@@ -1,6 +1,6 @@
 {
   "name": "dk-dsh-chronos",
-  "version": "0.0.11",
+  "version": "0.0.12",
   "description": "DeepSeek Harness plugin: watch GitHub issues, reproduce and fix them in the local checkout, push verified fixes or wait for approval.",
   "license": "MIT",
   "type": "module",

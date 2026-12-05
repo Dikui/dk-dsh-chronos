@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Chronos 议题自愈",
-    "description": "管理 Chronos 监控的 GitHub 仓库，设置本地检出目录和修复合入方式。"
+    "description": "在 Chronos 页面管理监控仓库、提交议题修改意见、查看修复差异并批准合入。"
   }
 }
