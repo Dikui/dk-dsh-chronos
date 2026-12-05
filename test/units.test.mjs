@@ -24,6 +24,17 @@ test('config: defaults and per-repo overrides', () => {
   assert.equal(c.labels.needsDecision, 'chronos:needs-decision')
 })
 
+// Chronos #1 [small/spec]. A missing or malformed choice blocks this repo, not its neighbors.
+test('only a repository’s explicit model makes it eligible for dispatch', () => {
+  const selected = { provider: 'fixture', model: 'studio/chat', reasoningEffort: 'max' }
+  const entries = [selected, undefined, { model: 'chat' }, { ...selected, provider: '  ' },
+    { ...selected, model: 'line\nfeed' }, { ...selected, reasoningEffort: null }, { ...selected, extra: 'no' }]
+  const config = normalizeConfig({ modelSelection: selected, repos: entries.map((modelSelection, i) => ({ repo: `org/r${i}`, path: '/p', modelSelection })) })
+  assert.deepEqual(config.repos[0].modelSelection, selected)
+  assert.equal(config.repos[0].enabled, true)
+  for (const repo of config.repos.slice(1)) { assert.equal(repo.enabled, false); assert.equal(repo.modelSelection, null) }
+})
+
 test('config: rejects bad repo entries', () => {
   assert.throws(() => normalizeConfig({ repos: [{ repo: 'nope', path: '/p' }] }), /owner\/name/)
   assert.throws(() => normalizeConfig({ repos: [{ repo: 'a/b' }] }), /path is required/)
