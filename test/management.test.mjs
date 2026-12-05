@@ -384,6 +384,34 @@ test('repository issue pages read all records in update order without exposing r
   assert.equal((await host.post(query(repo, 1))).status, 404)
 })
 
+// Issue review in the repository list (small/spec); no workspace session is open.
+test('issue pages expose only the selected pending attempt’s reasons, summary and reviewed head', async t => {
+  const path = realpathSync(mkdtempSync(join(tmpdir(), 'chronos-review-page-')))
+  t.after(() => rmSync(path, { recursive: true, force: true }))
+  const repo = 'team/app', branch = 'fix/issue-8', headSha = 'a'.repeat(40), revision = '11111111-1111-4111-8111-111111111111'
+  const cfg = { repo, path, baseBranch: 'main', enabled: true }, config = { repos: [cfg] }
+  const rec = { number: 8, revision, phase: 'needs-decision', workspacePath: path, branch,
+    reviewTarget: { repo, number: 8, checkout: path, branch, baseBranch: 'main' }, result: { summary: 'Parser fixed', decisionReason: 'Retain old syntax?' },
+    reasons: ['Tests failed'], review: { repo, branch, baseBranch: 'main', headSha, commitsAhead: 2, privateField: 'not public' } }
+  const engine = { state: { records: () => [rec] }, queue: { pending: [] } }
+  const row = () => buildIssuePage({ config, watcher: { engine } }, repo, 1).records[0]
+  assert.equal(row().review.summary, 'Parser fixed'); assert.ok(row().review.reasons.includes('Retain old syntax?'))
+  assert.ok(row().review.reasons.includes('Tests failed')); assert.equal(row().review.headSha, headSha)
+  assert.equal(row().review.canApprove, true, 'approval does not need a session'); assert.equal(row().review.canDiff, true)
+  assert.doesNotMatch(JSON.stringify(row()), /not public|privateField|chronos-review-page/)
+  assert.equal(row().review.verification, 'not-run'); assert.equal(row().review.agentTest, 'unknown')
+  rec.result.testsPassed = true; rec.review.verification = { status: 'failed', headSha, command: 'private-command', tail: 'private-output' }
+  assert.equal(row().review.verificationSha, headSha); assert.equal(row().review.agentTest, 'passed'); assert.equal(row().review.verification, 'failed')
+  rec.review.verification.headSha = 'c'.repeat(40); assert.equal(row().review.verification, 'not-run', 'never certify another head')
+  assert.doesNotMatch(JSON.stringify(row()), /private-command|private-output/)
+  rec.mergeReceipt = { repo, revision, baseBranch: 'main', headSha, sha: 'b'.repeat(40), trigger: 'manual', method: 'direct', at: '2026-11-10T00:00:00Z', privateField: 'not public' }; rec.phase = 'done'
+  assert.equal(row().merge.sha, 'b'.repeat(40)); assert.equal(row().merge.trigger, 'manual'); assert.equal(row().review, undefined)
+  rec.mergeReceipt.revision = 'other'; assert.equal(row().merge, undefined); delete rec.mergeReceipt; rec.phase = 'needs-decision'
+  rec.review.commitsAhead = 0; assert.equal(row().review.canApprove, false); assert.equal(row().review.canDiff, false)
+  engine.queue.pending.push({ key: `${repo}#8` }); assert.equal(row().review, undefined, 'the queued attempt supersedes old evidence')
+  engine.queue.pending.length = 0; rec.workspacePath = '/other'; assert.equal(row().review, undefined)
+})
+
 // Status drill-down (small/spec): the editor can change before the watcher is reloaded.
 test('all-repository drill-down uses only the current editor roster, including newly added paused repos', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'chronos-roster-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -484,6 +512,37 @@ test('issue history offers and accepts retry only for the same resumable CLI rec
   engine.config.sessionBackend = 'cli'; engine.config.repos[0].enabled = false
   assert.equal((await row()).canRetry, false); assert.equal((await host.post(request)).status, 409)
   assert.equal(executor.mock.callCount(), 3, 'a stale or unavailable retry never reaches the queue')
+
+  // Decision and approval are distinct intents even when the issue has commits.
+  const cfg = engine.config.repos[0], checkout = realpathSync(dir), headSha = 'b'.repeat(40)
+  cfg.enabled = true; cfg.path = host.entry.options.config.repos[0].path = checkout
+  const target = { ...base.reviewTarget, checkout, baseBranch: cfg.baseBranch, remote: cfg.remote, mergeMode: cfg.mergeMode }
+  const evidence = { repo, branch, baseBranch: cfg.baseBranch, headSha, commitsAhead: 1 }
+  const waiting = { workspacePath: checkout, phase: 'needs-decision', reviewTarget: target, review: evidence }
+  const { note: _, ...approve } = { ...request, action: 'approve' }, vote = { ...request, action: 'continue' }
+  set(waiting); assert.equal((await row()).review.canContinue, true)
+  for (const action of [vote, approve]) {
+    const result = await ok(host, action); assert.equal(result.action, action.action); assert.equal(result.number, number)
+    assert.deepEqual(executor.mock.calls.at(-1).arguments[1], action.action === 'continue'
+      ? { number, revision, action: 'retry', note: request.note } : { number, revision, action: 'approve' })
+    assert.equal((await host.post(action, { headers: { 'x-dk-chronos': '' } })).status, 403)
+  }
+  const diff = { ...approve, action: 'diff' }
+  for (const action of [{ ...vote, note: ' \t ' }, { ...vote, note: undefined }, { ...vote, note: 'x'.repeat(2001) }, { ...approve, note: 'Yes' }, { ...diff, path: '/tmp' }, { ...diff, headSha }]) {
+    assert.equal((await host.post(action)).status, 400)
+  }
+  for (const action of [approve, vote, diff]) {
+    for (const patch of [{ revision: 'stale' }, { workspacePath: '/other' }, { phase: 'queued' }, { mergeIntent: {} }, { mergeReceipt: {} }]) {
+      set({ ...waiting, ...patch }); assert.equal((await host.post(action)).status, 409)
+    }
+    set(waiting); agents.set(sessionId, { status: 'running', session: { header: { cwd: worktree } } }); assert.equal((await host.post(action)).status, 409); agents.clear()
+  }
+  set({ ...waiting, sessionId: '' }); assert.equal((await host.post(vote)).status, 409)
+  set({ ...waiting, review: { ...evidence, commitsAhead: 0 } }); assert.equal((await host.post(approve)).status, 409)
+  assert.equal((await ok(host, vote)).action, 'continue', 'input can be submitted without a change to merge')
+  assert.equal((await host.post({ ...request, note: '' })).status, 400, 'legacy retry cannot bypass required input')
+  set(waiting); host.entry.options.config.repos = []
+  for (const action of [approve, vote, diff]) assert.equal((await host.post(action)).status, 404, 'recently removed repository')
 })
 
 test('unreadable issue state returns 503 rather than a successful empty page or private details', async t => {

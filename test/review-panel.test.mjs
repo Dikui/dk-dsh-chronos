@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { registerReviews } from '../lib/reviews.js'
@@ -21,6 +21,21 @@ test('actions cannot cross a workspace, bypass owner admission, replay an old ca
   f.offline(); const { data } = await f.post({ sessionId: act.sessionId, action: 'list' })
   assert.equal(data.pending.length, 3); assert.ok(data.pending.every(r => !r.canApprove && !r.canRetry))
   assert.equal((await f.post(act)).status, 503)
+})
+
+test('a workspace decision requires instructions and a resumable issue session, separately from approval', async t => {
+  const f = fixture(t), dir = join(f.repo.path, 'team__app', 'issue-1'), number = 1, branch = 'fix/issue-1'
+  mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, '.git'), 'fixture')
+  const rec = { revision: '11111111-1111-4111-8111-111111111111', sessionBackend: 'cli', worktree: dir, branch,
+    sessionId: 'session-11111111-2222-3333-4444-555555555555', reviewTarget: { repo: f.repo.repo, number, dir, branch }, result: { decisionReason: 'Keep the old API?' } }
+  f.add(number, rec)
+  const act = { sessionId: 'ordinary', action: 'continue', repo: f.repo.repo, number, revision: rec.revision, note: '  Keep it  ' }
+  const { data: { pending: [row] } } = await f.post({ action: 'list', sessionId: 'ordinary' })
+  assert.equal(row.canContinue, true); assert.ok(row.reasons.includes('Keep the old API?'))
+  for (const action of ['continue', 'retry']) assert.equal((await f.post({ ...act, action, note: '  ' })).status, 400)
+  assert.equal((await f.post(act)).status, 200)
+  assert.deepEqual(f.calls, [[f.repo.repo, { action: 'retry', number, revision: rec.revision, note: 'Keep it' }, 'local']])
+  f.add(number, { ...rec, sessionId: '' }); assert.equal((await f.post(act)).status, 409)
 })
 
 // Chronos #1 [small/spec]: review the attempt, not the current repository preference.
@@ -43,9 +58,9 @@ function fixture(t) {
     webServer: { host: '127.0.0.1', port: 4500, protocol: 'http:' },
     workspaceRegistry: { list: () => [{ path, sessionIds: ['ordinary', 'issue-session'] }, { path: '/different', sessionIds: ['other'] }] },
     on: (event, fn) => { assert.equal(event, 'connection/request'); handler = fn } }
-  const repo = { repo: 'team/app', path, enabled: true }, state = new StateStore(path)
+  const repo = { repo: 'team/app', owner: 'team', name: 'app', path, enabled: true }, state = new StateStore(path)
   const queue = { active: new Set(), pending: [] }
-  const calls = [], engine = { state, queue, reviewAction: async (cfg, body, actor) => { calls.push([cfg.repo, body, actor]); return { ok: true } } }
+  const calls = [], engine = { config: { worktreeRoot: path, sessionBackend: 'cli' }, state, queue, reviewAction: async (cfg, body, actor) => { calls.push([cfg.repo, body, actor]); return { ok: true } } }
   let live = engine
   registerReviews({ inject: (deps, mount) => { assert.ok(deps.every(k => web[k])); mount(web) } }, { repos: [repo], storageDir: path }, () => live)
   async function post(body, headers = {}) {

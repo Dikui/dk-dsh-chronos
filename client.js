@@ -7,8 +7,10 @@ window.__ModuleLoader__.load({
     const modes = ['branch', 'direct', 'pr']
     const messages = {
       en: {
-        reviews: 'Chronos issues', reviewIntro: 'View work in progress, review fixes and see confirmed merges for this workspace.', pending: 'Needs attention', merged: 'Merged', noPending: 'No issues need a decision.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'Action not accepted. Refresh to check the current commit and waiting reason.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Action accepted.', reviewPaused: 'The watcher is not active.', approve: 'Approve merge', confirmApprove: 'Confirm merge', rerun: 'Retry issue', confirmRetry: 'Confirm retry', retryNote: 'Instructions for retry (optional)', retryIssueConfirm: 'Resume issue #{number} in its recorded session? The original worktree is reused.', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Reviewed commit', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Trusted author; automatic fix checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', noCommit: 'No reviewed changes to merge.', mergeHeld: 'Remote outcome is unknown. Approval and retry are locked to avoid a duplicate merge.', unavailable: 'Not recorded',
-        title: 'Chronos', repositories: 'Repositories', intro: 'Select a status to see its sessions, or open a repository’s issue history to see all issues.',
+        reviews: 'Chronos issues', reviewIntro: 'View work in progress, review fixes and see confirmed merges for this workspace.', pending: 'Needs attention', merged: 'Merged', noPending: 'No issues need a decision.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'Action not accepted. Refresh to check the current commit and waiting reason.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Action accepted.', reviewPaused: 'The watcher is not active.', approve: 'Approve merge', confirmApprove: 'Confirm merge', rerun: 'Retry issue', confirmRetry: 'Confirm retry', retryNote: 'Instructions for retry (optional)', retryIssueConfirm: 'Resume issue #{number} in its recorded session? The original worktree is reused.', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Commit for review', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Trusted author; automatic fix checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', noCommit: 'No reviewed changes to merge.', mergeHeld: 'Remote outcome is unknown. Approval and retry are locked to avoid a duplicate merge.', unavailable: 'Not recorded',
+        decisionNote: 'Your instructions', continueIssue: 'Submit feedback and continue', continued: 'Feedback sent to the original session. No merge was approved. Check In progress for updates.', draftCopy: 'Your last instructions (copy before retrying)', diffStale: 'The changes are no longer current. Refresh this issue.', diffFailed: 'Could not read the changes. Refresh the issue and try again.', viewDiff: 'View changes to review', hideDiff: 'Hide changes', partialDiff: 'Showing the first 64 KiB.', noDiff: 'No changed lines.', waitingReason: 'Waiting reason',
+        approveQuestion: 'Merge commit {sha} into {target}? This does not send feedback or rerun the issue.',
+        title: 'Chronos', repositories: 'Repositories', intro: 'Select a status or open a repository’s issues to review changes, give feedback or approve a merge.',
         add: 'Add repository', edit: 'Edit settings', pause: 'Pause', enable: 'Enable', remove: 'Remove', refresh: 'Refresh', cancel: 'Cancel', backToRepos: 'Back to repositories', save: 'Save changes',
         loading: 'Loading repositories…', saving: 'Saving changes…', saved: 'Repository settings saved.', retry: 'Reload list',
         empty: 'No repositories configured', emptyHint: 'Add a repository that already has a local checkout. It will stay paused until you enable it.',
@@ -33,12 +35,14 @@ window.__ModuleLoader__.load({
         pollEvery: 'Every {seconds}s', lastPoll: 'Last poll {time}', notPolled: 'Not polled yet',
         phaseQueued: 'Queued', phaseWorking: 'Processing', phaseDone: 'Done', phaseActive: 'In progress', phasePending: 'Needs attention', allRepos: 'All repositories', issueCounts: 'Issues by status', countsUnavailable: 'Issue counts unavailable.',
         issueHistory: 'Issue history', noActivity: 'Chronos has not received any issues for this repository yet.', viewIssue: 'Open GitHub issue', openSession: 'Open session', untitled: 'Untitled',
-        sessions: 'Sessions', scopeAll: 'All repositories', sessionListTitle: '{scope} · {status} · Sessions', noMatchingIssues: 'No issues with this status in the selected repositories.', noSession: 'No linked session.', cannotOpenSession: 'Session navigation is unavailable in this window.',
+        sessions: 'Issues', scopeAll: 'All repositories', sessionListTitle: '{scope} · {status} · Issues', noMatchingIssues: 'No issues with this status in the selected repositories.', noSession: 'No linked session.', cannotOpenSession: 'Session navigation is unavailable in this window.',
         repoGone: 'This repository is no longer configured.', previous: 'Previous', next: 'Next', pageOf: 'Page {page} of {pages}',
       },
       zh: {
-        reviews: 'Chronos 议题', reviewIntro: '查看当前工作区进行中的议题、待处理的修复和已确认的合入记录。', pending: '待处理', merged: '已合入', noPending: '没有需要决定的议题。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '操作已受理。', reviewPaused: '监听器当前未运行。', approve: '批准合入', confirmApprove: '确认合入', rerun: '重试议题', confirmRetry: '确认重试', retryNote: '补充说明（可选）', retryIssueConfirm: '在原来的会话上继续处理议题 #{number}？会复用原工作树。', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '审核的提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '可信作者，修复满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '没有可批准合入的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受批准或重试。', unavailable: '未记录',
-        title: 'Chronos 议题自愈', repositories: '仓库', intro: '点击状态可查看关联会话；打开仓库的「议题处理记录」可查看全部议题。',
+        reviews: 'Chronos 议题', reviewIntro: '查看当前工作区进行中的议题、待处理的修复和已确认的合入记录。', pending: '待处理', merged: '已合入', noPending: '没有需要决定的议题。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '操作已受理。', reviewPaused: '监听器当前未运行。', approve: '批准合入', confirmApprove: '确认合入', rerun: '重试议题', confirmRetry: '确认重试', retryNote: '补充说明（可选）', retryIssueConfirm: '在原来的会话上继续处理议题 #{number}？会复用原工作树。', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '本次提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '可信作者，修复满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '没有可批准合入的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受批准或重试。', unavailable: '未记录',
+        decisionNote: '处理意见', continueIssue: '提交意见并继续', continued: '意见已交给原会话，未批准合入。可在「进行中」查看进度。', draftCopy: '上次填写的意见（可复制）', diffStale: '待审改动已变化，请刷新议题。', diffFailed: '未能读取待审改动，请刷新议题后重试。', viewDiff: '查看待审改动', hideDiff: '收起改动', partialDiff: '仅展示前 64 KiB。', noDiff: '没有更改的行。', waitingReason: '等待原因',
+        approveQuestion: '确认将提交 {sha} 合入 {target}？此操作不会提交意见或重新处理议题。',
+        title: 'Chronos 议题自愈', repositories: '仓库', intro: '选择状态或打开仓库的议题列表，可查看改动、提交意见或批准合入。',
         add: '添加仓库', edit: '编辑配置', pause: '暂停', enable: '启用', remove: '移除', refresh: '刷新', cancel: '取消', backToRepos: '返回仓库列表', save: '保存更改',
         loading: '正在读取仓库…', saving: '正在保存更改…', saved: '仓库配置已保存。', retry: '重新加载列表',
         empty: '尚未配置仓库', emptyHint: '添加一个已检出到本地的仓库。新仓库默认暂停，需手动启用。',
@@ -63,7 +67,7 @@ window.__ModuleLoader__.load({
         pollEvery: '每 {seconds} 秒轮询', lastPoll: '上次轮询 {time}', notPolled: '尚未轮询',
         phaseQueued: '排队中', phaseWorking: '处理中', phaseDone: '已完成', phaseActive: '进行中', phasePending: '待处理', allRepos: '全部仓库合计', issueCounts: '各状态议题数', countsUnavailable: '议题统计暂不可用。',
         issueHistory: '议题处理记录', noActivity: 'Chronos 尚未收到此仓库的议题。', viewIssue: '打开 GitHub 议题', openSession: '打开会话', untitled: '未命名',
-        sessions: '会话列表', scopeAll: '全部仓库', sessionListTitle: '{scope} · {status} · 会话列表', noMatchingIssues: '所选范围内暂无此状态的议题。', noSession: '尚未关联会话。', cannotOpenSession: '当前窗口不支持打开会话。',
+        sessions: '议题列表', scopeAll: '全部仓库', sessionListTitle: '{scope} · {status} · 议题列表', noMatchingIssues: '所选范围内暂无此状态的议题。', noSession: '尚未关联会话。', cannotOpenSession: '当前窗口不支持打开会话。',
         repoGone: '此仓库已不在配置列表中。', previous: '上一页', next: '下一页', pageOf: '第 {page} 页，共 {pages} 页',
       },
     }
@@ -186,13 +190,28 @@ window.__ModuleLoader__.load({
         && Object.values(repos).every(r => !!r && typeof r === 'object' && typeof r.paused === 'boolean')
     }
 
+    const fullSha = value => typeof value === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value)
+    function validReview(rec) {
+      const r = rec.review, merge = rec.merge
+      if (merge !== undefined && !(rec.phase === 'done' && merge && fullSha(merge.sha) && ['manual', 'auto'].includes(merge.trigger)
+        && ['pr', 'direct'].includes(merge.method) && typeof merge.target === 'string' && typeof merge.at === 'string')) return false
+      return r === undefined || (!!r && ['awaiting-approval', 'needs-decision', 'failed'].includes(rec.phase)
+        && (r.phase === rec.phase || r.phase === 'reconciling') && typeof r.summary === 'string' && typeof r.target === 'string'
+        && Array.isArray(r.reasons) && r.reasons.every(v => typeof v === 'string') && (r.headSha === '' || fullSha(r.headSha))
+        && ['hasCommits', 'canDiff', 'canApprove', 'canContinue'].every(k => typeof r[k] === 'boolean')
+        && (!(r.canDiff || r.canApprove) || (r.hasCommits && fullSha(r.headSha) && ['awaiting-approval', 'needs-decision'].includes(r.phase)))
+        && ['passed', 'failed', 'unknown'].includes(r.agentTest) && ['passed', 'failed', 'not-run'].includes(r.verification)
+        && (r.verification === 'not-run' ? r.verificationSha === '' : fullSha(r.verificationSha) && r.verificationSha === r.headSha)
+        && (!r.canContinue || (rec.canRetry && ['needs-decision', 'awaiting-approval'].includes(r.phase))))
+    }
+
     function issuePage(data, { repo, phases }) {
       if (data?.repo !== repo || (phases && (!Array.isArray(data.phases) || data.phases.length !== phases.length
         || !phases.every(phase => data.phases.includes(phase)))) || !Number.isSafeInteger(data.page) || data.page < 1
         || !Number.isSafeInteger(data.pageCount) || data.pageCount < data.page || !Array.isArray(data.records)
         || !data.records.every(rec => Number.isSafeInteger(rec?.number) && rec.number > 0 && typeof rec.title === 'string'
           && (!phases || (typeof rec.repo === 'string' && rec.repo.length > 0 && (repo === null || rec.repo === repo) && phases.includes(rec.phase)))
-          && phaseNames.includes(rec.phase) && typeof rec.author === 'string' && typeof rec.reason === 'string'
+          && (repo === null || rec.repo === undefined || rec.repo === repo) && validReview(rec) && phaseNames.includes(rec.phase) && typeof rec.author === 'string' && typeof rec.reason === 'string'
           && typeof rec.sessionId === 'string' && (rec.revision === undefined || typeof rec.revision === 'string')
           && (rec.canRetry === undefined || typeof rec.canRetry === 'boolean')
           && (!rec.canRetry || (['awaiting-approval', 'needs-decision', 'failed'].includes(rec.phase)
@@ -211,8 +230,9 @@ window.__ModuleLoader__.load({
       const data = await response.json().catch(() => null)
       if (!response.ok) throw Object.assign(new Error(typeof data?.error === 'string' ? data.error : ''), { status: response.status })
       if (payload.action === 'models') return modelCatalog(data)
-      if (payload.action === 'retry') {
-        if (data?.ok !== true || data.action !== 'retry' || !Number.isSafeInteger(data.number) || data.number < 1) throw new Error('Invalid retry response')
+      if (payload.action === 'diff') return data
+      if (['retry', 'continue', 'approve'].includes(payload.action)) {
+        if (data?.ok !== true || data.action !== payload.action || data.number !== payload.number) throw new Error('Invalid review response')
         return data
       }
       if (payload.action === 'issues') return issuePage(data, payload)
@@ -239,6 +259,11 @@ window.__ModuleLoader__.load({
 
     // The host owns enabled:false on add. Never send a whole row back: editing
     // the public projection must not alter unexposed settings or identity.
+    function reviewIntent(action, { repo, number, revision }, note) {
+      if (action === 'approve' || action === 'diff') return { action, repo, number, revision }
+      if (!['continue', 'retry'].includes(action) || typeof note !== 'string' || note.length > 2000 || (action === 'continue' && !note.trim())) throw new Error('Invalid review instructions')
+      return { action, repo, number, revision, note: note.trim() }
+    }
     const repositories = {
       list: signal => request({ action: 'list' }, signal),
       issues: (repo, page, signal) => request({ action: 'issues', repo, page }, signal),
@@ -248,6 +273,12 @@ window.__ModuleLoader__.load({
       },
       models: signal => request({ action: 'models' }, signal),
       retry: (repo, number, revision, note, signal) => request({ action: 'retry', repo, number, revision, note }, signal),
+      act: async (action, row, note, signal) => request(reviewIntent(action, row, note), signal),
+      async diff(row, signal) {
+        const data = await request(reviewIntent('diff', row), signal)
+        if (!fullSha(data?.headSha) || data.headSha !== row.headSha || typeof data.text !== 'string' || data.text.length > 65536 || typeof data.truncated !== 'boolean') throw new Error('Invalid reviewed diff')
+        return data
+      },
       save(action, fields, revision, signal) {
         const { repo, path, baseBranch, mergeMode } = fields
         if (action === 'add' || action === 'edit') {
@@ -316,27 +347,71 @@ window.__ModuleLoader__.load({
         status.error && h('p', { className: 'dc-strip-error', role: 'status' }, status.error))
     }
 
-    function IssueRecords({ records, t, openSession, retry, filtered, showRepo }) {
+    function IssueActions({ row, t, disabled, select, draft, setDraft, submit }) {
+      if (!draft) return h('div', { className: 'dc-controls' },
+        row.canContinue && h(Button, { disabled, onClick: () => select('continue', row) }, t('continueIssue')),
+        row.phase === 'failed' && row.canRetry && h(Button, { disabled, onClick: () => select('retry', row) }, t('rerun')),
+        row.canApprove && h(Button, { primary: true, disabled, onClick: () => select('approve', row) }, t('approve')))
+      const decision = draft.action === 'continue', approve = draft.action === 'approve'
+      return h('form', { className: 'dc-stack', onSubmit: e => { e.preventDefault(); if (!disabled && (!decision || draft.note.trim())) submit() } },
+        approve ? h('p', null, t('approveQuestion', { sha: row.headSha, target: row.target })) : h('label', null, t(decision ? 'decisionNote' : 'retryNote'),
+          h('input', { autoFocus: true, maxLength: 2000, required: decision, value: draft.note, disabled, onChange: e => setDraft({ ...draft, note: e.target.value }) })),
+        h('div', { className: 'dc-controls' }, h(Button, { disabled, onClick: () => setDraft(null) }, t('cancel')),
+          h(Button, { primary: true, disabled: disabled || (decision && !draft.note.trim()), type: 'submit' }, t(approve ? 'confirmApprove' : decision ? 'continueIssue' : 'confirmRetry'))))
+    }
+
+    function DiffPreview({ row, t, repositories, disabled }) {
+      const [preview, setPreview] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState(''), request = useRef(null)
+      useEffect(() => () => request.current?.abort(), [])
+      const toggle = async () => {
+        if (preview) { setPreview(null); return }
+        if (request.current) return
+        const ctl = new AbortController(); request.current = ctl; setBusy(true); setError('')
+        try { const result = await repositories.diff(row, ctl.signal); if (!ctl.signal.aborted) setPreview(result) }
+        catch (err) { if (!ctl.signal.aborted) setError(err.status === 403 ? 'localOnly' : err.status === 409 ? 'diffStale' : 'diffFailed') }
+        finally { if (!ctl.signal.aborted) setBusy(false); request.current = null }
+      }
+      return h('div', null, h(Button, { 'aria-expanded': !!preview, disabled: busy || disabled, onClick: toggle }, t(preview ? 'hideDiff' : 'viewDiff')),
+        error && h('p', { role: 'alert' }, t(error)), preview && h('pre', { style: { maxHeight: '24rem', overflow: 'auto' }, tabIndex: 0 }, preview.text || t('noDiff')),
+        preview?.truncated && h('p', { className: 'dc-caption' }, t('partialDiff')))
+    }
+
+    function IssueRecords({ records, repo, t, repositories, openSession, filtered, showRepo, ...controls }) {
       if (!records.length) return h('p', { className: 'dc-caption', role: 'status' }, t(filtered ? 'noMatchingIssues' : 'noActivity'))
-      return h('ul', { className: 'dc-list' }, records.map(rec => h('li', { key: `${rec.repo ?? ''}#${rec.number}`, className: 'dc-card' },
+      return h('ul', { className: 'dc-list' }, records.map(rec => {
+        const r = rec.review, row = { ...r, repo: rec.repo ?? repo, number: rec.number, revision: rec.revision, canRetry: rec.canRetry, phase: r?.phase ?? rec.phase }
+        const selected = controls.draft?.row
+        const draft = selected?.repo === row.repo && selected.number === row.number && selected.revision === row.revision ? controls.draft : null
+        return h('li', { key: `${row.repo}#${row.number}:${row.revision}:${row.headSha ?? ''}`, className: 'dc-card' },
         h('div', { className: 'dc-record-head' },
           h('span', { className: 'dc-badge', 'data-phase': rec.phase }, t(phaseKey(rec.phase))),
           h('h3', { className: 'dc-record-title' }, `${showRepo ? `${rec.repo} ` : ''}#${rec.number} · ${rec.title || t('untitled')}`)),
         h('div', { className: 'dc-record-meta' },
           rec.updatedAt && h('time', { dateTime: rec.updatedAt }, new Date(rec.updatedAt).toLocaleString()),
           rec.author && h('span', null, rec.author),
-          rec.reason && h('span', { className: 'dc-reason' }, rec.reason)),
+          rec.reason && !r?.reasons.includes(rec.reason) && h('span', { className: 'dc-reason' }, rec.reason)),
+        r && h('div', { className: 'dc-stack' }, r.summary && h('p', null, r.summary),
+          r.reasons.length > 0 && h('div', null, h('strong', null, t('waitingReason')), h('ul', null, r.reasons.map((s, i) => h('li', { key: i }, s)))),
+          h('dl', null, h('div', null, h('dt', null, t('target')), h('dd', null, r.target)),
+            h('div', null, h('dt', null, t('agentTest')), h('dd', null, t(r.agentTest === 'failed' ? 'testFailed' : r.agentTest))),
+            h('div', null, h('dt', null, t('verification')), h('dd', null, [t(r.verification === 'failed' ? 'testFailed' : r.verification), r.verificationSha].filter(Boolean).join(' · '))),
+            r.hasCommits && h('div', null, h('dt', null, t('reviewed')), h('dd', null, r.headSha))),
+          r.phase === 'reconciling' ? h('p', null, t('mergeHeld')) : !r.hasCommits && h('p', null, t('noCommit')),
+          r.canDiff && h(DiffPreview, { row, t, repositories, disabled: controls.disabled })),
+        rec.merge && h('p', { className: 'dc-caption' }, `${t('merged')} · ${t(rec.merge.trigger)} · ${rec.merge.target} · ${rec.merge.sha}`),
         h('div', { className: 'dc-controls' },
           rec.sessionId && openSession && h(Button, { onClick: () => openSession(rec.sessionId) }, t('openSession')),
           filtered && (!rec.sessionId || !openSession) && h('span', { className: 'dc-caption' }, t(rec.sessionId ? 'cannotOpenSession' : 'noSession')),
-          rec.issueUrl && h('a', { className: 'dc-link', href: rec.issueUrl, target: '_blank', rel: 'noopener noreferrer' }, t('viewIssue')),
-          retry && rec.canRetry === true && h(Button, { danger: true, onClick: () => retry(rec) }, t('rerun'))))))
+          rec.issueUrl && h('a', { className: 'dc-link', href: rec.issueUrl, target: '_blank', rel: 'noopener noreferrer' }, t('viewIssue'))),
+        h(IssueActions, { ...controls, row, t, draft, disabled: controls.disabled || (!!selected && !draft) }))
+      }))
     }
 
     function IssueHistory({ repo, group, repositories, t, openSession, back }) {
       const [data, setData] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(true)
-      const [retryAsk, setRetryAsk] = useState(null), [retryBusy, setRetryBusy] = useState(false), [retryFeedback, setRetryFeedback] = useState('')
-      const heading = useRef(null), pending = useRef(null), page = useRef(1)
+      const [draft, setDraft] = useState(null), [sending, setSending] = useState(false), [feedback, setFeedback] = useState(''), [blocked, setBlocked] = useState(false)
+      const [lastNote, setLastNote] = useState('')
+      const heading = useRef(null), pending = useRef(null), intent = useRef(null), page = useRef(1)
       const load = useCallback(async (number, silent = false) => {
         if (silent && pending.current) return
         pending.current?.abort()
@@ -344,7 +419,7 @@ window.__ModuleLoader__.load({
         if (!silent) { setBusy(true); setError('') }
         try {
           const result = group ? await repositories.sessions(repo, group.key, number, ctl.signal) : await repositories.issues(repo, number, ctl.signal)
-          if (!ctl.signal.aborted) { page.current = result.page; setData(result); setError('') }
+          if (!ctl.signal.aborted) { page.current = result.page; setData(result); setError(''); setBlocked(false) }
         } catch (err) {
           if (!ctl.signal.aborted) { setData(null); setError(err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : 'reviewFailed') }
         } finally {
@@ -353,11 +428,11 @@ window.__ModuleLoader__.load({
       }, [repositories, repo, group])
       useEffect(() => {
         void load(1)
-        return () => { pending.current?.abort(); pending.current = null }
+        return () => { pending.current?.abort(); pending.current = null; intent.current?.abort() }
       }, [load])
       useEffect(() => { heading.current?.focus() }, [repo, data?.page ?? 1])
       useEffect(() => {
-        if (!data || busy || error || retryAsk) return
+        if (!data || busy || error || draft || sending || blocked) return
         const refresh = () => { if (!document.hidden) void load(page.current, true) }
         const id = setInterval(refresh, 15000)
         window.addEventListener('focus', refresh)
@@ -367,42 +442,36 @@ window.__ModuleLoader__.load({
           window.removeEventListener('focus', refresh)
           document.removeEventListener('visibilitychange', refresh)
         }
-      }, [load, data, busy, error, retryAsk])
-      // Retry this record: the displayed revision is the evidence token,
-      // and the host resumes the recorded session or refuses; it never starts
-      // a new one from this page.
-      const askRetry = rec => { if (retryBusy) return; setRetryFeedback(''); setRetryAsk({ number: rec.number, revision: rec.revision, note: '' }) }
-      const submitRetry = async () => {
-        if (!retryAsk || retryBusy) return
-        setRetryBusy(true)
-        try {
-          await repositories.retry(repo, retryAsk.number, retryAsk.revision, retryAsk.note)
-          setRetryAsk(null); setRetryFeedback('submitted')
-          await load(page.current, true)
-        } catch (err) {
-          setRetryFeedback(err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : err.status === 409 ? 'reviewStale' : err.status === 503 ? 'reviewPaused' : 'reviewUncertain')
-          if (err.status === 404 || err.status === 409 || err.status === 503) setRetryAsk(null)
-        } finally { setRetryBusy(false) }
+      }, [load, data, busy, error, draft, sending, blocked])
+      const select = (action, row) => {
+        if (intent.current || blocked) return
+        pending.current?.abort(); pending.current = null
+        setLastNote(''); setFeedback(''); setDraft({ action, row, note: '' })
       }
+      const submit = async () => {
+        if (!draft || intent.current || blocked) return
+        const ctl = new AbortController(); intent.current = ctl; setSending(true)
+        try {
+          await repositories.act(draft.action, draft.row, draft.note, ctl.signal)
+          if (!ctl.signal.aborted) { setDraft(null); setFeedback(draft.action === 'continue' ? 'continued' : 'submitted'); await load(page.current) }
+        } catch (err) {
+          if (!ctl.signal.aborted) { setLastNote(draft.note); setDraft(null); setBlocked(true); setFeedback(err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : err.status === 409 ? 'reviewStale' : 'reviewUncertain') }
+        } finally { if (!ctl.signal.aborted) setSending(false); intent.current = null }
+      }
+      const locked = busy || sending || !!draft
       return h('div', { className: 'dc-issues' },
         h(Button, { onClick: back }, h('span', { 'aria-hidden': true }, '← '), t('backToRepos')),
         h('h1', { ref: heading, tabIndex: -1 }, group ? `${repo ?? t('scopeAll')} · ${t(group.label)}` : repo),
         h('div', { className: 'dc-bar' }, h('h2', null, t(group ? 'sessions' : 'issueHistory')),
-          h(Button, { disabled: busy, onClick: () => load(page.current) }, t('refresh'))),
-        retryFeedback && h('p', { className: 'dc-alert', role: retryFeedback === 'submitted' ? 'status' : 'alert' }, t(retryFeedback)),
-        retryAsk && h('div', { className: 'dc-alert' },
-          h('p', null, t('retryIssueConfirm', { number: String(retryAsk.number) })),
-          h('label', null, t('retryNote'), h('input', { maxLength: 2000, value: retryAsk.note, disabled: retryBusy,
-            onChange: e => setRetryAsk({ ...retryAsk, note: e.target.value }) })),
-          h('div', { className: 'dc-controls' },
-            h(Button, { disabled: retryBusy, onClick: () => setRetryAsk(null) }, t('cancel')),
-            h(Button, { primary: true, disabled: retryBusy, onClick: submitRetry }, t('confirmRetry')))),
+          h(Button, { disabled: locked, onClick: () => { setFeedback(''); void load(page.current) } }, t('refresh'))),
+        feedback && h('p', { className: 'dc-alert', role: blocked ? 'alert' : 'status' }, t(feedback)),
+        lastNote && h('label', null, t('draftCopy'), h('textarea', { readOnly: true, value: lastNote })),
         busy && h('p', { role: 'status' }, t('loadingReviews')), error && h('p', { className: 'dc-alert', role: 'alert' }, t(error)),
-        data && h(IssueRecords, { records: data.records, t, openSession, filtered: !!group, showRepo: repo === null, retry: group ? null : askRetry }),
+        data && h(IssueRecords, { records: data.records, repo, repositories, t, openSession, filtered: !!group, showRepo: repo === null, draft, setDraft, submit, select, disabled: busy || sending || blocked }),
         data?.pageCount > 1 && h('div', { className: 'dc-controls dc-pager' },
-          h(Button, { disabled: busy || data.page === 1, onClick: () => load(data.page - 1) }, t('previous')),
+          h(Button, { disabled: locked || data.page === 1, onClick: () => load(data.page - 1) }, t('previous')),
           h('span', { role: 'status' }, t('pageOf', { page: String(data.page), pages: String(data.pageCount) })),
-          h(Button, { disabled: busy || data.page === data.pageCount, onClick: () => load(data.page + 1) }, t('next'))))
+          h(Button, { disabled: locked || data.page === data.pageCount, onClick: () => load(data.page + 1) }, t('next'))))
     }
 
     function RepositoryCard({ row, counts, t, open, disabled }) {
@@ -504,9 +573,7 @@ window.__ModuleLoader__.load({
         if (action.action === 'list' ? !(typeof data?.tracked === 'boolean' && Array.isArray(data.active) && Array.isArray(data.pending) && Array.isArray(data.merged)) : data?.ok !== true) throw new Error('Invalid review response')
         return data
       }
-      return { list: signal => post({ action: 'list' }, signal), act(action, { repo, number, revision }, note, signal) {
-        return post({ action, repo, number, revision, ...(action === 'retry' ? { note } : {}) }, signal)
-      } }
+      return { list: signal => post({ action: 'list' }, signal), act: async (action, row, note, signal) => post(reviewIntent(action, row, note), signal) }
     }
 
     function ReviewCard({ row, t, disabled, select, draft, setDraft, submit }) {
@@ -526,12 +593,7 @@ window.__ModuleLoader__.load({
           merge && value('basis', row.trigger === 'auto' ? [t('trustedFix'), row.author].filter(Boolean).join(' · ') : `${t('approvedBy')} · ${row.source === 'gui' ? t('localOwner') : row.actor || t('unavailable')}`),
           merge && value('finalCommit', row.sha), merge && value('mergeTime', new Date(row.at).toLocaleString())),
         !merge && (row.phase === 'reconciling' || !row.hasCommits) && h('p', { className: 'dc-caption' }, t(row.phase === 'reconciling' ? 'mergeHeld' : 'noCommit')),
-        !merge && (draft ? h('form', { className: 'dc-stack', onSubmit: e => { e.preventDefault(); submit() } },
-          draft.action === 'retry' && h('label', null, t('retryNote'), h('input', { maxLength: 2000, value: draft.note, disabled, onChange: e => setDraft({ ...draft, note: e.target.value }) })),
-          h('div', { className: 'dc-controls' }, h(Button, { disabled, onClick: () => setDraft(null) }, t('cancel')),
-            h(Button, { primary: true, disabled, type: 'submit' }, t(draft.action === 'approve' ? 'confirmApprove' : 'confirmRetry'))))
-          : h('div', { className: 'dc-controls' }, row.hasCommits && h(Button, { primary: true, disabled: disabled || !row.canApprove, onClick: () => select('approve', row) }, t('approve')),
-            h(Button, { disabled: disabled || !row.canRetry, onClick: () => select('retry', row) }, t('rerun')))))
+        !merge && h(IssueActions, { row, t, disabled, select, draft, setDraft, submit }))
     }
 
     function ReviewPanel({ t, reviews }) {
@@ -544,7 +606,7 @@ window.__ModuleLoader__.load({
         try {
           if (intent) await reviews.act(intent.action, intent.row, intent.note, ctl.signal)
           const snapshot = await reviews.list(ctl.signal)
-          if (!ctl.signal.aborted) { setView(snapshot); setDraft(null); setBlocked(false); if (intent) setFeedback('submitted'); else if (!silent) setFeedback('') }
+          if (!ctl.signal.aborted) { setView(snapshot); setDraft(null); setBlocked(false); if (intent) setFeedback(intent.action === 'continue' ? 'continued' : 'submitted'); else if (!silent) setFeedback('') }
         } catch (err) {
           if (!ctl.signal.aborted) { setDraft(null); setBlocked(true); setFeedback(err.status === 403 ? 'localOnly' : err.status === 409 ? 'reviewStale' : err.status === 503 ? 'reviewPaused' : intent ? 'reviewUncertain' : 'reviewFailed') }
         } finally {

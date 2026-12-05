@@ -210,6 +210,30 @@ test('Invalid host responses are not shown as an empty or successful repository 
   }
 })
 
+test('the issue list requests the displayed diff, submits feedback, or separately approves without a workspace', async () => {
+  const row = { repo: entry.repo, number: 3, revision: 'attempt', headSha: 'c'.repeat(40), path: '/foreign' }
+  const { api, requests, slots } = mount(({ action, number }) => ({ json: action === 'diff' ? { headSha: row.headSha, text: '+correct', truncated: false } : { ok: true, action, number } }), false)
+  assert.equal((await api.diff(row)).text, '+correct')
+  await api.act('continue', row, '  Keep the alias  '); await api.act('approve', row, 'must not be sent')
+  await assert.rejects(api.act('continue', row, '   '))
+  const evidence = { repo: row.repo, number: 3, revision: row.revision }
+  assert.deepEqual(requests, [{ action: 'diff', ...evidence }, { action: 'continue', ...evidence, note: 'Keep the alias' }, { action: 'approve', ...evidence }])
+  const { reviews } = slots.get('sidebar.right.pane.tab').inject('session-one')
+  await reviews.act('continue', row, '  Keep the alias  ')
+  assert.deepEqual(requests.at(-1), { action: 'continue', ...evidence, note: 'Keep the alias', sessionId: 'session-one' })
+  const { api: stale } = mount(() => ({ json: { headSha: 'd'.repeat(40), text: 'stale', truncated: false } }))
+  await assert.rejects(stale.diff(row))
+})
+
+test('issue histories reject contradictory review evidence or unrelated merge receipts', async () => {
+  const headSha = 'a'.repeat(40), repo = entry.repo, revision = '11111111-1111-4111-8111-111111111111'
+  const review = { phase: 'awaiting-approval', headSha, hasCommits: true, summary: 'fix', reasons: ['Review it'], agentTest: 'passed', verification: 'passed', verificationSha: headSha, target: 'main', canContinue: false, canApprove: true, canDiff: true }
+  const row = { phase: review.phase, revision, review, title: 'Fix', number: 3, author: '', reason: '', sessionId: '', issueUrl: '', updatedAt: null }
+  const fetchRow = rec => mount(() => ({ json: { repo, page: 1, pageCount: 1, records: [rec] } })).api.issues(repo, 1)
+  assert.equal((await fetchRow(row)).records[0].review.verification, 'passed')
+  for (const extra of [{ review: { ...review, verificationSha: '' } }, { review: { ...review, headSha: 'HEAD' } }, { merge: { sha: headSha } }]) await assert.rejects(fetchRow({ ...row, ...extra }))
+})
+
 test('Retrying one issue sends only its evidence revision and note', async () => {
   const { api, requests } = mount(() => ({ json: { ok: true, action: 'retry', number: 3 } }))
   assert.deepEqual(await api.retry(entry.repo, 3, '11111111-1111-4111-8111-111111111111', 'add a test'), { ok: true, action: 'retry', number: 3 })
