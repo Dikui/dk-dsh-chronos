@@ -372,6 +372,17 @@ async function loadHost() {
   return import('../lib/index.js')
 }
 
+test('chat approval route is local owner only and cannot invent a binding from user text', async () => {
+  const host = fixture({}, { apply: (await loadHost()).apply }), url = '/api/dk-dsh-chronos/chat-approval'
+  const id = 'session-11111111-2222-3333-4444-555555555555', probe = { action: 'context', sessionId: id }
+  const grant = { action: 'approve', sessionId: id, repo: addValue.repo, number: 1, revision: 'old', text: '批准' }
+  assert.deepEqual(await ok(host, probe, { url }), { binding: null })
+  assert.equal((await host.post(grant, { url })).status, 409)
+  assert.equal((await host.post({ ...probe, role: 'user' }, { url })).status, 400)
+  host.connection.admit = () => ({ peer: { principal: { kind: 'agent' } } })
+  for (const body of [probe, grant]) assert.equal((await host.post(body, { url })).status, 403)
+})
+
 test('an open issue session counts as processing only during its own active turn, without scheduling recovery', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'chronos-live-phase-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
   const repo = addValue.repo, worktree = join(dir, 'worktree'), sessionId = 'session-11111111-2222-3333-4444-555555555555'
