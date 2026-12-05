@@ -47,7 +47,7 @@ test('cold CLI retry checks header and effective directory; a live or unobservab
   observation.events = [changed('/elsewhere')]
   await assert.rejects(preflightCliResume(query, id, cwd), /effective/)
   observation.source = 'live'
-  await assert.rejects(preflightCliResume(query, id, cwd), /cold/)
+  await assert.rejects(preflightCliResume(query, id, cwd), { code: 'CHRONOS_SESSION_IN_USE' })
   observation.source = 'prepared'
   observation.header.cwd = '/elsewhere'
   await assert.rejects(preflightCliResume(query, id, cwd), /header/)
