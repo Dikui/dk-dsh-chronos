@@ -21,6 +21,7 @@ let root, remote, clone, dshLog
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'chronos-flow-'))
+  process.env.DSH_HOME = join(root, 'dsh-home') // keep the per-run CLI profile out of the user's home
   remote = join(root, 'remote.git')
   clone = join(root, 'clone')
   dshLog = join(root, 'dsh.log')

@@ -18,6 +18,7 @@ import { FakeGitHub } from './fixtures/fake-github.mjs'
 
 test('two issue worktrees share only the parent workspace panel; an ordinary session can approve the exact fix', async t => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'chronos-card-flow-')))
+  process.env.DSH_HOME = join(root, 'dsh-home') // this test file runs in an isolated Node process
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const remote = join(root, 'remote.git'), path = join(root, 'repo')
   const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=local', '-c', 'user.email=local@test.invalid', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -41,6 +42,11 @@ test('two issue worktrees share only the parent workspace panel; an ordinary ses
     let status, out; await route(req, { writeHead: s => { status = s }, end: buf => { out = JSON.parse(buf) } }, assert.fail); assert.equal(status, 200, JSON.stringify(out)); return out
   }
   const initial = await request({ action: 'list' }); assert.deepEqual(initial.pending.map(r => r.number), [3, 2]); assert.deepEqual(initial.merged, [])
+  // Chronos #1: the process-level model check reaches the owner’s issue card, not just the runner log.
+  for (const row of initial.pending) {
+    assert.deepEqual(row.requestedModel, config.repos[0].modelSelection)
+    assert.deepEqual(row.confirmedModel, row.requestedModel)
+  }
   const { number, repo, revision } = initial.pending[1]; await request({ action: 'approve', number, repo, revision }); await c.queue.onIdle()
   const after = await request({ action: 'list' }); assert.deepEqual(after.pending.map(r => r.number), [3]); assert.equal(after.merged.length, 1)
   assert.equal(after.merged[0].sha, git(remote, 'rev-parse', 'main')); assert.equal(after.merged[0].trigger, 'manual'); assert.equal(after.merged[0].actor, 'local'); assert.equal(git(path, 'diff'), pendingDiff)

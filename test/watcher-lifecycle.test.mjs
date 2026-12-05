@@ -53,6 +53,21 @@ test('[small/spec] an explicitly requested unsupported host backend fails before
   await nextTurn(); dispose(); assert.equal(watcher(), undefined); assert.equal(errors.length, 1); assert.match(errors[0], /host Session unavailable/i)
 })
 
+// Chronos #1: the fake GitHub stands in for the network; an unconfigured repo must keep its cursor.
+test('[small/regression] a legacy repository does not poll or advance its cursor while another repository is active', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'chronos-legacy-repo-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const c = normalizeConfig({ storageDir: dir, repos: [
+    { repo: 'me/legacy', path: '/fake/legacy', enabled: true }, config(dir).repos[0],
+  ] })
+  const state = new StateStore(dir), github = new FakeGitHub(), checked = []
+  state.setCursor('me/legacy', { issuesSince: '2025-01-01' })
+  github.listIssues = async repo => { checked.push(repo); return [] }
+  const watcher = new Chronos({ config: c, state, github, queue: new JobQueue(), logger })
+  await watcher.pollAll()
+  assert.deepEqual(checked, ['me/proj']); assert.equal(state.repo('me/legacy').issuesSince, '2025-01-01')
+})
+
 test('[small/regression] stopping during startup never schedules another poll', async (t) => {
   const fetched = gate(), release = gate()
   const github = new FakeGitHub()

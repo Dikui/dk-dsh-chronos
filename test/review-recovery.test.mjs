@@ -119,6 +119,17 @@ test('a closed issue is retired without inventing a merge receipt', async t => {
   await assert.rejects(action('approve'), { status: 409 }); assert.equal(rec().phase, 'done'); assert.ok(!rec().mergeReceipt)
 })
 
+// Chronos #1 [medium/regression]: use the runtime's credential-error contract, never its text.
+test('missing model credentials give the operator a safe reason to retry', async t => {
+  const { gh, engine, rec, cycle } = fixture(t)
+  engine.runSession = async () => { throw Object.assign(new Error('fixture-secret'), { code: 'CHRONOS_MODEL_CREDENTIAL_UNAVAILABLE' }) }
+  await cycle()
+  assert.equal(rec().phase, 'failed')
+  assert.match(rec().reviewFailure, /凭据|认证|鉴权/)
+  const comment = gh.botComments(number).at(-1).body
+  assert.ok(comment.includes(rec().reviewFailure)); assert.match(comment, /\/retry/); assert.doesNotMatch(comment, /fixture-secret/)
+})
+
 test('private exception details never become reviewFailure', async t => {
   const { engine, action, rec, cycle } = fixture(t); await cycle()
   engine.git.withMergeCandidate = async () => { throw Object.assign(new Error('fixture-secret'), { status: 409 }) }
