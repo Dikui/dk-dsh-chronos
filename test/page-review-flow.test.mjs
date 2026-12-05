@@ -42,6 +42,7 @@ test('owner answers a feature decision, inspects the exact resumed fix, and sepa
   const listing = phase => buildIssuePage(source(),null,1,[phase],[repo]).records
   gh.openIssue(number,{title:'增加新行为',author:'me'}); await engine.pollAll(); await engine.queue.onIdle()
   const [question] = listing('needs-decision'); assert.ok(question); assert.equal(question.repo,repo)
+  assert.equal(question.review.canContinue,true); assert.equal(question.review.canApprove,false); assert.ok(question.review.reasons.includes('是否增加开关？'))
   const old = {repo,number,revision:question.revision}
   // A chat turn may have left useful uncommitted edits. Reuse them; do not reset the tree or bless them as a review.
   writeFileSync(join(turns[0].cwd,'mode.txt'),'enabled by default\n')
@@ -49,8 +50,11 @@ test('owner answers a feature decision, inspects the exact resumed fix, and sepa
   const [proposal] = listing('awaiting-approval'); assert.ok(proposal); assert.notEqual(proposal.revision,old.revision)
   assert.equal(git(remote,'rev-parse','main'),base); assert.equal(turns.length,2)
   const key = {repo,number,revision:proposal.revision}, reviewed = git(remote,'rev-parse','fix/issue-1')
+  assert.equal(proposal.review.canContinue,true); assert.equal(proposal.review.canApprove,true)
+  assert.equal(proposal.review.agentTest,'passed'); assert.equal(proposal.review.verification,'passed'); assert.equal(proposal.review.verificationSha,reviewed)
   const preview = await act({...key,action:'diff'}); assert.equal(preview.headSha,reviewed); assert.match(preview.text,/\n\+enabled by default/)
   await assert.rejects(act({...old,action:'approve'}),{status:409}); assert.equal(git(remote,'rev-parse','main'),base)
   await act({...key,action:'approve'}); await engine.queue.onIdle()
   const done = engine.state.getIssue(repo,number); assert.equal(done.phase,'done'); assert.equal(done.mergeReceipt.trigger,'manual'); assert.equal(done.mergeReceipt.headSha,reviewed); assert.equal(done.mergeReceipt.sha,git(remote,'rev-parse','main'))
+  const [completed] = listing('done'); assert.equal(completed.merge.sha,done.mergeReceipt.sha); assert.equal(completed.merge.target,'main')
 })
