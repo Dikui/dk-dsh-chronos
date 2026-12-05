@@ -12,12 +12,13 @@ const snapshot = { repos: [{ ...entry, enabled: false }], revision: 'abc' }
 
 // Stand-ins for the installed loader, slot registry, locale and HTTP service.
 // This exercises registration and the main slot's injected API; it does not render a page.
-function mount(respond = () => { throw new Error('Registration must not access configuration') }, workspace = true) {
-  const slots = new Map(), requests = [], opened = []
+function mount(respond = () => { throw new Error('Registration must not access configuration') }, workspace = true, react = {}) {
+  const slots = new Map(), components = new Map(), requests = [], opened = []
   let module, messages, reviewTab, language = 'en'
   vm.runInNewContext(client, {
-    URL,
-    window: { __ModuleLoader__: { load: value => { module = value } } },
+    URL, AbortController,
+    setInterval: () => 1, clearInterval() {}, document: { addEventListener() {}, removeEventListener() {} },
+    window: { addEventListener() {}, removeEventListener() {}, __ModuleLoader__: { load: value => { module = value } } },
     fetch: async (url, options) => {
       assert.equal(url, JSON.parse(options.body).sessionId ? '/api/dk-dsh-chronos/reviews' : '/api/dk-dsh-chronos/repos')
       assert.equal(options.method, 'POST')
@@ -29,7 +30,7 @@ function mount(respond = () => { throw new Error('Registration must not access c
     },
   })
   assert.equal(module.id, id)
-  const plugin = module.factory(name => { assert.equal(name, 'react'); return {} })
+  const plugin = module.factory(name => { assert.equal(name, 'react'); return react })
   plugin.apply({
     effect: callback => callback(),
     get: name => workspace && name === 'uiWorkspace' ? { openSession: sessionId => opened.push(sessionId) } : undefined,
@@ -40,11 +41,69 @@ function mount(respond = () => { throw new Error('Registration must not access c
     },
     slots: {
       inject: (_slot, register) => register(),
-      register(options, component) { slots.set(options.name, options); assert.equal(typeof component, 'function') },
+      register(options, component) { slots.set(options.name, options); components.set(options.name, component); assert.equal(typeof component, 'function') },
     },
   })
-  return { reviewTab, slots, messages, requests, opened, setLanguage: value => { language = value }, api: slots.get('main').inject().repositories }
+  return { reviewTab, slots, components, messages, requests, opened, setLanguage: value => { language = value }, api: slots.get('main').inject().repositories }
 }
+
+// Nonvisual component contract: evaluate function components + their hooks, with no DOM or host.
+function componentHost() {
+  const cells = new Map(); let path, index, changed, effects, nodes
+  const cell = () => { const k = `${path}/${index++}`; if (!cells.has(k)) cells.set(k, {}); return cells.get(k) }
+  const same = (a, b) => a?.length === b.length && a.every((v, i) => v === b[i])
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+    useState(init) { const c = cell(); if (!('v' in c)) c.v = typeof init === 'function' ? init() : init
+      return [c.v, val => { const v = typeof val === 'function' ? val(c.v) : val; if (v !== c.v) { c.v = v; changed = true } }] },
+    useRef: init => { const c = cell(); return c.v ??= { current: init } },
+    useCallback(fn, deps) { const c = cell(); if (!same(c.deps, deps)) { c.deps = deps; c.fn = fn }; return c.fn },
+    useEffect(fn, deps) { const c = cell(); if (!same(c.deps, deps)) { c.deps = deps; effects.push(() => { c.cleanup?.(); c.cleanup = fn() }) } },
+  }
+  function walk(node, id) {
+    if (Array.isArray(node)) return node.forEach((v,i) => walk(v, `${id}.${i}`))
+    if (!node?.type || node.props.hidden) return
+    if (typeof node.type === 'function') { path = `${id}:${node.type.name}`; index = 0; walk(node.type(node.props), path); return }
+    nodes.push(node); walk(node.props.children, id)
+  }
+  return { react, async render(type, props) {
+    for (let i = 0; i < 12; i++) {
+      nodes = []; effects = []; changed = false; walk({ type, props }, 'main'); effects.forEach(fn => fn()); await new Promise(setImmediate)
+      if (!changed) return nodes
+    }
+    throw new Error('Component did not settle')
+  } }
+}
+
+test('the pending card requests one pinned decision only after viewing changes and confirming', async () => {
+  for (const action of ['remote-approve', 'remote-continue']) {
+    const ui = componentHost(), revision = '11111111-1111-4111-8111-111111111111', scope = {repo:entry.repo, number:3, revision}
+    const pins = {headSha:'a'.repeat(40),baseSha:'b'.repeat(40)}, review = {phase:'needs-decision',summary:'',reasons:[],target:'main',mergeMode:'pr',headSha:'c'.repeat(40),hasCommits:true,canRemote:true,canContinue:true,canApprove:true,canDiff:true,agentTest:'passed',verification:'passed',verificationSha:'c'.repeat(40)}
+    const record = {...scope, review, phase:review.phase, title:'Example', author:'', reason:'', sessionId:`session-${revision}`, canRetry:true, issueUrl:'', updatedAt:null}
+    const page = {repo:entry.repo,page:1,pageCount:1,records:[record]}, preview = {...pins,baseBranch:'main',branch:'fix/issue-3',commitsAhead:1,text:'+actual',truncated:false}
+    const m = mount(p => {
+      if (p.action === action) page.records = [{...record, phase:action === 'remote-approve' ? 'done' : 'working', canRetry:false, review:undefined,
+        ...(action === 'remote-approve' && {merge:{target:'main',sha:pins.headSha,trigger:'manual',method:'pr',at:'2026-10-03T22:45:00Z'}})}]
+      return { json:p.action === 'list' ? snapshot : p.action === 'issues' ? page : p.action === 'remote-diff' ? preview : {ok:true, action:p.action, number:3} }
+    }, true, ui.react)
+    let nodes; const render = async () => { nodes = await ui.render(m.components.get('main'), {...m.slots.get('main').inject(),t:key => key}) }
+    const button = label => nodes.find(n => n.type === 'button' && n.props.children.flat(Infinity).includes(label))?.props
+    const click = async label => { const b = button(label); assert.ok(b && !b.disabled,label); b.onClick({}); await render() }
+    await render(); await click('issueHistory'); await click('remoteView')
+    assert.ok(nodes.some(n => n.type === 'pre' && n.props.children.includes('+actual'))); assert.ok(!button('approve'))
+    await click(action === 'remote-approve' ? 'remoteApprove' : 'remoteContinue')
+    assert.deepEqual(m.requests.filter(r => r.action.startsWith('remote-')), [{action:'remote-diff',...scope}])
+    const confirm = action === 'remote-approve' ? 'confirmApprove' : 'sendInstructions'
+    if (action === 'remote-continue') { assert.equal(button(confirm).disabled,true); nodes.find(n => n.type === 'textarea').props.onChange({target:{value:'  Keep both  '}}); await render() }
+    else assert.ok(nodes.some(n => n.props.children.includes('remotePrLimit')))
+    await click(confirm)
+    const text = nodes.map(n => n.props.children.flat(Infinity).filter(s => typeof s === 'string').join(' ')).join('\n')
+    assert.ok(text.includes(action === 'remote-approve' ? 'remoteApproved' : 'remoteContinued'))
+    if (action === 'remote-approve') assert.ok(text.includes(`merged · manual · main · ${pins.headSha}`), 'show a confirmed receipt separately from admission')
+    assert.ok(!button('remoteView')); await click('refresh')
+    assert.deepEqual(m.requests.filter(r => r.action === action), [{action,...scope,...pins,...(action === 'remote-continue' && {note:'Keep both'})}])
+  }
+})
 
 test('Chronos contributes one localized native navigation entry without touching configuration', () => {
   const { slots, messages, requests, setLanguage } = mount()
@@ -215,6 +274,18 @@ test('both feedback panels identify only a verified remote conflict without repl
   }
 })
 
+test('remote recovery hints use only recognized 409s; neither panel routes decisions to GitHub', async () => {
+  const row = { repo:entry.repo, number:3, revision:'attempt', target:'main' }
+  for (const [code, key] of [['REMOTE_NO_CANDIDATE','remoteEmpty'],['REMOTE_WORKTREE_CONFLICT','remoteWorktree'],['REMOTE_CANDIDATE_CHANGED','remoteChanged'],['REMOTE_CHECK_FAILED','remoteCheckFailed'],['REMOTE_MERGE_UNCONFIRMED','remoteMergeUnknown'],['other','reviewUncertain']]) {
+    const { api, requests, messages } = mount(() => ({status:409, json:{code}}))
+    await assert.rejects(api.remoteDiff(row), e => e.feedbackKey === key)
+    for (const lang of ['en','zh']) {
+      assert.ok(messages[lang][key]); assert.doesNotMatch(messages[lang].remoteFeedbackConflict, /in the repository|到仓库|GitHub/i)
+    }
+    assert.equal(requests.length, 1)
+  }
+})
+
 test('Invalid host responses are not shown as an empty or successful repository list', async () => {
   for (const json of [null, { repos: [] }, { revision: '', repos: [null] }, { revision: 'v', repos: [{ ...entry, enabled: 'false' }] }]) {
     const { api } = mount(() => ({ json }))
@@ -237,6 +308,34 @@ test('the issue list requests the displayed diff, submits feedback, or separatel
   await assert.rejects(stale.diff(row))
 })
 
+test('remote preview is a separate read; each human decision pins the displayed pair exactly once', async () => {
+  const scope = { repo: entry.repo, number: 3, revision: 'attempt' }, row = { ...scope, target: 'main', headSha: 'a'.repeat(40), path: '/not-sent' }
+  const candidate = { branch: 'fix/issue-3', baseBranch: 'main', headSha: 'b'.repeat(40), baseSha: 'c'.repeat(40), commitsAhead: 2, text: '+remote', truncated: false }
+  const { api, requests } = mount(({ action, number }) => ({ json: action === 'remote-diff' ? candidate : { ok: true, action, number } }))
+  const preview = await api.remoteDiff(row); assert.equal(preview.text, '+remote')
+  assert.deepEqual(requests, [{ action: 'remote-diff', ...scope }])
+  await assert.rejects(api.remoteAct('remote-continue', row, preview, '   '))
+  await api.remoteAct('remote-approve', row, preview, 'unsent text'); await api.remoteAct('remote-continue', row, preview, '  Keep both  ')
+  const pins = { ...scope, headSha: candidate.headSha, baseSha: candidate.baseSha }
+  assert.deepEqual(requests.slice(1), [{ action: 'remote-approve', ...pins }, { action: 'remote-continue', ...pins, note: 'Keep both' }])
+  for (const wrong of [{ headSha: 'HEAD' }, { baseSha: '' }, { baseBranch: 'other' }, { branch: 'fix/issue-5' }, { text: null }, { truncated: 1 }, { commitsAhead: 0 }]) {
+    const { api } = mount(() => ({ json: { ...candidate, ...wrong } })); await assert.rejects(api.remoteDiff(row), /Invalid remote/)
+  }
+  for (const action of ['remote-approve', 'remote-continue']) {
+    const { api, requests } = mount(() => ({ json: { ok: true, action: 'approve', number: 3 } }))
+    await assert.rejects(api.remoteAct(action, row, preview, 'Keep both'), /Invalid review response/); assert.equal(requests.length, 1)
+  }
+})
+
+test('remote eligibility requires a bound head, pending phase and valid attempt even without local commits', async () => {
+  const review = {phase:'needs-decision', summary:'', reasons:[], target:'main', headSha:'a'.repeat(40), hasCommits:false,
+    canRemote:true, canContinue:false, canApprove:false, canDiff:false, verification:'not-run', verificationSha:'', agentTest:'unknown'}
+  const row = {phase:review.phase, title:'Fix', number:3, revision:'11111111-1111-4111-8111-111111111111', author:'', reason:'', sessionId:'', issueUrl:'', updatedAt:null}
+  const load = (r, v) => mount(() => ({json:{repo:entry.repo,page:1,pageCount:1,records:[{...row,...r,review:{...review,...v}}]}})).api.issues(entry.repo, 1)
+  assert.equal((await load()).records[0].review.canRemote, true)
+  for (const [r,v] of [[{revision:'stale'},{}],[{},{headSha:''}],[{},{phase:'reconciling'}],[{},{canRemote:'true'}]]) await assert.rejects(load(r,v), /Invalid issue history/)
+})
+
 test('issue histories reject contradictory review evidence or unrelated merge receipts', async () => {
   const headSha = 'a'.repeat(40), repo = entry.repo, revision = '11111111-1111-4111-8111-111111111111'
   const review = { phase: 'awaiting-approval', headSha, hasCommits: true, summary: 'fix', reasons: ['Review it'], agentTest: 'passed', verification: 'passed', verificationSha: headSha, target: 'main', canContinue: false, canApprove: true, canDiff: true }
@@ -247,6 +346,36 @@ test('issue histories reject contradictory review evidence or unrelated merge re
 })
 
 // small / regression — A failed submission keeps text by issue, never the old execution intent.
+test('remote preview and confirmation are scoped to one live attempt, not restored with its text', () => {
+  const { slots, requests } = mount(), { reconcileRemote } = slots.get('main').inject()
+  const row = { repo:entry.repo, number:3, revision:'one', phase:'needs-decision', headSha:'a'.repeat(40), canRemote:true, canContinue:true }
+  const current = { row, preview:{ headSha:'b'.repeat(40), baseSha:'c'.repeat(40) }, choice:'remote-continue' }
+  const rec = (extra={}, review={}) => ({...row, ...extra, review:{...row,...review}})
+  assert.equal(reconcileRemote(current, [rec()], entry.repo), current)
+  for (const recs of [[rec({number:4})], [rec({repo:'foreign/name'})], [rec({}, {canRemote:false})], []]) assert.equal(reconcileRemote(current, recs, entry.repo), null)
+  for (const record of [rec({revision:'two'}),rec({}, {headSha:'d'.repeat(40)}),rec({}, {canContinue:false})]) {
+    const reset = reconcileRemote(current,[record],entry.repo); assert.equal(reset.preview,undefined); assert.equal(reset.choice,undefined); assert.equal(reset.error,'remoteChanged')
+  }
+  assert.deepEqual(requests, [])
+})
+
+test('only an explicit confirmation consumes the currently displayed candidate, once', async () => {
+  const { createRemoteReview } = mount().slots.get('main').inject(), reads = []
+  const service = { remoteDiff: (_, signal) => new Promise(resolve => reads.push({ resolve, signal })) }
+  let view; const review = createRemoteReview(service, v => { view = v })
+  const row = { repo:entry.repo, number:3, revision:'first', canContinue:true, canRemote:true }, other = {...row,repo:'other/name'}
+  const candidate = {headSha:'a'.repeat(40),baseSha:'b'.repeat(40)}
+  const old = review.open(row), next = review.open(other); reads[0].resolve(candidate); await old
+  assert.equal(reads[0].signal.aborted,true); assert.equal(view.row,other); assert.equal(view.preview,undefined)
+  reads[1].resolve(candidate); await next; assert.equal(review.take(view),null)
+  review.choose(view,'remote-approve'); const approval = view
+  const changed = review.open(other); reads[2].resolve({...candidate,baseSha:'c'.repeat(40)}); await changed
+  assert.equal(view.notice,'remoteChanged'); assert.equal(view.choice,undefined); assert.equal(review.take(approval),null)
+  review.choose(view,'remote-continue'); assert.equal(review.take(view,'   '),null)
+  const confirmation = view; const decision = review.take(confirmation,'Keep both'); assert.equal(decision.action,'remote-continue'); assert.equal(decision.note,'Keep both')
+  assert.equal(decision.preview.baseSha,'c'.repeat(40)); assert.equal(decision.row,other); assert.equal(view,null); assert.equal(review.take(confirmation,'Keep both'),null)
+})
+
 test('refresh can restore feedback text on its own actionable issue but cannot approve or send it', () => {
   const { slots, requests } = mount(), { recoveredFeedback } = slots.get('main').inject()
   const row = { repo: 'acme/app', number: 7, revision: 'new', phase: 'needs-decision', canContinue: true }

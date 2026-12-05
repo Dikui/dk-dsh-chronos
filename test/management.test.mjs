@@ -85,6 +85,32 @@ test('retrying one failed issue delegates the verified body without writing sett
   assert.deepEqual((await host.post({ ...input, note: '' })).body, { ok: true, action: 'retry', number: 3 }, 'an empty retry note is fine')
 })
 
+test('remote review delegates only a pinned decision or a read-only preview', async () => {
+  const calls = [], repo = 'team/app', number = 3, revision = '11111111-1111-4111-8111-111111111111'
+  const host = fixture({ repos: [addValue] }, { apply: ctx => registerManagement(ctx, null, null, input => { calls.push(input); return input }) })
+  const diff = { action: 'remote-diff', repo, number, revision }
+  const approve = { ...diff, action: 'remote-approve', headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
+  const modify = { ...approve, action: 'remote-continue', note: 'Retain compatibility' }
+  for (const valid of [diff, approve, modify]) assert.deepEqual(await ok(host, valid), valid)
+  for (const bad of [{ ...diff, revision: 'HEAD' }, { ...diff, headSha: approve.headSha }, { ...approve, baseSha: undefined },
+    { ...approve, headSha: 'main' }, { ...approve, note: 'not a merge field' }, { ...modify, note: ' ' }, { ...modify, note: 'x'.repeat(2001) },
+    { ...modify, actor: 'local' }, { ...approve, repo: '../app' }]) assert.equal((await host.post(bad)).status, 400)
+  assert.deepEqual(calls, [diff, approve, modify])
+})
+
+test('remote errors expose only recognized conflict codes, not runner diagnostics', async () => {
+  const diff = { action: 'remote-diff', repo: 'team/app', number: 3, revision: '11111111-1111-4111-8111-111111111111' }
+  let code, status = 409
+  const host = fixture({}, { apply: ctx => registerManagement(ctx, null, null, () => {
+    throw PanelError.fromReview(Object.assign(new Error('private runner output'), { code, status }), status, 'Review unavailable.')
+  }) })
+  for (code of ['REMOTE_NO_CANDIDATE', 'REMOTE_WORKTREE_CONFLICT', 'REMOTE_CANDIDATE_CHANGED', 'REMOTE_CHECK_FAILED', 'REMOTE_MERGE_UNCONFIRMED']) {
+    const res = await host.post(diff); assert.equal(res.status, 409); assert.equal(res.body.code, code); assert.doesNotMatch(res.body.error, /private/)
+  }
+  code = 'private'; assert.equal((await host.post(diff)).body.code, undefined)
+  code = 'REMOTE_CHECK_FAILED'; status = 503; assert.equal((await host.post(diff)).body.code, undefined)
+})
+
 test('a retry request needs the exact evidence revision and a valid issue', async () => {
   const host = fixture({ repos: [{ repo: 'team/app', ...settings }] })
   const query = { action: 'retry', repo: 'team/app', number: 3, revision: '11111111-1111-4111-8111-111111111111', note: '' }
@@ -408,9 +434,16 @@ test('issue pages expose only the selected pending attempt’s reasons, summary 
   rec.review.verification.headSha = 'c'.repeat(40); assert.equal(row().review.verification, 'not-run', 'never certify another head')
   assert.doesNotMatch(JSON.stringify(row()), /private-command|private-output/)
   rec.mergeReceipt = { repo, revision, baseBranch: 'main', headSha, sha: 'b'.repeat(40), trigger: 'manual', method: 'direct', at: '2026-11-10T00:00:00Z', privateField: 'not public' }; rec.phase = 'done'
-  assert.equal(row().merge.sha, 'b'.repeat(40)); assert.equal(row().merge.trigger, 'manual'); assert.equal(row().review, undefined)
+  assert.equal(row().merge.sha, 'b'.repeat(40)); assert.equal(row().merge.method, 'direct', 'the client can validate and display the confirmed merge'); assert.equal(row().merge.trigger, 'manual'); assert.equal(row().review, undefined)
   rec.mergeReceipt.revision = 'other'; assert.equal(row().merge, undefined); delete rec.mergeReceipt; rec.phase = 'needs-decision'
   rec.review.commitsAhead = 0; assert.equal(row().review.canApprove, false); assert.equal(row().review.canDiff, false)
+  assert.equal(row().review.canRemote, true, 'a bound pending attempt may have remote changes even when no local changes were produced')
+  rec.reviewTarget.mergeMode = cfg.mergeMode = 'pr'; assert.equal(row().review.mergeMode, 'pr', 'the remote approval describes the configured merge operation')
+  rec.review.commitsAhead = 1; rec.review.remoteCandidate = true
+  assert.equal(row().review.remoteCandidate, true); assert.equal(row().review.canRemote, true); assert.equal(row().review.canApprove, false); assert.equal(row().review.canDiff, false)
+  for (const override of [{ mergeIntent: {} }, { phase: 'failed' }, { revision: '' }, { review: { ...rec.review, headSha: '' } }]) {
+    const original = { ...rec }; Object.assign(rec, override); assert.equal(row().review.canRemote, false); Object.assign(rec, original); delete rec.mergeIntent
+  }
   engine.queue.pending.push({ key: `${repo}#8` }); assert.equal(row().review, undefined, 'the queued attempt supersedes old evidence')
   engine.queue.pending.length = 0; rec.workspacePath = '/other'; assert.equal(row().review, undefined)
 })
