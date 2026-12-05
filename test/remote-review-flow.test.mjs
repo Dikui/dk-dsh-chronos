@@ -52,6 +52,36 @@ for(const mode of ['branch','direct','pr']) test(`Chronos page approval lands ex
   await assert.rejects(act('remote-approve',pins),{status:409})
 })
 
+// [medium/regression] An owner's single explicit message, not a diff click or model turn, authorizes the currently bound fix.
+test('one typed approval lands the remote fix and returns the confirmed commit without a preview', async t => {
+  const {act,main,head,base,turns,rec} = await fixture(t)
+  for (const note of ['不批准','如果检查都通过就批准','他说“批准”','批准合入 other','approve merge into MAIN']) {
+    await assert.rejects(act('text-approve',{note}),{status:400}); assert.equal(main(),base)
+  }
+  const receipt = await act('text-approve',{note:'批准'})
+  assert.deepEqual(receipt,{ok:true,action:'text-approve',number:1,sha:main(),target:'main'})
+  assert.equal(main(),head); assert.equal(rec().mergeReceipt.sha,head); assert.equal(turns.length,1)
+  await assert.rejects(act('text-approve',{note:'批准'}),{status:409})
+})
+
+test('original-session owner binding fails closed on wrong, busy, duplicate and stale proposals', async t => {
+  const { createBoundTextApproval } = await import('../lib/bound-approval.js')
+  const {engine,id,rec,main,head,base} = await fixture(t)
+  const repo=engine.config.repos[0], state=engine.state, source=()=>({config:engine.config,watcher:{engine}})
+  const owner=createBoundTextApproval(source,createRepositoryIssueAction(source),()=>repo)
+  const context={action:'context',sessionId:id}, grant={action:'approve',sessionId:id,repo:repo.repo,number:1,revision:rec().revision,text:'批准'}
+  assert.deepEqual(await owner(context),{binding:{repo:repo.repo,number:1,revision:rec().revision,target:'main'}})
+  assert.deepEqual(await owner({...context,sessionId:id.replace('11111111','99999999')}),{binding:null})
+  for(const patch of [{repo:'else/repo'},{number:2},{revision:'old'},{sessionId:id.replace('11111111','99999999')}]) {
+    await assert.rejects(owner({...grant,...patch}),{status:409});assert.equal(main(),base)
+  }
+  await assert.rejects(owner({...grant,actor:'local'}),{status:400})
+  engine.queue.active.add(`${repo.repo}#1`);assert.deepEqual(await owner(context),{binding:null});engine.queue.active.clear()
+  state.putIssue(repo.repo,2,{sessionId:id,phase:'done'});assert.deepEqual(await owner(context),{binding:null});await assert.rejects(owner(grant),{status:409})
+  state.putIssue(repo.repo,2,{sessionId:null});const result=await owner(grant);assert.equal(result.sha,head);assert.equal(main(),head)
+  await assert.rejects(owner(grant),{status:409});assert.deepEqual(await owner(context),{binding:null})
+})
+
 // [medium/regression] A second publisher or failing verification must never turn the old click into a merge.
 test('a changed fix while verifying requires new approval; the original record and target survive',async t=>{
   const {act,engine,main,base,pins,rec,gh,publish}=await fixture(t)
