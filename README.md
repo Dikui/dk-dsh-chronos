@@ -18,7 +18,8 @@ DeepSeek Harness 插件：监控 GitHub 仓库的 issue。新 issue 出现时，
 **自动合入**需要同时满足下面几条：
 1. 修复前已复现（`reproduced`），且分类为缺陷（`bug`）；
 2. 已修复，会话报告测试通过，插件复跑 `testCommand` 也没有失败，并且有新提交、工作区干净；
-3. 没有改动公开接口或行为约定（`publicApiChanged=false`），会话也没有要求确认（`needsDecision=false`）。
+3. 没有改动公开接口或行为约定（`publicApiChanged=false`），会话也没有要求确认（`needsDecision=false`）；
+4. 这条议题还没有进入按维护者反馈修改的流程。一旦受理修改意见，合入就必须单独批准，重启也不会取消这项要求。
 
 | 情况 | 结果 |
 |---|---|
@@ -41,7 +42,7 @@ DeepSeek Harness 插件：监控 GitHub 仓库的 issue。新 issue 出现时，
 - `direct`（默认）：按审核 SHA 准备合入；基线前进时，针对新基线变基并复跑已配置的 `testCommand`。仅推送确认过的提交到目标分支，不强推基线。同一仓库的合入串行执行。
 - `pr`：推送 fix 分支并通过 GitHub API 合并。请求按审核的头提交 SHA 加锁；GitHub 不提供同一请求内锁定目标分支的参数，请勿在审批期间改 PR 的目标。Chronos 在提交前和记账前分别核对 PR 的仓库、目标和头提交；最终 PR 或合并 SHA 不符就保留待核对状态，不记录成功。
 - 推送或合并的结果不明确时，Chronos 保留记录并在恢复时核对远端，不自动再发一次合入请求。核对不了则保留待决定状态。
-- `branch`：只推送 fix 分支，所有 issue 都要 `/approve` 才合入。
+- `branch`：只推送 fix 分支。要合入，必须在 Chronos 页面明确批准，或由可信维护者评论 `/approve`。
 
 ## 安装
 
