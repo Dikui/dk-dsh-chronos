@@ -85,6 +85,22 @@ test('retrying one failed issue delegates the verified body without writing sett
   assert.deepEqual((await host.post({ ...input, note: '' })).body, { ok: true, action: 'retry', number: 3 }, 'an empty retry note is fine')
 })
 
+test('text approval forwards only the owner card’s issue revision and original trimmed command', async () => {
+  const calls = [], input = { action:'text-approve', repo:addValue.repo, number:3, revision:'11111111-1111-4111-8111-111111111111', note:'ApPrOvE merge into release/1.0' }
+  const receipt = { ok:true, action:input.action, number:3, target:settings.baseBranch, sha:'f'.repeat(40) }
+  const host = fixture({ repos:[addValue] }, { apply: ctx => registerManagement(ctx, null, null, (body, currentRepo) => {
+    assert.equal(currentRepo().baseBranch, settings.baseBranch); calls.push(body); return receipt
+  }) })
+  assert.deepEqual(await ok(host, input), receipt)
+  for (const fields of [{ note:undefined }, { note:' ' }, { note:'x'.repeat(2001) }, { note:42 }, { note:' approve ' },
+    { repo:'../app' }, { number:0 }, { revision:'stale' }, { actor:'owner' }, { headSha:receipt.sha }, { sessionId:'agent' }]) {
+    assert.equal((await host.post({ ...input, ...fields })).status, 400)
+  }
+  host.connection.browserPeer.principal.kind = 'agent'
+  assert.equal((await host.post(input)).status, 403)
+  assert.deepEqual(calls, [input])
+})
+
 test('remote review delegates only a pinned decision or a read-only preview', async () => {
   const calls = [], repo = 'team/app', number = 3, revision = '11111111-1111-4111-8111-111111111111'
   const host = fixture({ repos: [addValue] }, { apply: ctx => registerManagement(ctx, null, null, input => { calls.push(input); return input }) })

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
+import { isApprovalText } from '../lib/approval-text.js'
 
 const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 const id = 'dk-dsh-chronos'
@@ -74,6 +75,93 @@ function componentHost() {
     throw new Error('Component did not settle')
   } }
 }
+
+// Drive the main slot, the card’s controlled textarea and its actual form without a DOM.
+async function issueCard(overrides = {}, reply = () => ({})) {
+  const ui = componentHost(), scope = { repo:entry.repo, number:3, revision:'11111111-1111-4111-8111-111111111111' }
+  const review = { phase:'needs-decision', summary:'', reasons:[], target:'main', headSha:'a'.repeat(40), hasCommits:true,
+    canRemote:true, canContinue:true, canApprove:true, canDiff:true, agentTest:'unknown', verification:'not-run', verificationSha:'', ...overrides }
+  const record = { ...scope, review, phase:review.phase, title:'Example', author:'', reason:'', sessionId:`session-${scope.revision}`, canRetry:review.canContinue, issueUrl:'', updatedAt:null }
+  const m = mount(p => p.action === 'list' ? {json:snapshot} : p.action === 'issues' ? {json:{repo:entry.repo,page:1,pageCount:1,records:[record]}} : reply(p), true, ui.react)
+  const t = (key, args = {}) => m.messages.en[key].replace(/\{(\w+)\}/g, (_, name) => args[name])
+  let nodes
+  const render = async () => { nodes = await ui.render(m.components.get('main'), { ...m.slots.get('main').inject(), t }) }
+  const button = label => nodes.find(n => n.type === 'button' && n.props.children.flat(Infinity).includes(label))?.props
+  const click = async label => { const b = button(label); assert.ok(b && !b.disabled, label); b.onClick({}); await render() }
+  const field = () => nodes.find(n => n.type === 'textarea')?.props
+  await render(); await click(t('issueHistory'))
+  return { scope, click, button, t, field, requests:m.requests,
+    async type(note) { assert.ok(field() && !field().disabled, 'issue card must offer a writable input'); field().onChange({ target:{value:note} }); await render() },
+    submitButton: () => nodes.find(n => n.type === 'button' && n.props.type === 'submit')?.props,
+    async send(repeat = false) { const form = nodes.find(n => n.type === 'form').props; form.onSubmit({preventDefault(){}}); if (repeat) form.onSubmit({preventDefault(){}}); await render() },
+    message: role => nodes.filter(n => n.props.role === role).flatMap(n => n.props.children).join(' '),
+  }
+}
+
+test('one send on the issue card approves exact text without a diff and displays only a confirmed merge receipt', async () => {
+  const sha = 'f'.repeat(40), card = await issueCard({}, ({action,number}) => ({ json:{ok:true,action,number,target:'main',sha} }))
+  assert.ok(card.button(card.t('approve')), 'the existing review button remains')
+  await card.type('  批准合入 main  ')
+  assert.equal(card.submitButton().disabled, false); assert.deepEqual(card.requests.map(p => p.action), ['list','issues'])
+  await card.send(true)
+  assert.deepEqual(card.requests.slice(2), [{ action:'text-approve', ...card.scope, note:'批准合入 main' }, { action:'issues',repo:entry.repo,page:1 }])
+  assert.match(card.message('status'), /Merged into main/); assert.ok(card.message('status').includes(sha))
+})
+
+test('the card accepts only whole commands for this target; quoted, conditional or discussed approvals stay feedback', async () => {
+  const target = 'Release/v1', positives = ['批准', '批准合入', `  批准合入 ${target}  `, 'approve', 'APPROVE MERGE', `aPpRoVe mErGe InTo ${target}`]
+  const negatives = ['不批准', '> approve', '“批准”', '`批准合入`', 'do not approve', '讨论是否批准', 'approve if CI passes', '如果测试通过就批准', 'approve?', '批准。',
+    `Approve merge into ${target.toLowerCase()}`, '批准合入 main', 'approve\nmerge', 'fix the label “approve”', 'approve'.padEnd(321)]
+  const card = await issueCard({target}, ({action,number}) => ({json:{ok:true, action, number, target, sha:'b'.repeat(40)}}))
+  for (const [expected, notes] of [['text-approve', positives], ['continue', negatives]]) for (const note of notes) {
+    assert.equal(isApprovalText(note, target), expected === 'text-approve', note)
+    await card.type(note)
+    assert.ok(card.button(card.t(expected === 'text-approve' ? 'sendApproval' : 'continueIssue')), note)
+    const start = card.requests.length; await card.send()
+    assert.deepEqual(card.requests.slice(start).map(p => p.action), [expected,'issues'], note)
+    assert.deepEqual(card.requests[start], {action:expected,...card.scope,note:note.trim()})
+    assert.ok(card.message('status').includes(expected === 'text-approve' ? target : card.t('continued')))
+  }
+})
+
+test('an approval-only pending card needs neither a resumable session nor a viewed remote commit', async () => {
+  for (const remoteCandidate of [false,true]) {
+    const card = await issueCard({phase:'awaiting-approval', canContinue:false, remoteCandidate, canApprove:!remoteCandidate, canDiff:!remoteCandidate},
+      ({action,number}) => ({json:{ok:true,action,number,target:'main',sha:'c'.repeat(40)}}))
+    assert.ok(card.button(card.t(remoteCandidate ? 'remoteView' : 'approve')))
+    await card.type('approve after CI'); assert.equal(card.submitButton().disabled,true); await card.send()
+    await card.type('approve'); assert.equal(card.submitButton().disabled,false); await card.send()
+    assert.deepEqual(card.requests.map(r => r.action), ['list','issues','text-approve','issues'])
+  }
+  const card = await issueCard({canApprove:false,canRemote:false,canDiff:false,hasCommits:false,headSha:''})
+  await card.type('批准'); assert.equal(card.submitButton().disabled,true); await card.send()
+  assert.deepEqual(card.requests.map(r => r.action), ['list','issues'], 'unavailable approvals cannot become session feedback')
+})
+
+test('request changes still opens the ordinary feedback editor on an awaiting-approval card', async () => {
+  const card = await issueCard({phase:'awaiting-approval'}, ({action,number}) => ({json:{ok:true,action,number}}))
+  assert.ok(card.button(card.t('approve')))
+  await card.click(card.t('changeRequest')); await card.type('Please update the test.'); await card.send()
+  assert.deepEqual(card.requests.slice(2).map(p => p.action), ['continue','issues'])
+  assert.ok(card.message('status').includes(card.t('continued')))
+})
+
+test('failed or unconfirmed text approval never reports feedback, a merge, or restores a command to send', async () => {
+  const ok = {ok:true,action:'text-approve',number:3,sha:'b'.repeat(40),target:'main'}
+  for (const [reply, key] of [
+    [{status:403}, 'localOnly'], [{status:409,json:{code:'REMOTE_CHECK_FAILED'}}, 'remoteCheckFailed'],
+    [{status:409,json:{code:'REMOTE_NO_CANDIDATE'}}, 'remoteEmpty'], [{status:409,json:{code:'REMOTE_MERGE_UNCONFIRMED'}}, 'remoteMergeUnknown'],
+    [{status:409}, 'approvalStale'], [{status:503}, 'approvalUncertain'],
+    ...[{action:'continue'}, {number:2}, {target:'other'}, {sha:undefined}, {sha:'HEAD'}].map(fields => [{json:{...ok,...fields}}, 'approvalUncertain']),
+  ]) {
+    const card = await issueCard({}, () => reply)
+    await card.type('approve'); await card.send(); assert.ok(card.message('alert').includes(card.t(key)), JSON.stringify(reply))
+    assert.equal(card.field()?.value, '', 'do not offer to resend an ambiguous write as feedback')
+    assert.equal(card.field()?.disabled, true); await card.send(); await card.click(card.t('refresh'))
+    assert.equal(card.field()?.value, ''); assert.equal(card.field()?.disabled, false)
+    assert.deepEqual(card.requests.map(p => p.action), ['list','issues','text-approve','issues'])
+  }
+})
 
 test('the pending card requests one pinned decision only after viewing changes and confirming', async () => {
   for (const action of ['remote-approve', 'remote-continue']) {
