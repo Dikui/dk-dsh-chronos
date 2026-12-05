@@ -9,7 +9,7 @@ window.__ModuleLoader__.load({
       en: {
         reviews: 'Chronos issues', reviewIntro: 'Review fixes and confirmed merges for this workspace.', pending: 'Needs attention', merged: 'Merged', noPending: 'No issues need a decision.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'Action not accepted. Refresh to check the current commit and waiting reason.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Action accepted.', reviewPaused: 'The watcher is not active.', approve: 'Approve merge', confirmApprove: 'Confirm merge', rerun: 'Retry issue', confirmRetry: 'Confirm retry', retryNote: 'Instructions for retry (optional)', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Reviewed commit', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Trusted author; automatic fix checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', noCommit: 'No reviewed changes to merge.', mergeHeld: 'Remote outcome is unknown. Approval and retry are locked to avoid a duplicate merge.', unavailable: 'Not recorded',
         title: 'Chronos', repositories: 'Repositories', intro: 'Choose where Chronos handles GitHub issues. Enabled and paused refer to saved settings, not live activity.',
-        add: 'Add repository', edit: 'Edit', pause: 'Pause', enable: 'Enable', remove: 'Remove', refresh: 'Refresh', cancel: 'Cancel', save: 'Save changes',
+        add: 'Add repository', edit: 'Edit', pause: 'Pause', enable: 'Enable', remove: 'Remove', refresh: 'Refresh', cancel: 'Cancel', backToRepos: 'Back to repositories', save: 'Save changes',
         loading: 'Loading repositories…', saving: 'Saving changes…', saved: 'Repository settings saved.', retry: 'Reload list',
         empty: 'No repositories configured', emptyHint: 'Add a repository that already has a local checkout. It will stay paused until you enable it.',
         enabled: 'Enabled', paused: 'Paused', repo: 'GitHub repository (owner/name)', path: 'Local checkout path', baseBranch: 'Base branch', mergeMode: 'Merge mode',
@@ -33,7 +33,7 @@ window.__ModuleLoader__.load({
       zh: {
         reviews: 'Chronos 议题', reviewIntro: '查看当前工作区待处理的修复和已确认的合入记录。', pending: '待处理', merged: '已合入', noPending: '没有需要决定的议题。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '操作已受理。', reviewPaused: '监听器当前未运行。', approve: '批准合入', confirmApprove: '确认合入', rerun: '重试议题', confirmRetry: '确认重试', retryNote: '补充说明（可选）', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '审核的提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '可信作者，修复满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '没有可批准合入的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受批准或重试。', unavailable: '未记录',
         title: 'Chronos 议题自愈', repositories: '仓库', intro: '选择由 Chronos 处理 GitHub 议题的仓库。“已启用”和“已暂停”表示已保存的配置，不代表实时运行状态。',
-        add: '添加仓库', edit: '编辑', pause: '暂停', enable: '启用', remove: '移除', refresh: '刷新', cancel: '取消', save: '保存更改',
+        add: '添加仓库', edit: '编辑', pause: '暂停', enable: '启用', remove: '移除', refresh: '刷新', cancel: '取消', backToRepos: '返回仓库列表', save: '保存更改',
         loading: '正在读取仓库…', saving: '正在保存更改…', saved: '仓库配置已保存。', retry: '重新加载列表',
         empty: '尚未配置仓库', emptyHint: '添加一个已检出到本地的仓库。新仓库默认暂停，需手动启用。',
         enabled: '已启用', paused: '已暂停', repo: 'GitHub 仓库（owner/name）', path: '本地检出路径', baseBranch: '基线分支', mergeMode: '合入方式',
@@ -89,6 +89,7 @@ window.__ModuleLoader__.load({
 .dk-chronos button:disabled {cursor:default; opacity:.55}
 .dk-chronos :focus-visible {outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary)); outline-offset:2px}
 .dk-chronos .dc-editor {max-width:36rem; margin-top:1.6rem}
+.dk-chronos .dc-back {display:flex; margin-bottom:-.35rem}
 .dk-chronos label {display:grid; gap:.24rem; font-weight:500}
 .dk-chronos input,.dk-chronos select {padding:.48em .65em; min-width:0; width:100%}
 .dk-chronos label small {color:var(--dsw-alias-label-secondary); font-weight:400}
@@ -220,6 +221,8 @@ window.__ModuleLoader__.load({
       return h('form', { className: 'dc-editor dc-card dc-stack', onSubmit: finish, onKeyDown: e => {
         if (e.key === 'Escape' && !busy && !e.defaultPrevented) { e.preventDefault(); cancel() }
       } },
+      h('div', { className: 'dc-back' }, h(Button, { onClick: cancel, disabled: busy },
+        h('span', { 'aria-hidden': true }, '← '), t('backToRepos'))),
       h('h2', { ref: form ? undefined : first, tabIndex: -1 }, t(action === 'add' ? 'add' : `${action}Title`, { repo: row?.repo })),
       h('p', { className: 'dc-caption' }, t(`${action}Hint`)),
       action === 'enable' && h('p', null, t(`${row.mergeMode}Hint`)),
@@ -319,7 +322,8 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState('loading')
       const [error, setError] = useState(null)
       const [notice, setNotice] = useState('')
-      const pending = useRef(null), origin = useRef(null), addButton = useRef(null), reloadButton = useRef(null)
+      const pending = useRef(null), origin = useRef(null), addButton = useRef(null), reloadButton = useRef(null), root = useRef(null)
+      useEffect(() => { root.current?.scrollTo?.({ top: 0 }) }, [view])
       const run = useCallback(async (action, fields, revision) => {
         if (pending.current) return
         const ctl = new AbortController()
@@ -357,7 +361,7 @@ window.__ModuleLoader__.load({
       const feedback = error && h('div', { className: 'dc-alert' }, h('p', { role: 'alert' }, t(error.key), error.detail ? ` ${error.detail}` : ''),
         error.reload && h('button', { type: 'button', ref: reloadButton, disabled: !!busy, onClick: () => run('list') }, t('retry')))
       const disabled = !!busy || !!error?.reload || !snapshot
-      return h('section', { className: 'dk-chronos', 'aria-label': t('title') }, h('style', null, css), h('div', { className: 'dc-page' },
+      return h('section', { ref: root, className: 'dk-chronos', 'aria-label': t('title') }, h('style', null, css), h('div', { className: 'dc-page' },
         h('h1', null, t('title')), h('p', { className: 'dc-intro dc-caption' }, t('intro')),
         h('p', { className: 'dc-status', role: 'status' }, busy || notice ? t(busy || notice) : ''),
         h('div', { hidden: !!view },
