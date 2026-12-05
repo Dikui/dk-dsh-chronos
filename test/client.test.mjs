@@ -63,9 +63,9 @@ test('Chronos contributes one localized native navigation entry without touching
 })
 
 test('the native right tab scopes requests to its own session and displayed review revision', async () => {
-  const { slots, reviewTab, requests } = mount(payload => ({ json: payload.action === 'list' ? { tracked: true, pending: [], merged: [] } : { ok: true } }))
+  const { slots, reviewTab, requests } = mount(payload => ({ json: payload.action === 'list' ? { tracked: true, active: [{ number: 17, phase: 'working' }], pending: [], merged: [] } : { ok: true } }))
   const seat = slots.get('sidebar.right.pane.tab'); assert.equal(seat.key, reviewTab.id); assert.ok(reviewTab.guide[0].title())
-  const { reviews } = seat.inject('session-two'); await reviews.list(); await reviews.act('retry', { number: 17, repo: 'owner/app', revision: 'review-4', path: '/foreign' }, 'add a test')
+  const { reviews } = seat.inject('session-two'); assert.equal((await reviews.list()).active[0].phase, 'working'); await reviews.act('retry', { number: 17, repo: 'owner/app', revision: 'review-4', path: '/foreign' }, 'add a test')
   assert.deepEqual(requests, [{ sessionId: 'session-two', action: 'list' }, { sessionId: 'session-two', repo: 'owner/app', number: 17, revision: 'review-4', action: 'retry', note: 'add a test' }])
 })
 
@@ -122,6 +122,18 @@ test('Issue history loads the requested page for the selected repository', async
   const { api, requests } = mount(() => ({ json: history }))
   assert.deepEqual(await api.issues(entry.repo, 2), history)
   assert.deepEqual(requests, [{ action: 'issues', repo: entry.repo, page: 2 }])
+})
+
+test('Issue history rejects malformed retry permissions, including for dormant or unbound records', async () => {
+  const rec = { number: 3, title: 'Fix', reason: '', author: '', updatedAt: null, phase: 'awaiting-approval', issueUrl: '',
+    canRetry: true, sessionId: 'session-11111111-2222-3333-4444-555555555555', revision: '11111111-1111-4111-8111-111111111111' }
+  const { api } = mount(() => ({ json: { repo: entry.repo, page: 1, pageCount: 1, records: [rec] } }))
+  assert.equal((await api.issues(entry.repo, 1)).records[0].canRetry, true)
+  for (const extra of [{ canRetry: 'true' }, { phase: 'queued' }, { phase: 'working' }, { phase: 'done' }, { sessionId: '' },
+    { sessionId: 'bad-id' }, { revision: undefined }, { revision: 'bad-token' }]) {
+    const { api } = mount(() => ({ json: { repo: entry.repo, page: 1, pageCount: 1, records: [{ ...rec, ...extra }] } }))
+    await assert.rejects(api.issues(entry.repo, 1), /Invalid issue history/, JSON.stringify(extra))
+  }
 })
 
 // small / spec — Clicking an overview status keeps its repository scope and all of its constituent phases.

@@ -192,8 +192,12 @@ test('session asks for a decision -> needs-decision, nothing merged; /retry resu
   const sid = c.state.getIssue('me/proj', 3).sessionId
   assert.match(sid, /^session-fake/)
 
+  const run = c.runSession
+  let resumedPhase, resumedLabels
+  c.runSession = opts => { resumedPhase = c.state.getIssue('me/proj', 3).phase; resumedLabels = gh.labelsOf(3); return run(opts) }
   gh.userComment(3, 'me', '/retry 用方案 A')
   await cycle(c)
+  assert.equal(resumedPhase, 'working'); assert.deepEqual(resumedLabels, ['chronos:working'])
   const last = readFileSync(dshLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).at(-1)
   assert.equal(last.args[last.args.indexOf('--session-id') + 1], sid)
   const next = c.state.getIssue('me/proj', 3)

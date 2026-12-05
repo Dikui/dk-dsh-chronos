@@ -7,7 +7,7 @@ window.__ModuleLoader__.load({
     const modes = ['branch', 'direct', 'pr']
     const messages = {
       en: {
-        reviews: 'Chronos issues', reviewIntro: 'Review fixes and confirmed merges for this workspace.', pending: 'Needs attention', merged: 'Merged', noPending: 'No issues need a decision.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'Action not accepted. Refresh to check the current commit and waiting reason.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Action accepted.', reviewPaused: 'The watcher is not active.', approve: 'Approve merge', confirmApprove: 'Confirm merge', rerun: 'Retry issue', confirmRetry: 'Confirm retry', retryNote: 'Instructions for retry (optional)', retryIssueConfirm: 'Resume issue #{number} in its recorded session? The original worktree is reused.', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Reviewed commit', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Trusted author; automatic fix checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', noCommit: 'No reviewed changes to merge.', mergeHeld: 'Remote outcome is unknown. Approval and retry are locked to avoid a duplicate merge.', unavailable: 'Not recorded',
+        reviews: 'Chronos issues', reviewIntro: 'View work in progress, review fixes and see confirmed merges for this workspace.', pending: 'Needs attention', merged: 'Merged', noPending: 'No issues need a decision.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'Action not accepted. Refresh to check the current commit and waiting reason.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Action accepted.', reviewPaused: 'The watcher is not active.', approve: 'Approve merge', confirmApprove: 'Confirm merge', rerun: 'Retry issue', confirmRetry: 'Confirm retry', retryNote: 'Instructions for retry (optional)', retryIssueConfirm: 'Resume issue #{number} in its recorded session? The original worktree is reused.', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Reviewed commit', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Trusted author; automatic fix checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', noCommit: 'No reviewed changes to merge.', mergeHeld: 'Remote outcome is unknown. Approval and retry are locked to avoid a duplicate merge.', unavailable: 'Not recorded',
         title: 'Chronos', repositories: 'Repositories', intro: 'Select a status to see its sessions, or open a repository’s issue history to see all issues.',
         add: 'Add repository', edit: 'Edit settings', pause: 'Pause', enable: 'Enable', remove: 'Remove', refresh: 'Refresh', cancel: 'Cancel', backToRepos: 'Back to repositories', save: 'Save changes',
         loading: 'Loading repositories…', saving: 'Saving changes…', saved: 'Repository settings saved.', retry: 'Reload list',
@@ -37,7 +37,7 @@ window.__ModuleLoader__.load({
         repoGone: 'This repository is no longer configured.', previous: 'Previous', next: 'Next', pageOf: 'Page {page} of {pages}',
       },
       zh: {
-        reviews: 'Chronos 议题', reviewIntro: '查看当前工作区待处理的修复和已确认的合入记录。', pending: '待处理', merged: '已合入', noPending: '没有需要决定的议题。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '操作已受理。', reviewPaused: '监听器当前未运行。', approve: '批准合入', confirmApprove: '确认合入', rerun: '重试议题', confirmRetry: '确认重试', retryNote: '补充说明（可选）', retryIssueConfirm: '在原来的会话上继续处理议题 #{number}？会复用原工作树。', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '审核的提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '可信作者，修复满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '没有可批准合入的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受批准或重试。', unavailable: '未记录',
+        reviews: 'Chronos 议题', reviewIntro: '查看当前工作区进行中的议题、待处理的修复和已确认的合入记录。', pending: '待处理', merged: '已合入', noPending: '没有需要决定的议题。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '操作已受理。', reviewPaused: '监听器当前未运行。', approve: '批准合入', confirmApprove: '确认合入', rerun: '重试议题', confirmRetry: '确认重试', retryNote: '补充说明（可选）', retryIssueConfirm: '在原来的会话上继续处理议题 #{number}？会复用原工作树。', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '审核的提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '可信作者，修复满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '没有可批准合入的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受批准或重试。', unavailable: '未记录',
         title: 'Chronos 议题自愈', repositories: '仓库', intro: '点击状态可查看关联会话；打开仓库的「议题处理记录」可查看全部议题。',
         add: '添加仓库', edit: '编辑配置', pause: '暂停', enable: '启用', remove: '移除', refresh: '刷新', cancel: '取消', backToRepos: '返回仓库列表', save: '保存更改',
         loading: '正在读取仓库…', saving: '正在保存更改…', saved: '仓库配置已保存。', retry: '重新加载列表',
@@ -194,6 +194,10 @@ window.__ModuleLoader__.load({
           && (!phases || (typeof rec.repo === 'string' && rec.repo.length > 0 && (repo === null || rec.repo === repo) && phases.includes(rec.phase)))
           && phaseNames.includes(rec.phase) && typeof rec.author === 'string' && typeof rec.reason === 'string'
           && typeof rec.sessionId === 'string' && (rec.revision === undefined || typeof rec.revision === 'string')
+          && (rec.canRetry === undefined || typeof rec.canRetry === 'boolean')
+          && (!rec.canRetry || (['awaiting-approval', 'needs-decision', 'failed'].includes(rec.phase)
+            && /^session-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(rec.sessionId)
+            && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(rec.revision)))
           && typeof rec.issueUrl === 'string' && (!rec.issueUrl || rec.issueUrl.startsWith('https://'))
           && (rec.updatedAt === null || typeof rec.updatedAt === 'string'))) throw new Error('Invalid issue history')
       return data
@@ -326,7 +330,7 @@ window.__ModuleLoader__.load({
           rec.sessionId && openSession && h(Button, { onClick: () => openSession(rec.sessionId) }, t('openSession')),
           filtered && (!rec.sessionId || !openSession) && h('span', { className: 'dc-caption' }, t(rec.sessionId ? 'cannotOpenSession' : 'noSession')),
           rec.issueUrl && h('a', { className: 'dc-link', href: rec.issueUrl, target: '_blank', rel: 'noopener noreferrer' }, t('viewIssue')),
-          retry && rec.phase === 'failed' && rec.revision && rec.sessionId && h(Button, { danger: true, onClick: () => retry(rec) }, t('rerun'))))))
+          retry && rec.canRetry === true && h(Button, { danger: true, onClick: () => retry(rec) }, t('rerun'))))))
     }
 
     function IssueHistory({ repo, group, repositories, t, openSession, back }) {
@@ -364,7 +368,7 @@ window.__ModuleLoader__.load({
           document.removeEventListener('visibilitychange', refresh)
         }
       }, [load, data, busy, error, retryAsk])
-      // Retry one failed issue: the displayed revision is the evidence token,
+      // Retry this record: the displayed revision is the evidence token,
       // and the host resumes the recorded session or refuses; it never starts
       // a new one from this page.
       const askRetry = rec => { if (retryBusy) return; setRetryFeedback(''); setRetryAsk({ number: rec.number, revision: rec.revision, note: '' }) }
@@ -497,7 +501,7 @@ window.__ModuleLoader__.load({
           headers: { 'Content-Type': 'application/json', 'x-dk-chronos': '1' }, body: JSON.stringify({ ...action, sessionId }) })
         if (!res.ok) throw Object.assign(new Error(), { status: res.status })
         const data = await res.json()
-        if (action.action === 'list' ? !(typeof data?.tracked === 'boolean' && Array.isArray(data.pending) && Array.isArray(data.merged)) : data?.ok !== true) throw new Error('Invalid review response')
+        if (action.action === 'list' ? !(typeof data?.tracked === 'boolean' && Array.isArray(data.active) && Array.isArray(data.pending) && Array.isArray(data.merged)) : data?.ok !== true) throw new Error('Invalid review response')
         return data
       }
       return { list: signal => post({ action: 'list' }, signal), act(action, { repo, number, revision }, note, signal) {
@@ -509,8 +513,10 @@ window.__ModuleLoader__.load({
       const value = (label, text) => h('div', null, h('dt', null, t(label)), h('dd', null, text || t('unavailable')))
       const test = status => t(status === 'failed' ? 'testFailed' : status)
       const merge = !!row.trigger
-      return h('li', { className: 'dc-card' },
-        h('div', { className: 'dc-controls' }, h('h3', null, `${row.repo} #${row.number} · ${row.title}`), h('span', { className: 'dc-badge' }, t(merge ? row.trigger : row.phase === 'failed' ? 'failedIssue' : row.phase))),
+      const header = h('div', { className: 'dc-controls' }, h('h3', null, `${row.repo} #${row.number} · ${row.title}`),
+        h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(merge ? row.trigger : phaseKey(row.phase))))
+      if (row.phase === 'queued' || row.phase === 'working') return h('li', { className: 'dc-card' }, header)
+      return h('li', { className: 'dc-card' }, header,
         row.summary && h('p', null, row.summary), row.reasons?.length > 0 && h('ul', null, row.reasons.map((s, i) => h('li', { key: i }, s))),
         h('dl', null, value('target', row.branch ? `${row.branch} → ${row.target || '—'}` : row.target), value('agentTest', test(row.agentTest)),
           value('verification', [test(row.verification), row.testCommand, row.verification !== 'not-run' && row.verificationSha].filter(Boolean).join(' · ')),
@@ -552,14 +558,14 @@ window.__ModuleLoader__.load({
         return () => clearInterval(id)
       }, [busy, draft, blocked, run])
       const select = (action, row) => { if (inflight.current) return; setFeedback(''); setDraft({ action, row, note: '' }) }
-      const group = key => h('section', { className: 'dc-stack' }, h('h2', null, `${t(key)} · ${view[key].length}`),
+      const group = key => h('section', { className: 'dc-stack' }, h('h2', null, `${t(key === 'active' ? 'phaseActive' : key)} · ${view[key].length}`),
         view[key].length ? h('ul', { className: 'dc-list' }, view[key].map(row => h(ReviewCard, { key: `${row.repo}#${row.number}`, row, t,
           draft: draft?.row === row ? draft : null, setDraft, submit: () => run(draft), select, disabled: busy || blocked || (!!draft && draft.row !== row) })))
           : h('p', { className: 'dc-caption' }, t(key === 'pending' ? 'noPending' : 'noMerged')))
       return h('section', { className: 'dk-chronos', 'aria-label': t('reviews') }, h('style', null, css), h('div', { className: 'dc-stack', style: { padding: '1rem' } },
         h('div', { className: 'dc-controls' }, h('h1', null, t('reviews')), h(Button, { disabled: busy || !!draft, onClick: () => run() }, t('refresh'))),
         h('p', { className: 'dc-caption' }, t('reviewIntro')), h('p', { role: blocked ? 'alert' : 'status' }, feedback ? t(feedback) : busy && !view ? t('loadingReviews') : ''),
-        !view ? null : !view.tracked ? h('p', null, t('untracked')) : h('div', { className: 'dc-stack' }, group('pending'), group('merged'))))
+        !view ? null : !view.tracked ? h('p', null, t('untracked')) : h('div', { className: 'dc-stack' }, view.active.length > 0 && group('active'), group('pending'), group('merged'))))
     }
 
     function Panel({ t, repositories, openSession }) {

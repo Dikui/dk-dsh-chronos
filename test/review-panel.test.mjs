@@ -44,7 +44,8 @@ function fixture(t) {
     workspaceRegistry: { list: () => [{ path, sessionIds: ['ordinary', 'issue-session'] }, { path: '/different', sessionIds: ['other'] }] },
     on: (event, fn) => { assert.equal(event, 'connection/request'); handler = fn } }
   const repo = { repo: 'team/app', path, enabled: true }, state = new StateStore(path)
-  const calls = [], engine = { state, reviewAction: async (cfg, body, actor) => { calls.push([cfg.repo, body, actor]); return { ok: true } } }
+  const queue = { active: new Set(), pending: [] }
+  const calls = [], engine = { state, queue, reviewAction: async (cfg, body, actor) => { calls.push([cfg.repo, body, actor]); return { ok: true } } }
   let live = engine
   registerReviews({ inject: (deps, mount) => { assert.ok(deps.every(k => web[k])); mount(web) } }, { repos: [repo], storageDir: path }, () => live)
   async function post(body, headers = {}) {
@@ -56,8 +57,25 @@ function fixture(t) {
   const add = (number, fields) => state.putIssue(repo.repo, number, { title: `Issue ${number}`, workspacePath: path, phase: 'needs-decision',
     revision: 'attempt-a', reasons: ['owner decision'], result: { testsPassed: true, summary: 'Repaired parser' },
     review: { headSha: 'a'.repeat(40), baseBranch: 'main', commitsAhead: 1, verification: { status: 'not-run' } }, ...fields })
-  return { add, post, peer, calls, repo, offline: () => { live = undefined } }
+  return { add, post, peer, calls, repo, queue, offline: () => { live = undefined } }
 }
+
+test('a review being retried stays visible from queue to completion without stale approval actions', async t => {
+  const f = fixture(t); f.add(1, { phase: 'awaiting-approval' })
+  const list = async () => (await f.post({ sessionId: 'ordinary', action: 'list' })).data
+  f.queue.pending.push({ key: 'team/app#1' })
+  let view = await list()
+  assert.equal(view.pending.length, 0, 'queued work no longer needs approval')
+  assert.equal(view.active[0].phase, 'queued')
+  f.queue.pending.pop(); f.queue.active.add('team/app#1')
+  for (const phase of ['awaiting-approval', 'working']) {
+    f.add(1, { phase }); view = await list()
+    assert.deepEqual(view.active.map(r => [r.number, r.phase]), [[1, 'working']]); assert.equal(view.pending.length, 0)
+    for (const action of ['approve', 'retry']) assert.equal((await f.post({ sessionId: 'ordinary', repo: 'team/app', number: 1, revision: 'attempt-a', action })).status, 409)
+  }
+  f.queue.active.clear(); f.add(1, { phase: 'needs-decision' }); view = await list()
+  assert.equal(view.active.length, 0); assert.equal(view.pending[0].phase, 'needs-decision'); assert.equal(f.calls.length, 0)
+})
 
 test('ordinary and issue sessions see only evidence belonging to their original workspace', async t => {
   const f = fixture(t)
@@ -74,5 +92,5 @@ test('ordinary and issue sessions see only evidence belonging to their original 
     assert.equal(pr.prUrl, ''); assert.equal(waiting.agentTest, 'passed'); assert.equal(waiting.verification, 'not-run')
     assert.deepEqual(data.merged.map(r => r.number), [6, 3]); assert.equal(data.merged[0].prUrl, 'https://github.com/team/app/pull/21'); assert.equal(data.merged[0].actor, 'maintainer'); assert.equal(data.merged[0].sha, 'b'.repeat(40)); assert.equal(data.merged[1].verification, 'passed'); assert.equal(data.merged[1].testCommand, 'npm test'); assert.doesNotMatch(JSON.stringify(data), /private-value/)
   }
-  assert.deepEqual((await f.post({ sessionId: 'other', action: 'list' })).data, { tracked: false, pending: [], merged: [] })
+  assert.deepEqual((await f.post({ sessionId: 'other', action: 'list' })).data, { tracked: false, active: [], pending: [], merged: [] })
 })

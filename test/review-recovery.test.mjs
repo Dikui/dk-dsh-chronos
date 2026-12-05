@@ -16,7 +16,7 @@ const shaA = 'a'.repeat(40), shaB = 'b'.repeat(40)
 const number = 9
 
 // Real linked worktree and private bare remote; controllable CLI and REST observations.
-function fixture(t, mergeMode = 'direct') {
+function fixture(t, mergeMode = 'direct', isSessionWorking) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'chronos-recovery-')))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const bare = join(root, 'fixture.git'), path = join(root, 'repo')
@@ -35,7 +35,7 @@ function fixture(t, mergeMode = 'direct') {
     Object.assign(pr, { state: 'closed', sha: shaA }); return { merged: true, sha: shaA }
   }
   gh.openIssue(number, { title: 'report', author: 'reporter' })
-  const make = (state = new StateStore(config.storageDir)) => new Chronos({ config, state, github: gh, git: new Git(), queue: new JobQueue(), logger: { info() {}, warn() {}, error() {} }, now: () => new Date(gh.clock), runSession: async ({ cwd }) => {
+  const make = (state = new StateStore(config.storageDir)) => new Chronos({ config, state, github: gh, isSessionWorking, git: new Git(), queue: new JobQueue(), logger: { info() {}, warn() {}, error() {} }, now: () => new Date(gh.clock), runSession: async ({ cwd }) => {
     const i = ++stats.runs
     writeFileSync(join(cwd, 'change'), `${i}`); git(cwd, 'add', 'change'); git(cwd, 'commit', '-qm', 'issue fix')
     mkdirSync(join(cwd, '.chronos'), { recursive: true }); writeFileSync(join(cwd, '.chronos/result.json'), JSON.stringify({ classification: 'bug', reproduced: true, testsPassed: true, fixed: true, publicApiChanged: false, summary: 'Closes #777' }))
@@ -111,6 +111,18 @@ test('trusted GitHub retry can bind after first target check failed, never after
   gh.userComment(number, 'me', '/retry after setup'); await cycle(); assert.equal(rec().phase, 'awaiting-approval'); assert.equal(stats.runs, 1)
   engine.state.putIssue(repo.repo, number, { phase: 'failed', reviewTarget: null })
   gh.userComment(number, 'me', '/retry'); await cycle(); assert.equal(stats.runs, 1); assert.equal(rec().phase, 'failed')
+})
+
+test('review commands cannot retry or merge an issue while its original desktop session is working', async t => {
+  let working = false
+  const { gh, rec, stats, cycle, action } = fixture(t, 'branch', () => working); await cycle()
+  const revision = rec().revision; working = true
+  for (const cmd of ['retry', 'approve']) {
+    gh.userComment(number, 'me', `/${cmd}`); await cycle()
+    assert.equal(rec().revision, revision); assert.equal(rec().phase, 'awaiting-approval'); assert.equal(stats.runs, 1)
+    await assert.rejects(action(cmd), { status: 409 })
+  }
+  working = false; await action('retry'); await cycle(); assert.equal(stats.runs, 2)
 })
 
 test('a closed issue is retired without inventing a merge receipt', async t => {

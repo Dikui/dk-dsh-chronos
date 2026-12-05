@@ -1,6 +1,6 @@
 // Chronos local-owner panel contract (small/spec). All settings are synthetic.
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { register } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -39,7 +39,7 @@ function fixture(raw = {}, opts = {}) {
   const webCtx = { fiber: {}, connection, webServer, configEditor,
     get: name => name === 'sessionController' && opts.missing !== name ? { modelCatalog: opts.catalog ?? liveCatalog } : undefined,
     on(event, listener) { assert.equal(event, 'connection/request'); handler = listener } }
-  const ctx = { fiber: { entry }, logger: { info() {}, warn() {}, error() {} }, effect() { effects++ },
+  const ctx = { fiber: { entry }, get: name => name === 'agents' ? opts.agents : undefined, logger: { info() {}, warn() {}, error() {} }, effect(f) { effects++; opts.effect?.(f) },
     inject(names, mount) { if (names.every(n => webCtx[n] && n !== opts.missing)) mount(webCtx) } }
   ;(opts.apply ?? registerManagement)(ctx, raw)
   async function post(body, options = {}) {
@@ -328,6 +328,27 @@ async function loadHost() {
   return import('../lib/index.js')
 }
 
+test('an open issue session counts as processing only during its own active turn, without scheduling recovery', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'chronos-live-phase-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const repo = addValue.repo, worktree = join(dir, 'worktree'), sessionId = 'session-11111111-2222-3333-4444-555555555555'
+  const issue = { number: 1, phase: 'awaiting-approval', worktree, sessionId, sessionBackend: 'cli' }
+  const saved = JSON.stringify({ repos: { [repo]: { issues: { 1: issue, 2: { ...issue, number: 2, sessionId: 'session-22222222-2222-3333-4444-555555555555' } } } } })
+  const file = join(dir, 'state.json'); writeFileSync(file, saved)
+  const agents = new Map(), agent = { session: { header: { cwd: worktree } }, status: 'idle' }
+  const host = fixture({ storageDir: dir, repos: [{ ...addValue, enabled: false }] }, { apply: (await loadHost()).apply, agents })
+  async function expectPhase(phase) {
+    const { records } = await ok(host, { action: 'issues', repo, page: 1 })
+    assert.deepEqual(records.map(r => r.phase), ['awaiting-approval', phase])
+    const { counts } = (await ok(host, { action: 'list' })).status.repos[repo]
+    assert.equal(counts.working, phase === 'working' ? 1 : 0); assert.equal(counts['awaiting-approval'], 2 - counts.working)
+  }
+  agents.set(sessionId, agent); await expectPhase('awaiting-approval') // merely opened
+  agent.status = 'running'; await expectPhase('working')
+  agent.session.header.cwd = '/other'; await expectPhase('awaiting-approval')
+  agent.session.header.cwd = worktree; agent.status = 'idle'; await expectPhase('awaiting-approval')
+  agents.clear(); await expectPhase('awaiting-approval'); assert.equal(readFileSync(file, 'utf8'), saved)
+})
+
 // Repository issue pages (small/spec): exercise the real paused host with an atomic state snapshot.
 test('repository issue pages read all records in update order without exposing raw state or writing settings', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'chronos-pages-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -352,7 +373,7 @@ test('repository issue pages read all records in update order without exposing r
   assert.deepEqual(first.records.map(r => r.number), [1, ...Array.from({ length: 24 }, (_, i) => 27 - i)])
   assert.deepEqual(first.records[0], { number: 1, title: 'issue 1', phase: 'failed', author: 'alice', trusted: false,
     updatedAt: '2026-01-28T00:00:00.000Z', reason: 'model unavailable', requestedModel: selection, confirmedModel: null,
-    sessionId, revision: '7d9f6c2a-1b2c-4d3e-8f90-123456789abc', issueUrl: 'https://github.com/team/app/issues/1' })
+    sessionId, revision: '7d9f6c2a-1b2c-4d3e-8f90-123456789abc', canRetry: false, issueUrl: 'https://github.com/team/app/issues/1' })
   const last = await ok(host, query(repo, 2))
   assert.deepEqual(last.records.map(r => r.number), [3, 2]); assert.equal(last.page, 2)
   assert.deepEqual(await ok(host, query(repo, Number.MAX_SAFE_INTEGER)), last)
@@ -416,6 +437,53 @@ test('filtered issue pages combine all matching records before global pagination
   assert.deepEqual(single, { repo: a, phases: ['needs-decision'], page: 1, pageCount: 1, records: [first.records[1]] })
   assert.deepEqual(await ok(host, { ...query, phases: ['working'] }), { repo: null, phases: ['working'], page: 1, pageCount: 1, records: [] })
   assert.deepEqual(host.entry.options.config, raw); assert.equal(readFileSync(path, 'utf8'), saved)
+})
+
+// Exercise the real owner routes; only startup/network and the downstream review executor are stubbed.
+test('issue history offers and accepts retry only for the same resumable CLI record', async t => {
+  const { apply, Chronos } = await loadHost()
+  const dir = mkdtempSync(join(tmpdir(), 'chronos-retry-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const { repo } = addValue, number = 3, revision = '11111111-1111-4111-8111-111111111111'
+  const root = join(realpathSync(dir), 'worktrees'), worktree = join(root, 'team__app', 'issue-3')
+  const foreign = join(root, 'team__app', 'issue-4')
+  for (const path of [worktree, foreign]) { mkdirSync(path, { recursive: true }); writeFileSync(join(path, '.git'), 'gitdir: fixture') }
+  const sessionId = 'session-11111111-2222-3333-4444-555555555555'
+  const branch = `fix/issue-${number}`
+  const base = { number, revision, sessionId, sessionBackend: 'cli', worktree, branch, reviewTarget: { repo, number, dir: worktree, branch } }
+  let engine, dispose
+  t.mock.method(Chronos.prototype, 'start', async function () { engine = this })
+  const executor = t.mock.method(Chronos.prototype, 'reviewAction', async (_repo, body) => ({ ok: true, action: body.action, number: body.number }))
+  const agents = new Map()
+  const host = fixture({ githubToken: 'offline', storageDir: dir, worktreeRoot: root, repos: [addValue] }, { apply, agents, effect: f => { dispose = f() } })
+  t.after(() => dispose()); await new Promise(resolve => setImmediate(resolve))
+  const request = { repo, number, revision, action: 'retry', note: 'run the extra test' }
+  const row = async () => (await ok(host, { action: 'issues', repo, page: 1 })).records[0]
+  const set = patch => { engine.state.repo(repo).issues[number] = { ...base, phase: 'awaiting-approval', ...patch } }
+  for (const phase of ['awaiting-approval', 'needs-decision', 'failed']) {
+    set({ phase }); assert.equal((await row()).canRetry, true, phase)
+    assert.deepEqual(await ok(host, request), { ok: true, action: 'retry', number })
+    const [cfg, body, actor] = executor.mock.calls.at(-1).arguments
+    assert.equal(cfg.repo, repo); assert.deepEqual(body, { number, revision, action: 'retry', note: request.note }); assert.equal(actor, 'local')
+  }
+  assert.equal((await host.post({ ...request, revision: '22222222-1111-4111-8111-111111111111' })).status, 409)
+  for (const patch of [{ sessionId: '' }, { sessionId: 'bad' }, { sessionBackend: undefined }, { sessionBackend: 'host' },
+    { worktree: '' }, { branch: 'main' }, ...[join(root, 'missing'), join(worktree, '.git'), root, foreign].map(dir => ({ worktree: dir, reviewTarget: { ...base.reviewTarget, dir } })),
+    { reviewTarget: null }, { reviewTarget: { ...base.reviewTarget, number: 4 } }, { reviewTarget: { ...base.reviewTarget, repo: 'other/app' } },
+    { revision: '' }, { revision: 'invalid' }, { mergeIntent: {} }, { mergeReceipt: {} },
+    ...['done', 'queued', 'working', 'unknown'].map(phase => ({ phase }))]) {
+    set(patch); assert.equal((await row()).canRetry, false, JSON.stringify(patch)); assert.equal((await host.post(request)).status, 409)
+  }
+  set({}); agents.set(sessionId, { status: 'running', session: { header: { cwd: worktree } } })
+  assert.equal((await row()).canRetry, false); assert.equal((await host.post(request)).status, 409)
+  agents.clear(); engine.queue.active.add(`${repo}#${number}`)
+  assert.equal((await row()).canRetry, false); assert.equal((await host.post(request)).status, 409)
+  engine.queue.active.clear(); engine.queue.pending.push({ key: `${repo}#${number}` })
+  assert.equal((await row()).canRetry, false); assert.equal((await host.post(request)).status, 409)
+  engine.queue.pending.length = 0; engine.config.sessionBackend = 'host'
+  assert.equal((await row()).canRetry, false); assert.equal((await host.post(request)).status, 409)
+  engine.config.sessionBackend = 'cli'; engine.config.repos[0].enabled = false
+  assert.equal((await row()).canRetry, false); assert.equal((await host.post(request)).status, 409)
+  assert.equal(executor.mock.callCount(), 3, 'a stale or unavailable retry never reaches the queue')
 })
 
 test('unreadable issue state returns 503 rather than a successful empty page or private details', async t => {
