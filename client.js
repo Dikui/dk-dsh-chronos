@@ -987,6 +987,7 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(ID, messages), `${ID}: dictionaries`)
         const t = ctx.locale.bind(ID)
+        registerChatApprovalDock(ctx, require('react'))
         // The workspace service owns session navigation; when it is not mounted
         // the link is simply not offered.
         const panelProps = () => {

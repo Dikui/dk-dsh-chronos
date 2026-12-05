@@ -34,11 +34,11 @@ function fixture(raw = {}, opts = {}) {
     if (opts.rejectSave) throw Error('simulated private editor detail')
     entry.options.config = next
   } }
-  let handler, effects = 0
+  const handlers = []; let effects = 0
   // Optional Cordis service lookup, including removal or a changed provider catalog.
   const webCtx = { fiber: {}, connection, webServer, configEditor,
     get: name => name === 'sessionController' && opts.missing !== name ? { modelCatalog: opts.catalog ?? liveCatalog } : undefined,
-    on(event, listener) { assert.equal(event, 'connection/request'); handler = listener } }
+    on(event, listener) { assert.equal(event, 'connection/request'); handlers.push(listener) } }
   const ctx = { fiber: { entry }, get: name => name === 'agents' ? opts.agents : undefined, logger: { info() {}, warn() {}, error() {} }, effect(f) { effects++; opts.effect?.(f) },
     inject(names, mount) { if (names.every(n => webCtx[n] && n !== opts.missing)) mount(webCtx) } }
   ;(opts.apply ?? registerManagement)(ctx, raw)
@@ -50,10 +50,12 @@ function fixture(raw = {}, opts = {}) {
         'x-dk-chronos': '1', 'content-type': 'application/json', ...options.headers },
     })
     const out = { next: false }
-    await handler(req, { writeHead(status, headers) { Object.assign(out, { status, headers }) }, end(data) { out.body = JSON.parse(data) } }, () => { out.next = true })
+    const res = { writeHead(status, headers) { Object.assign(out, { status, headers }) }, end(data) { out.body = JSON.parse(data) } }
+    const run = i => i < handlers.length ? handlers[i](req, res, () => run(i + 1)) : (out.next = true)
+    await run(0)
     return out
   }
-  return { connection, webServer, entry, post, get mounted() { return !!handler }, get effects() { return effects } }
+  return { connection, webServer, entry, post, get mounted() { return handlers.length > 0 }, get effects() { return effects } }
 }
 
 async function ok(host, action, opts) {

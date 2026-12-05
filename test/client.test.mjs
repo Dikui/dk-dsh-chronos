@@ -37,7 +37,7 @@ function mount(respond = () => { throw new Error('Registration must not access c
     get: name => workspace && name === 'uiWorkspace' ? { openSession: sessionId => opened.push(sessionId) } : undefined,
     inject: (deps, fn) => { assert.deepEqual([...deps], ['sidebarRightTabs']); fn({ sidebarRightTabs: { register: tab => { reviewTab = tab } }, effect: f => f(), slots: { inject: (_slot, f) => f(), register: (options, _body) => slots.set(options.name, options) } }) },
     locale: {
-      register(ns, value) { assert.equal(ns, id); messages = value },
+      register(ns, value) { assert.ok([id, `${id}-chat-approval`].includes(ns)); if (ns === id) messages = value },
       bind(ns) { assert.equal(ns, id); return key => messages[language][key] },
     },
     slots: {
@@ -195,7 +195,7 @@ test('the pending card requests one pinned decision only after viewing changes a
 
 test('Chronos contributes one localized native navigation entry without touching configuration', () => {
   const { slots, messages, requests, setLanguage } = mount()
-  assert.deepEqual([...slots.keys()].sort(), ['main', 'sidebar.panellist', 'sidebar.right.pane.tab'])
+  assert.deepEqual([...slots.keys()].sort(), ['conversation.input.dock', 'main', 'sidebar.panellist', 'sidebar.right.pane.tab'])
   assert.equal(slots.get('main').key, id)
   assert.equal(slots.get('main').locale, id)
   const nav = slots.get('sidebar.panellist')
