@@ -35,18 +35,52 @@ function fixture(t, mergeMode = 'direct', isSessionWorking) {
     Object.assign(pr, { state: 'closed', sha: shaA }); return { merged: true, sha: shaA }
   }
   gh.openIssue(number, { title: 'report', author: 'reporter' })
+  const verdict = { classification: 'bug', reproduced: true, testsPassed: true, fixed: true, publicApiChanged: false, needsDecision: false, summary: 'Closes #777' }
   const make = (state = new StateStore(config.storageDir)) => new Chronos({ config, state, github: gh, isSessionWorking, git: new Git(), queue: new JobQueue(), logger: { info() {}, warn() {}, error() {} }, now: () => new Date(gh.clock), runSession: async ({ cwd }) => {
     const i = ++stats.runs
     writeFileSync(join(cwd, 'change'), `${i}`); git(cwd, 'add', 'change'); git(cwd, 'commit', '-qm', 'issue fix')
-    mkdirSync(join(cwd, '.chronos'), { recursive: true }); writeFileSync(join(cwd, '.chronos/result.json'), JSON.stringify({ classification: 'bug', reproduced: true, testsPassed: true, fixed: true, publicApiChanged: false, summary: 'Closes #777' }))
+    mkdirSync(join(cwd, '.chronos'), { recursive: true }); writeFileSync(join(cwd, '.chronos/result.json'), JSON.stringify(verdict))
     return { code: 0, sessionId: 'fixture-session' }
   } })
   const engine = make()
   const rec = (e = engine) => e.state.getIssue(repo.repo, number)
   const action = (name, e = engine) => e.reviewAction(repo, { number, action: name, revision: rec(e).revision }, 'local')
   const cycle = async (e = engine) => { await e.pollAll(); await e.queue.onIdle() }
-  return { root, bare, path, gh, repo, config, stats, engine, make, rec, action, cycle }
+  return { root, bare, path, gh, repo, config, stats, engine, make, rec, action, cycle, verdict }
 }
+
+test('feedback on a trusted feature goes through the worker and requires separate approval of its revision', async t => {
+  const { engine, repo, gh, bare, verdict, rec, action, cycle } = fixture(t)
+  repo.trustedAuthors.push('reporter')
+  const base = git(bare, 'rev-parse', 'main')
+  Object.assign(verdict, { classification: 'feature', publicApiChanged: true, reproduced: false, needsDecision: true, decisionReason: '保留旧接口吗？' })
+  await cycle()
+  assert.equal(rec().phase, 'needs-decision')
+  const first = rec(), note = '保留旧接口，并加回归测试。'
+  const run = engine.runSession
+  engine.runSession = async opts => {
+    assert.equal(opts.sessionId, first.sessionId); assert.equal(opts.cwd, first.worktree)
+    assert.match(opts.prompt, /按已受理的修改意见/); assert.ok(opts.prompt.includes(note))
+    Object.assign(verdict, { needsDecision: false, decisionReason: '' }); return run(opts)
+  }
+  assert.deepEqual(await engine.reviewAction(repo, { number, action: 'retry', revision: first.revision, note }, 'local'), { ok: true, action: 'retry', number })
+  await engine.queue.onIdle()
+  const proposal = rec()
+  assert.equal(proposal.phase, 'awaiting-approval'); assert.equal(proposal.review.verification.status, 'not-run')
+  assert.notEqual(proposal.revision, first.revision); assert.equal(git(bare, 'rev-parse', 'fix/issue-9'), proposal.review.headSha)
+  assert.equal(git(bare, 'rev-parse', 'main'), base); assert.equal(gh.issues.get(number).state, 'open'); assert.ok(!proposal.mergeReceipt)
+  await assert.rejects(engine.reviewAction(repo, { number, action: 'approve', revision: first.revision }, 'local'), { status: 409 })
+  await engine.queue.onIdle(); await action('approve')
+  assert.equal(rec().mergeReceipt.trigger, 'manual'); assert.equal(rec().mergeReceipt.headSha, proposal.review.headSha)
+})
+
+test('a test command leaving the revision dirty cannot produce a ready proposal', async t => {
+  const { engine, repo, rec, action, cycle } = fixture(t); await cycle()
+  repo.testCommand = 'fixture verification'
+  engine.runTests = async ({ cwd }) => { writeFileSync(join(cwd, 'new-untracked'), 'local change'); return { ok: true } }
+  await action('retry'); await engine.queue.onIdle()
+  assert.equal(rec().phase, 'needs-decision'); assert.match(rec().reasons.join(' '), /工作区有未提交的改动/)
+})
 
 for (const mismatch of ['merge SHA', 'target branch', 'merged flag']) test(`PR receipt requires final ${mismatch} evidence; restart never submits again`, async t => {
   const { gh, rec, stats, action, cycle, repo, engine, make } = fixture(t, 'pr')
@@ -80,7 +114,9 @@ test('PR body never requests early GitHub issue closure; recheck retargeting imm
 })
 
 for (const displaced of [false, true]) test(`restart during CLI retry ${displaced ? 'rejects a displaced' : 'preserves the prior'} publication anchor`, async t => {
-  const { root, bare, path, engine, rec, config, make, stats, action, cycle } = fixture(t); await cycle()
+  const { root, bare, path, engine, repo, rec, config, make, stats, action, cycle } = fixture(t); await cycle()
+  // Trusting the author now must not turn the accepted retry into approval on restart.
+  repo.trustedAuthors.push('reporter')
   const anchor = rec().review.headSha, snapshot = join(root, 'checkpoint'); mkdirSync(snapshot)
   // Capture the actual persisted working record before any new review exists.
   engine.runSession = async () => { copyFileSync(engine.state.path, join(snapshot, 'state.json')); throw new Error('fixture CLI halted') }
@@ -140,6 +176,13 @@ test('missing model credentials give the operator a safe reason to retry', async
   assert.match(rec().reviewFailure, /凭据|认证|鉴权/)
   const comment = gh.botComments(number).at(-1).body
   assert.ok(comment.includes(rec().reviewFailure)); assert.match(comment, /\/retry/); assert.doesNotMatch(comment, /fixture-secret/)
+})
+
+test('a busy original session has an actionable retry reason without leaking private exceptions', async t => {
+  const { engine, action, rec, cycle } = fixture(t); await cycle()
+  engine.runSession = async () => { throw Object.assign(new Error('fixture-secret'), { code: 'CHRONOS_SESSION_IN_USE' }) }
+  await action('retry'); await engine.queue.onIdle()
+  assert.equal(rec().phase, 'failed'); assert.equal(rec().reviewFailure, '原议题会话仍被占用，请先释放原会话再重试。')
 })
 
 test('private exception details never become reviewFailure', async t => {

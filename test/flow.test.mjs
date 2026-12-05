@@ -236,6 +236,7 @@ test('no result file or failing tests -> needs-decision with reasons', async () 
 test('startFrom=now ignores issues opened before the first poll; skip label honoured', async () => {
   const { c, gh } = setup({}, { startFrom: 'now' })
   gh.openIssue(7, { title: '[fix] old', author: 'me' })
+  gh.openIssue(17, { title: '[fix] also old', author: 'me' })
   gh.tick()
   await c.setupRepo(c.config.repos[0])
   await cycle(c)
@@ -245,8 +246,10 @@ test('startFrom=now ignores issues opened before the first poll; skip label hono
   assert.equal(gh.botComments(12).length, 0)
   // An explicit /retry from the owner picks up an old issue anyway.
   gh.userComment(7, 'me', '/retry')
+  gh.userComment(17, 'me', '/retry implement option A')
   await cycle(c)
   assert.ok(remoteHas('fix-7.txt'))
+  assert.equal(c.state.getIssue('me/proj', 17).phase, 'awaiting-approval', 'feedback is not approval even on first pickup')
 })
 
 test('pr mode: trusted fix goes through a PR that is merged via the API', async () => {
