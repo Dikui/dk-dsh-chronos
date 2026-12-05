@@ -77,9 +77,9 @@ test('the main panel opens the workspace session for a run', () => {
   assert.deepEqual(opened, ['session-11111111-2222-3333-4444-555555555555'])
 })
 
-test('a shell without the workspace service still registers the panel', () => {
+test('a shell without workspace navigation offers no open-session action', () => {
   const { slots } = mount(() => ({ json: snapshot }), false)
-  assert.doesNotThrow(() => slots.get('main').inject().openSession('session-11111111-2222-3333-4444-555555555555'))
+  assert.equal(slots.get('main').inject().openSession, undefined)
 })
 
 // small / spec — Repository overview combines progress without hiding unavailable counts.
@@ -122,6 +122,32 @@ test('Issue history loads the requested page for the selected repository', async
   const { api, requests } = mount(() => ({ json: history }))
   assert.deepEqual(await api.issues(entry.repo, 2), history)
   assert.deepEqual(requests, [{ action: 'issues', repo: entry.repo, page: 2 }])
+})
+
+// small / spec — Clicking an overview status keeps its repository scope and all of its constituent phases.
+for (const [group, phases] of Object.entries({ active: ['queued', 'working'], pending: ['awaiting-approval', 'needs-decision'], done: ['done'], failed: ['failed'] })) {
+  test(`The ${group} session list requests its selected scope and phases on every page`, async () => {
+    const { api, requests } = mount(query => ({ json: { ...query, pageCount: 2, records: [] } }))
+    for (const repo of [null, entry.repo]) {
+      for (const page of [1, 2]) {
+        assert.equal((await api.sessions(repo, group, page)).page, page)
+        assert.deepEqual(requests.at(-1), { action: 'issues', repo, phases, page })
+      }
+    }
+  })
+}
+
+test('Filtered session lists reject records outside the requested status or repository', async () => {
+  const row = { repo: entry.repo, number: 7, title: 'Fix', phase: 'queued', reason: '', author: '', updatedAt: null, issueUrl: '', sessionId: '' }
+  const page = { repo: entry.repo, phases: ['queued', 'working'], page: 1, pageCount: 1, records: [row] }
+  assert.deepEqual(await mount(() => ({ json: page })).api.sessions(entry.repo, 'active', 1), page)
+  for (const json of [{ ...page, repo: null }, { ...page, phases: ['done'] }, { ...page, phases: undefined },
+    { ...page, records: [{ ...row, phase: 'done' }] }, { ...page, records: [{ ...row, repo: 'other/repo' }] }]) {
+    const { api } = mount(() => ({ json }))
+    await assert.rejects(api.sessions(entry.repo, 'active', 1), /Invalid issue history/)
+  }
+  const { api } = mount(() => ({ json: { ...page, repo: null, records: [{ ...row, repo: undefined }] } }))
+  await assert.rejects(api.sessions(null, 'active', 1), /Invalid issue history/)
 })
 
 test('A repository subpage rejects foreign or invalid history rather than displaying an empty list', async () => {

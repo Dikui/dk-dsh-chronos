@@ -8,7 +8,7 @@ window.__ModuleLoader__.load({
     const messages = {
       en: {
         reviews: 'Chronos issues', reviewIntro: 'Review fixes and confirmed merges for this workspace.', pending: 'Needs attention', merged: 'Merged', noPending: 'No issues need a decision.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'Action not accepted. Refresh to check the current commit and waiting reason.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Action accepted.', reviewPaused: 'The watcher is not active.', approve: 'Approve merge', confirmApprove: 'Confirm merge', rerun: 'Retry issue', confirmRetry: 'Confirm retry', retryNote: 'Instructions for retry (optional)', retryIssueConfirm: 'Resume issue #{number} in its recorded session? The original worktree is reused.', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Reviewed commit', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Trusted author; automatic fix checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', noCommit: 'No reviewed changes to merge.', mergeHeld: 'Remote outcome is unknown. Approval and retry are locked to avoid a duplicate merge.', unavailable: 'Not recorded',
-        title: 'Chronos', repositories: 'Repositories', intro: 'Track issue counts by repository. Open issue history to see individual issues.',
+        title: 'Chronos', repositories: 'Repositories', intro: 'Select a status to see its sessions, or open a repository’s issue history to see all issues.',
         add: 'Add repository', edit: 'Edit settings', pause: 'Pause', enable: 'Enable', remove: 'Remove', refresh: 'Refresh', cancel: 'Cancel', backToRepos: 'Back to repositories', save: 'Save changes',
         loading: 'Loading repositories…', saving: 'Saving changes…', saved: 'Repository settings saved.', retry: 'Reload list',
         empty: 'No repositories configured', emptyHint: 'Add a repository that already has a local checkout. It will stay paused until you enable it.',
@@ -33,11 +33,12 @@ window.__ModuleLoader__.load({
         pollEvery: 'Every {seconds}s', lastPoll: 'Last poll {time}', notPolled: 'Not polled yet',
         phaseQueued: 'Queued', phaseWorking: 'Processing', phaseDone: 'Done', phaseActive: 'In progress', phasePending: 'Needs attention', allRepos: 'All repositories', issueCounts: 'Issues by status', countsUnavailable: 'Issue counts unavailable.',
         issueHistory: 'Issue history', noActivity: 'Chronos has not received any issues for this repository yet.', viewIssue: 'Open GitHub issue', openSession: 'Open session', untitled: 'Untitled',
+        sessions: 'Sessions', scopeAll: 'All repositories', sessionListTitle: '{scope} · {status} · Sessions', noMatchingIssues: 'No issues with this status in the selected repositories.', noSession: 'No linked session.', cannotOpenSession: 'Session navigation is unavailable in this window.',
         repoGone: 'This repository is no longer configured.', previous: 'Previous', next: 'Next', pageOf: 'Page {page} of {pages}',
       },
       zh: {
         reviews: 'Chronos 议题', reviewIntro: '查看当前工作区待处理的修复和已确认的合入记录。', pending: '待处理', merged: '已合入', noPending: '没有需要决定的议题。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '操作已受理。', reviewPaused: '监听器当前未运行。', approve: '批准合入', confirmApprove: '确认合入', rerun: '重试议题', confirmRetry: '确认重试', retryNote: '补充说明（可选）', retryIssueConfirm: '在原来的会话上继续处理议题 #{number}？会复用原工作树。', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '审核的提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '可信作者，修复满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '没有可批准合入的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受批准或重试。', unavailable: '未记录',
-        title: 'Chronos 议题自愈', repositories: '仓库', intro: '按仓库查看各状态的议题数量。打开「议题处理记录」可查看单个议题的进展。',
+        title: 'Chronos 议题自愈', repositories: '仓库', intro: '点击状态可查看关联会话；打开仓库的「议题处理记录」可查看全部议题。',
         add: '添加仓库', edit: '编辑配置', pause: '暂停', enable: '启用', remove: '移除', refresh: '刷新', cancel: '取消', backToRepos: '返回仓库列表', save: '保存更改',
         loading: '正在读取仓库…', saving: '正在保存更改…', saved: '仓库配置已保存。', retry: '重新加载列表',
         empty: '尚未配置仓库', emptyHint: '添加一个已检出到本地的仓库。新仓库默认暂停，需手动启用。',
@@ -62,6 +63,7 @@ window.__ModuleLoader__.load({
         pollEvery: '每 {seconds} 秒轮询', lastPoll: '上次轮询 {time}', notPolled: '尚未轮询',
         phaseQueued: '排队中', phaseWorking: '处理中', phaseDone: '已完成', phaseActive: '进行中', phasePending: '待处理', allRepos: '全部仓库合计', issueCounts: '各状态议题数', countsUnavailable: '议题统计暂不可用。',
         issueHistory: '议题处理记录', noActivity: 'Chronos 尚未收到此仓库的议题。', viewIssue: '打开 GitHub 议题', openSession: '打开会话', untitled: '未命名',
+        sessions: '会话列表', scopeAll: '全部仓库', sessionListTitle: '{scope} · {status} · 会话列表', noMatchingIssues: '所选范围内暂无此状态的议题。', noSession: '尚未关联会话。', cannotOpenSession: '当前窗口不支持打开会话。',
         repoGone: '此仓库已不在配置列表中。', previous: '上一页', next: '下一页', pageOf: '第 {page} 页，共 {pages} 页',
       },
     }
@@ -118,17 +120,18 @@ window.__ModuleLoader__.load({
 .dk-chronos .dc-dot[data-tone=warn] {background:var(--dsw-alias-state-warn-primary)}
 .dk-chronos .dc-dot[data-tone=error] {background:var(--dsw-alias-state-error-primary)}
 .dk-chronos .dc-strip-meta {display:flex; flex-wrap:wrap; gap:.2rem 1rem; color:var(--dsw-alias-label-secondary); font-size:12px}
-.dk-chronos dl.dc-counts {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0}
-.dk-chronos .dc-counts > div {min-width:0; padding:0 .85rem; border-inline-start:1px solid var(--dsw-alias-settings-card-stroke)}
-.dk-chronos .dc-counts > div:first-child {width:auto; padding-inline-start:0; border-inline-start:0}
-.dk-chronos .dc-counts dt {font-size:12px; overflow-wrap:normal; word-break:normal}
-.dk-chronos .dc-counts dd {margin-top:.2rem; font-size:21px; line-height:1.25; font-weight:600; font-variant-numeric:tabular-nums}
-.dk-chronos .dc-counts [data-active=false] dd,.dk-chronos .dc-counts [data-tone=done] dd {color:var(--dsw-alias-label-secondary); font-weight:500}
-.dk-chronos .dc-strip-total .dc-counts dd {font-size:18px}
-.dk-chronos .dc-counts [data-active=true][data-tone=working] dd {color:var(--dsw-alias-state-business-primary)}
-.dk-chronos .dc-counts [data-active=true][data-tone=warning] dd {color:var(--dsw-alias-state-warn-primary)}
-.dk-chronos .dc-counts [data-active=true][data-tone=failed] dd {color:var(--dsw-alias-state-error-primary)}
-.dk-chronos .dc-counts [data-active=true][data-tone=done] dd {color:var(--dsw-alias-state-success-primary)}
+.dk-chronos .dc-counts {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0}
+.dk-chronos .dc-counts > div {min-width:0; padding:0 .65rem; border-inline-start:1px solid var(--dsw-alias-settings-card-stroke)}
+.dk-chronos .dc-counts > div:first-child {padding-inline-start:0; border-inline-start:0}
+.dk-chronos .dc-count-button {display:grid; gap:.2rem; width:100%; padding:.12rem .25rem; text-align:start; border:0; background:transparent}
+.dk-chronos .dc-count-label {font-size:12px; color:var(--dsw-alias-label-secondary)}
+.dk-chronos .dc-count-value {font-size:21px; line-height:1.25; font-weight:600; font-variant-numeric:tabular-nums}
+.dk-chronos .dc-count-button[data-active=false] .dc-count-value {color:var(--dsw-alias-label-secondary); font-weight:500}
+.dk-chronos .dc-strip-total .dc-count-value {font-size:18px}
+.dk-chronos [data-active=true][data-tone=working] .dc-count-value {color:var(--dsw-alias-state-business-primary)}
+.dk-chronos [data-active=true][data-tone=warning] .dc-count-value {color:var(--dsw-alias-state-warn-primary)}
+.dk-chronos [data-active=true][data-tone=failed] .dc-count-value {color:var(--dsw-alias-state-error-primary)}
+.dk-chronos [data-active=true][data-tone=done] .dc-count-value {color:var(--dsw-alias-state-success-primary)}
 .dk-chronos .dc-repositories {gap:0; overflow:hidden; border:1px solid var(--dsw-alias-settings-card-stroke); border-radius:var(--dsw-radius-md); background:var(--dsw-alias-settings-card-fill)}
 .dk-chronos .dc-repositories > .dc-repo {padding:1.15rem 1.2rem; border:0; border-radius:0; background:transparent}
 .dk-chronos .dc-repositories > .dc-repo + .dc-repo {border-top:1px solid var(--dsw-alias-settings-card-stroke)}
@@ -183,10 +186,12 @@ window.__ModuleLoader__.load({
         && Object.values(repos).every(r => !!r && typeof r === 'object' && typeof r.paused === 'boolean')
     }
 
-    function issuePage(data, repo) {
-      if (data?.repo !== repo || !Number.isSafeInteger(data.page) || data.page < 1
+    function issuePage(data, { repo, phases }) {
+      if (data?.repo !== repo || (phases && (!Array.isArray(data.phases) || data.phases.length !== phases.length
+        || !phases.every(phase => data.phases.includes(phase)))) || !Number.isSafeInteger(data.page) || data.page < 1
         || !Number.isSafeInteger(data.pageCount) || data.pageCount < data.page || !Array.isArray(data.records)
         || !data.records.every(rec => Number.isSafeInteger(rec?.number) && rec.number > 0 && typeof rec.title === 'string'
+          && (!phases || (typeof rec.repo === 'string' && rec.repo.length > 0 && (repo === null || rec.repo === repo) && phases.includes(rec.phase)))
           && phaseNames.includes(rec.phase) && typeof rec.author === 'string' && typeof rec.reason === 'string'
           && typeof rec.sessionId === 'string' && (rec.revision === undefined || typeof rec.revision === 'string')
           && typeof rec.issueUrl === 'string' && (!rec.issueUrl || rec.issueUrl.startsWith('https://'))
@@ -206,7 +211,7 @@ window.__ModuleLoader__.load({
         if (data?.ok !== true || data.action !== 'retry' || !Number.isSafeInteger(data.number) || data.number < 1) throw new Error('Invalid retry response')
         return data
       }
-      if (payload.action === 'issues') return issuePage(data, payload.repo)
+      if (payload.action === 'issues') return issuePage(data, payload)
       if (typeof data?.revision !== 'string' || !Array.isArray(data.repos) || !data.repos.every(r =>
         typeof r?.repo === 'string' && typeof r.path === 'string' && typeof r.baseBranch === 'string' && modes.includes(r.mergeMode) && typeof r.enabled === 'boolean')) throw new Error()
       if (data.status !== undefined && !validStatus(data.status)) delete data.status
@@ -233,6 +238,10 @@ window.__ModuleLoader__.load({
     const repositories = {
       list: signal => request({ action: 'list' }, signal),
       issues: (repo, page, signal) => request({ action: 'issues', repo, page }, signal),
+      sessions: (repo, groupKey, page, signal) => {
+        const { phases } = issueSummaryGroups.find(group => group.key === groupKey)
+        return request({ action: 'issues', repo, phases, page }, signal)
+      },
       models: signal => request({ action: 'models' }, signal),
       retry: (repo, number, revision, note, signal) => request({ action: 'retry', repo, number, revision, note }, signal),
       save(action, fields, revision, signal) {
@@ -272,16 +281,19 @@ window.__ModuleLoader__.load({
     const summarizeIssues = (counts = {}) => Object.fromEntries(issueSummaryGroups.map(({ key, phases }) =>
       [key, issueSummary(phases.map(phase => counts[phase]))]))
 
-    function IssueCounts({ counts, t, label }) {
-      const values = summarizeIssues(counts)
-      return h('dl', { className: 'dc-counts', 'aria-label': label }, issueSummaryGroups.map(({ key, label: text, tone }) => {
-        const value = values[key]
-        return h('div', { key, 'data-active': value > 0, 'data-tone': tone }, h('dt', null, t(text)),
-          h('dd', { 'aria-label': value === null ? `${t(text)}: ${t('countsUnavailable')}` : undefined }, value ?? '—'))
+    function IssueCounts({ counts, t, scope, disabled, onSelect }) {
+      const values = summarizeIssues(counts ?? {})
+      return h('div', { className: 'dc-counts', role: 'group', 'aria-label': `${scope} · ${t('issueCounts')}` }, issueSummaryGroups.map(group => {
+        const value = values[group.key], status = t(group.label)
+        return h('div', { key: group.key }, h('button', { type: 'button', className: 'dc-count-button', disabled: disabled || value === null,
+          'data-active': value > 0, 'data-tone': group.tone, 'aria-label': `${t('sessionListTitle', { scope, status })}: ${value ?? t('countsUnavailable')}`,
+          onClick: e => onSelect(group, e.currentTarget) },
+        h('span', { className: 'dc-count-label' }, status, value !== null && h('span', { 'aria-hidden': true }, ' →')),
+        h('span', { className: 'dc-count-value' }, value ?? '—')))
       }))
     }
 
-    function StatusStrip({ status, repos, t }) {
+    function StatusStrip({ status, repos, t, open, disabled }) {
       if (!status) return null
       // Sum only configured rows and known values from the same snapshot.
       const totals = Object.fromEntries(phaseNames.map(phase =>
@@ -296,27 +308,28 @@ window.__ModuleLoader__.load({
             status.intervalSec && h('span', null, t('pollEvery', { seconds: String(status.intervalSec) })),
             h('span', null, status.lastPollAt ? t('lastPoll', { time: new Date(status.lastPollAt).toLocaleTimeString() }) : t('notPolled')))),
         repos.length > 0 && h('div', { className: 'dc-strip-total' }, h('strong', null, t('allRepos')),
-          h(IssueCounts, { counts: totals, t, label: t('allRepos') })),
+          h(IssueCounts, { counts: totals, t, scope: t('scopeAll'), disabled, onSelect: (group, button) => open('issueHistory', null, button, group) })),
         status.error && h('p', { className: 'dc-strip-error', role: 'status' }, status.error))
     }
 
-    function IssueRecords({ records, t, openSession, retry }) {
-      if (!records.length) return h('p', { className: 'dc-caption' }, t('noActivity'))
-      return h('ul', { className: 'dc-list' }, records.map(rec => h('li', { key: rec.number, className: 'dc-card' },
+    function IssueRecords({ records, t, openSession, retry, filtered, showRepo }) {
+      if (!records.length) return h('p', { className: 'dc-caption', role: 'status' }, t(filtered ? 'noMatchingIssues' : 'noActivity'))
+      return h('ul', { className: 'dc-list' }, records.map(rec => h('li', { key: `${rec.repo ?? ''}#${rec.number}`, className: 'dc-card' },
         h('div', { className: 'dc-record-head' },
           h('span', { className: 'dc-badge', 'data-phase': rec.phase }, t(phaseKey(rec.phase))),
-          h('h3', { className: 'dc-record-title' }, `#${rec.number} · ${rec.title || t('untitled')}`)),
+          h('h3', { className: 'dc-record-title' }, `${showRepo ? `${rec.repo} ` : ''}#${rec.number} · ${rec.title || t('untitled')}`)),
         h('div', { className: 'dc-record-meta' },
           rec.updatedAt && h('time', { dateTime: rec.updatedAt }, new Date(rec.updatedAt).toLocaleString()),
           rec.author && h('span', null, rec.author),
           rec.reason && h('span', { className: 'dc-reason' }, rec.reason)),
         h('div', { className: 'dc-controls' },
-          rec.issueUrl && h('a', { className: 'dc-link', href: rec.issueUrl, target: '_blank', rel: 'noopener noreferrer' }, t('viewIssue')),
           rec.sessionId && openSession && h(Button, { onClick: () => openSession(rec.sessionId) }, t('openSession')),
+          filtered && (!rec.sessionId || !openSession) && h('span', { className: 'dc-caption' }, t(rec.sessionId ? 'cannotOpenSession' : 'noSession')),
+          rec.issueUrl && h('a', { className: 'dc-link', href: rec.issueUrl, target: '_blank', rel: 'noopener noreferrer' }, t('viewIssue')),
           retry && rec.phase === 'failed' && rec.revision && rec.sessionId && h(Button, { danger: true, onClick: () => retry(rec) }, t('rerun'))))))
     }
 
-    function IssueHistory({ repo, repositories, t, openSession, back }) {
+    function IssueHistory({ repo, group, repositories, t, openSession, back }) {
       const [data, setData] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(true)
       const [retryAsk, setRetryAsk] = useState(null), [retryBusy, setRetryBusy] = useState(false), [retryFeedback, setRetryFeedback] = useState('')
       const heading = useRef(null), pending = useRef(null), page = useRef(1)
@@ -326,14 +339,14 @@ window.__ModuleLoader__.load({
         const ctl = new AbortController(); pending.current = ctl; page.current = number
         if (!silent) { setBusy(true); setError('') }
         try {
-          const result = await repositories.issues(repo, number, ctl.signal)
+          const result = group ? await repositories.sessions(repo, group.key, number, ctl.signal) : await repositories.issues(repo, number, ctl.signal)
           if (!ctl.signal.aborted) { page.current = result.page; setData(result); setError('') }
         } catch (err) {
           if (!ctl.signal.aborted) { setData(null); setError(err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : 'reviewFailed') }
         } finally {
           if (pending.current === ctl) { pending.current = null; setBusy(false) }
         }
-      }, [repositories, repo])
+      }, [repositories, repo, group])
       useEffect(() => {
         void load(1)
         return () => { pending.current?.abort(); pending.current = null }
@@ -369,8 +382,8 @@ window.__ModuleLoader__.load({
       }
       return h('div', { className: 'dc-issues' },
         h(Button, { onClick: back }, h('span', { 'aria-hidden': true }, '← '), t('backToRepos')),
-        h('h1', { ref: heading, tabIndex: -1 }, repo),
-        h('div', { className: 'dc-bar' }, h('h2', null, t('issueHistory')),
+        h('h1', { ref: heading, tabIndex: -1 }, group ? `${repo ?? t('scopeAll')} · ${t(group.label)}` : repo),
+        h('div', { className: 'dc-bar' }, h('h2', null, t(group ? 'sessions' : 'issueHistory')),
           h(Button, { disabled: busy, onClick: () => load(page.current) }, t('refresh'))),
         retryFeedback && h('p', { className: 'dc-alert', role: retryFeedback === 'submitted' ? 'status' : 'alert' }, t(retryFeedback)),
         retryAsk && h('div', { className: 'dc-alert' },
@@ -381,7 +394,7 @@ window.__ModuleLoader__.load({
             h(Button, { disabled: retryBusy, onClick: () => setRetryAsk(null) }, t('cancel')),
             h(Button, { primary: true, disabled: retryBusy, onClick: submitRetry }, t('confirmRetry')))),
         busy && h('p', { role: 'status' }, t('loadingReviews')), error && h('p', { className: 'dc-alert', role: 'alert' }, t(error)),
-        data && h(IssueRecords, { records: data.records, t, openSession, retry: askRetry }),
+        data && h(IssueRecords, { records: data.records, t, openSession, filtered: !!group, showRepo: repo === null, retry: group ? null : askRetry }),
         data?.pageCount > 1 && h('div', { className: 'dc-controls dc-pager' },
           h(Button, { disabled: busy || data.page === 1, onClick: () => load(data.page - 1) }, t('previous')),
           h('span', { role: 'status' }, t('pageOf', { page: String(data.page), pages: String(data.pageCount) })),
@@ -398,7 +411,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dc-badge', 'data-enabled': row.enabled }, t(row.enabled ? 'enabled' : 'paused'))),
           h(Button, { className: 'dc-quiet dc-history', disabled, 'aria-label': `${t('issueHistory')} · ${row.repo}`,
             onClick: e => open('issueHistory', row, e.currentTarget) }, t('issueHistory'), h('span', { 'aria-hidden': true }, '↗'))),
-        h(IssueCounts, { counts, t, label: `${row.repo} · ${t('issueCounts')}` }),
+        h(IssueCounts, { counts, t, scope: row.repo, disabled, onSelect: (group, button) => open('issueHistory', row, button, group) }),
         h('div', { className: 'dc-controls dc-repo-actions' },
           action('edit', 'dc-quiet'), action(row.enabled ? 'pause' : 'enable', 'dc-quiet'), action('remove', 'dc-quiet dc-danger')))
     }
@@ -609,8 +622,8 @@ window.__ModuleLoader__.load({
           target?.focus(); origin.current = null
         }
       }, [view])
-      const open = (action, row, button) => {
-        origin.current = button; setNotice(''); setError(null); setView({ action, row })
+      const open = (action, row, button, group) => {
+        origin.current = button; setNotice(''); setError(null); setView({ action, row, group })
       }
       const cancel = () => {
         if (!error?.reload) setError(null)
@@ -627,7 +640,7 @@ window.__ModuleLoader__.load({
         view?.action !== 'issueHistory' && h('p', { className: 'dc-intro dc-caption' }, t('intro')),
         h('p', { className: 'dc-status', role: 'status' }, busy || notice ? t(busy || notice) : ''),
         h('div', { hidden: !!view },
-          snapshot?.status && h(StatusStrip, { status: snapshot.status, repos: snapshot.repos, t }),
+          snapshot?.status && h(StatusStrip, { status: snapshot.status, repos: snapshot.repos, t, open, disabled }),
           h('div', { className: 'dc-bar' }, h('h2', null, t('repositories'), snapshot && ` · ${snapshot.repos.length}`),
             h('div', { className: 'dc-controls' },
               !error?.reload && h(Button, { disabled: !!busy, onClick: () => run('list') }, t('refresh')),
@@ -638,7 +651,7 @@ window.__ModuleLoader__.load({
           })))
             : h('div', { className: 'dc-card dc-stack' }, h('h3', null, t('empty')), h('p', { className: 'dc-caption' }, t('emptyHint'))))),
         view && (view.action === 'issueHistory'
-          ? h(IssueHistory, { key: view.row.repo, repo: view.row.repo, repositories, t, openSession, back: cancel })
+          ? h(IssueHistory, { repo: view.row?.repo ?? null, group: view.group, repositories, t, openSession, back: cancel })
           : h(Editor, { view, t, repositories, busy: !!busy, blocked: !!error?.reload, feedback, cancel, submit: (action, fields) => run(action, fields, snapshot.revision) }))))
     }
 
@@ -650,8 +663,9 @@ window.__ModuleLoader__.load({
         const t = ctx.locale.bind(ID)
         // The workspace service owns session navigation; when it is not mounted
         // the link is simply not offered.
-        const openSession = sessionId => {
-          try { ctx.get('uiWorkspace')?.openSession?.(sessionId) } catch { /* no workspace service in this shell */ }
+        const panelProps = () => {
+          const workspace = ctx.get('uiWorkspace')
+          return { repositories, summarizeIssues, openSession: workspace?.openSession?.bind(workspace) }
         }
         ctx.inject(['sidebarRightTabs'], right => {
           const id = `${ID}.reviews`, title = () => t('reviews')
@@ -659,7 +673,7 @@ window.__ModuleLoader__.load({
           right.slots.inject('sidebar.right.pane.tab', () => right.slots.register({ name: 'sidebar.right.pane.tab', key: id, locale: ID,
             inject: sessionId => ({ reviews: sessionReviews(sessionId) }) }, ReviewPanel))
         })
-        ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: ID, locale: ID, inject: () => ({ repositories, openSession, summarizeIssues }) }, Panel))
+        ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: ID, locale: ID, inject: panelProps }, Panel))
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: ID, order: 30, locale: ID, label: () => t('title') }, Icon))
       },
     }

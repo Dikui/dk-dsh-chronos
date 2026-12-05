@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { test } from 'node:test'
 import { PanelError, registerManagement } from '../lib/management.js'
+import { buildIssuePage } from '../lib/status.js'
 const route = '/api/dk-dsh-chronos/repos'
 const selection = { provider: 'alpha', model: 'shared', reasoningEffort: 'high' }
 const settings = { path: resolve('checkout'), baseBranch: 'release/1.0', mergeMode: 'pr', modelSelection: selection }
@@ -116,6 +117,16 @@ test('issue queries require an exact repository name and a positive safe integer
   const host = fixture({ repos: [addValue] }), query = { action: 'issues', repo: addValue.repo, page: 1 }
   for (const fields of [{ page: undefined }, { page: 0 }, { page: -1 }, { page: 1.5 }, { page: '2' },
     { page: Number.MAX_SAFE_INTEGER + 1 }, { repo: '../x' }, { repo: null }, { revision: 'unused' }]) {
+    assert.equal((await host.post({ ...query, ...fields })).status, 400, JSON.stringify(fields))
+  }
+})
+
+test('filtered issue queries require distinct known phases and no extra fields', async () => {
+  const host = fixture({ repos: [addValue] }), query = { action: 'issues', repo: null, page: 1, phases: ['working'] }
+  for (const phases of [null, 'working', {}, [], [null], [3], ['Working'], ['done', 'other'], ['failed', 'failed']]) {
+    assert.equal((await host.post({ ...query, phases })).status, 400, JSON.stringify(phases))
+  }
+  for (const fields of [{ repo: undefined }, { repo: '../x' }, { repo: [] }, { page: '1' }, { page: 0 }, { sessionId: '' }]) {
     assert.equal((await host.post({ ...query, ...fields })).status, 400, JSON.stringify(fields))
   }
 })
@@ -277,7 +288,8 @@ test('only the authenticated local browser can read or mutate repository setting
   ]
   for (const [name, setup, opts] of denied) {
     const host = fixture(raw); setup?.(host)
-    for (const action of [{ action: 'list' }, { action: 'models' }, { action: 'issues', repo: addValue.repo, page: 1 }, { action: 'remove', repo: addValue.repo, revision }]) {
+    for (const action of [{ action: 'list' }, { action: 'models' }, { action: 'issues', repo: addValue.repo, page: 1 },
+      { action: 'issues', repo: null, page: 1, phases: ['working'] }, { action: 'remove', repo: addValue.repo, revision }]) {
       const { status, body, headers } = await host.post(action, opts)
       assert.equal(status, 403, name); assert.deepEqual(Object.keys(body), ['error'], name)
       assert.equal(headers['cache-control'], 'no-store', name); assert.equal(headers['access-control-allow-origin'], undefined, name)
@@ -351,13 +363,70 @@ test('repository issue pages read all records in update order without exposing r
   assert.equal((await host.post(query(repo, 1))).status, 404)
 })
 
+// Status drill-down (small/spec): the editor can change before the watcher is reloaded.
+test('all-repository drill-down uses only the current editor roster, including newly added paused repos', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'chronos-roster-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const repo = 'team/old', added = 'team/new', row = repo => ({ ...addValue, repo, enabled: false })
+  const issues = { 1: { number: 1, phase: 'failed' } }
+  writeFileSync(join(dir, 'state.json'), JSON.stringify({ repos: { [repo]: { issues }, [added]: { issues } } }))
+  const host = fixture({ storageDir: dir, repos: [row(repo)] }, { apply: (await loadHost()).apply })
+  host.entry.options.config.repos = [row(added)]
+  const query = { action: 'issues', repo: null, page: 1, phases: ['failed'] }
+  assert.deepEqual((await ok(host, query)).records.map(r => r.repo), [added])
+  assert.equal((await host.post({ ...query, repo })).status, 404)
+  host.entry.options.config.repos = []
+  assert.deepEqual(await ok(host, query), { repo: null, phases: ['failed'], page: 1, pageCount: 1, records: [] })
+})
+
+// Replace only live queue/state observations; filter the same public issue projection.
+test('phase filters match live queue overrides without crossing repository boundaries', () => {
+  const repo = 'team/live', other = 'team/other', config = { repos: [{ repo }, { repo: other }] }
+  const engine = { state: { records: () => [1, 2, 3].map(number => ({ number, phase: 'failed' })) },
+    queue: { active: [`${repo}#1`], pending: [{ key: `${repo}#1` }, { key: `${repo}#2` }, { key: `${other}#3` }] } }
+  const page = (name, phases) => buildIssuePage({ config, watcher: { engine } }, name, 1, phases, [repo, other]).records
+  assert.deepEqual(page(null, ['working', 'queued']).map(r => [r.repo, r.number, r.phase]),
+    [[repo, 2, 'queued'], [repo, 1, 'working'], [other, 3, 'queued']])
+  assert.deepEqual(page(repo, ['failed']).map(r => r.number), [3])
+})
+
+// Status drill-down (small/spec): use only the read route and a synthetic, paused host.
+test('filtered issue pages combine all matching records before global pagination', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'chronos-filter-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const a = 'team/a', z = 'team/z', path = join(dir, 'state.json')
+  const issues = {}
+  for (let number = 1; number <= 52; number++) issues[number] = { number, phase: number <= 26 ? 'failed' : 'done',
+    updatedAt: new Date(Date.UTC(2026, 0, number)).toISOString(), transcript: 'private contents' }
+  // Same instant as z#26, expressed with an offset. A tie uses repo then descending issue number.
+  const tied = { updatedAt: '2026-01-25T19:00:00-05:00' }
+  const saved = JSON.stringify({ repos: { [z]: { issues }, [a]: { issues: {
+    1: { ...tied, number: 1, phase: 'needs-decision' }, 2: { ...tied, number: 2, phase: 'failed', sessionId: '' },
+  } } } }); writeFileSync(path, saved)
+  const raw = { storageDir: dir, repos: [z, a].map(repo => ({ ...addValue, repo, enabled: false })) }
+  const host = fixture(raw, { apply: (await loadHost()).apply, rejectSave: true })
+  const phases = ['failed', 'needs-decision'], query = { action: 'issues', repo: null, phases, page: 1 }
+  const first = await ok(host, query)
+  assert.deepEqual(Object.keys(first).sort(), ['page', 'pageCount', 'phases', 'records', 'repo'])
+  assert.deepEqual([first.repo, first.phases, first.page, first.pageCount], [null, phases, 1, 2])
+  assert.deepEqual(first.records.map(r => [r.repo, r.number]), [[a, 2], [a, 1], ...Array.from({ length: 23 }, (_, i) => [z, 26 - i])])
+  assert.equal(first.records[0].sessionId, ''); assert.equal(first.records[1].sessionId, '')
+  assert.doesNotMatch(JSON.stringify(first), /private contents|transcript/)
+  const last = await ok(host, { ...query, page: Number.MAX_SAFE_INTEGER })
+  assert.equal(last.page, 2); assert.deepEqual(last.records.map(r => [r.repo, r.number]), [[z, 3], [z, 2], [z, 1]])
+  const single = await ok(host, { ...query, repo: a, phases: ['needs-decision'] })
+  assert.deepEqual(single, { repo: a, phases: ['needs-decision'], page: 1, pageCount: 1, records: [first.records[1]] })
+  assert.deepEqual(await ok(host, { ...query, phases: ['working'] }), { repo: null, phases: ['working'], page: 1, pageCount: 1, records: [] })
+  assert.deepEqual(host.entry.options.config, raw); assert.equal(readFileSync(path, 'utf8'), saved)
+})
+
 test('unreadable issue state returns 503 rather than a successful empty page or private details', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'chronos-pages-bad-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
   writeFileSync(join(dir, 'state.json'), 'private invalid state')
   const host = fixture({ storageDir: dir, repos: [{ ...addValue, enabled: false }] }, { apply: (await loadHost()).apply })
-  const response = await host.post({ action: 'issues', repo: addValue.repo, page: 1 })
-  assert.equal(response.status, 503); assert.deepEqual(Object.keys(response.body), ['error'])
-  assert.doesNotMatch(response.body.error, /private|chronos-pages-bad/)
+  for (const fields of [{ repo: addValue.repo }, { repo: addValue.repo, phases: ['done'] }, { repo: null, phases: ['failed'] }]) {
+    const response = await host.post({ action: 'issues', page: 1, ...fields })
+    assert.equal(response.status, 503); assert.deepEqual(Object.keys(response.body), ['error'])
+    assert.doesNotMatch(response.body.error, /private|chronos-pages-bad/)
+  }
   assert.equal((await host.post({ action: 'issues', repo: 'team/removed', page: 1 })).status, 404)
   assert.equal((await ok(host, { action: 'list' })).repos[0].repo, addValue.repo)
 })
