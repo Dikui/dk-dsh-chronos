@@ -461,6 +461,99 @@ test('a stale pinned request keeps its text and requires viewing the replacement
   assert.deepEqual(card.requests.filter(p=>p.action==='instruction').map(p=>[p.note,p.headSha,p.baseSha]), [[note,pins.headSha,pins.baseSha],[note,pins.headSha,current.baseSha]])
 })
 
+// small / spec — Use the existing nonvisual main-slot host to exercise the global
+// mode controls. The fake owner endpoint records every action, including reloads.
+const modeSnapshot = (selected = 'legacy', available = true, reason = 'ready', explicit = true) =>
+  ({ ...snapshot, executionMode: { selected, available, reason, explicit } })
+async function modePanel(respond, lang = 'en') {
+  const ui = componentHost(), m = mount(respond, true, ui.react), props = m.slots.get('main').inject()
+  const t = (key, args = {}) => m.messages[lang][key].replace(/\{(\w+)\}/g, (_, k) => args[k])
+  let nodes
+  const render = async () => { nodes = await ui.render(m.components.get('main'), { ...props, t }) }
+  const button = label => nodes.find(n => n.type === 'button' && n.props.children.flat(Infinity).includes(label))?.props
+  const click = async label => { const b = button(label); assert.ok(b && !b.disabled, label); b.onClick({}); await render() }
+  const select = () => nodes.find(n => n.type === 'select' && n.props.children.flat(Infinity).some(c => c?.props?.value === 'pstack'))?.props
+  await render()
+  return { requests: m.requests, render, button, click, select,
+    choose: async mode => { select().onChange({ target: { value: mode } }); await render() },
+    option: mode => nodes.find(n => n.type === 'option' && n.props.value === mode)?.props,
+    text: (role) => nodes.filter(n => !role || n.props.role === role).flatMap(n => n.props.children.flat(Infinity)).filter(s => typeof s === 'string').join(' '),
+  }
+}
+
+test('the repository overview alone offers the localized global mode when supported by the host', async () => {
+  for (const [lang, heading, edit] of [['en', 'Task execution mode', 'Edit settings'], ['zh', '任务执行模式', '编辑配置']]) {
+    const panel = await modePanel(p => ({ json: p.action === 'models' ? { routes: [], partial: false } : modeSnapshot() }), lang)
+    assert.ok(panel.text().includes(heading)); assert.equal(panel.select()?.value, 'legacy')
+    assert.equal(panel.option('legacy').children[0], lang === 'zh' ? '标准' : 'Standard')
+    assert.equal(panel.option('pstack').children[0], 'Pstack')
+    await panel.click(edit); assert.ok(!panel.select()); assert.ok(!panel.text().includes(heading))
+  }
+  const old = await modePanel(() => ({ json: snapshot }))
+  assert.ok(!old.select()); assert.ok(old.button('Edit settings'))
+})
+
+test('saving a global mode refreshes it before confirming the explicit selection', async () => {
+  for (const choice of ['legacy', 'pstack']) {
+    let state = modeSnapshot('legacy', true, 'ready', false)
+    const panel = await modePanel(p => {
+      if (p.action === 'set-mode') state = { ...modeSnapshot(p.mode), revision: 'new' }
+      return { json: state }
+    })
+    assert.match(panel.text(), /per-repository execution modes still apply/)
+    await panel.choose(choice); await panel.click('Save mode')
+    assert.deepEqual(panel.requests, [{ action: 'list' }, { action: 'set-mode', revision: 'abc', mode: choice }, { action: 'list' }])
+    assert.equal(panel.select().value, choice); assert.equal(panel.button('Save mode').disabled, true)
+    assert.match(panel.text('status'), /Task execution mode saved/)
+  }
+})
+
+test('an unavailable Pstack explains why but permits returning to Standard', async () => {
+  let state = modeSnapshot('pstack', false, 'model_unavailable')
+  const panel = await modePanel(p => {
+    if (p.action === 'set-mode') state = { ...modeSnapshot('legacy', false, 'model_unavailable'), revision: 'new' }
+    return { json: state }
+  }, 'zh')
+  assert.equal(panel.option('pstack').disabled, true); assert.match(panel.text('status'), /后台模型不可用/)
+  await panel.choose('legacy'); await panel.click('保存模式')
+  assert.deepEqual(panel.requests[1], { action: 'set-mode', mode: 'legacy', revision: 'abc' })
+  state = modeSnapshot('legacy', true)
+  await panel.click('重新检测'); assert.equal(panel.option('pstack').disabled, false)
+  assert.match(panel.text('status'), /Pstack 已就绪/); assert.deepEqual(panel.requests.slice(2), [{ action: 'list' }, { action: 'list' }])
+})
+
+test('unconfirmed mode saves never announce success or replay the change', async () => {
+  const before = modeSnapshot(), after = modeSnapshot('pstack')
+  for (const [save, reread] of [
+    [{ status: 409, json: {} }], [{ status: 503, json: {} }], [{ json: before }], [{ json: snapshot }],
+    [{ json: modeSnapshot('pstack', true, 'ready', false) }], [{ json: after }, { json: before }], [{ json: after }, { status: 500, json: {} }],
+  ]) {
+    let saving = false
+    const panel = await modePanel(p => {
+      if (p.action === 'set-mode') { saving = true; return save }
+      return saving && reread ? reread : { json: before }
+    })
+    await panel.choose('pstack'); await panel.click('Save mode')
+    assert.match(panel.text('alert'), /[Rr]echeck/, JSON.stringify([save, reread])); assert.doesNotMatch(panel.text('status'), /saved/i)
+    assert.equal(panel.button('Save mode').disabled, true)
+    await panel.click('Recheck availability'); assert.equal(panel.requests.filter(p => p.action === 'set-mode').length, 1)
+  }
+})
+
+test('a slow background list cannot swallow a mode save or roll back its refreshed result', async () => {
+  let finishRead, state = modeSnapshot('legacy'), reads = 0
+  const panel = await modePanel(p => {
+    if (p.action === 'models') return { json: { routes: [], partial: false } }
+    if (p.action === 'list' && ++reads === 2) return { json: new Promise(resolve => { finishRead = resolve }) }
+    if (p.action === 'set-mode') state = { ...modeSnapshot(p.mode), revision: 'new' }
+    return { json: state }
+  })
+  await panel.click('Edit settings'); await panel.click('Back to repositories') // starts a silent list
+  await panel.choose('pstack'); await panel.click('Save mode'); finishRead(modeSnapshot('legacy')); await panel.render()
+  assert.deepEqual(panel.requests.slice(-2), [{ action: 'set-mode', revision: 'abc', mode: 'pstack' }, { action: 'list' }])
+  assert.equal(panel.select().value, 'pstack'); assert.match(panel.text('status'), /Task execution mode saved/)
+})
+
 // small / spec — Formatted reports are data, not markup. Discard malformed formatting, not the issue.
 test('a broken or unsafe report falls back to plain text without losing the decision card', async () => {
   const review = {phase:'needs-decision', summary:'plain report', reasons:['Choose a format'], hasCommits:false, headSha:'', target:'main', canInstruct:false, canDiff:false, agentTest:'unknown', verification:'not-run', verificationSha:''}

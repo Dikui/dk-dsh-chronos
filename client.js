@@ -22,6 +22,19 @@ window.__ModuleLoader__.load({
         decisionHint: 'Describe everything you want the original session to do…',
         title: 'Chronos', repositories: 'Repositories', intro: 'Select a status or open a repository to review changes and send instructions to an issue session.',
         add: 'Add repository', edit: 'Edit settings', pause: 'Pause', enable: 'Enable', remove: 'Remove', refresh: 'Refresh', cancel: 'Cancel', backToRepos: 'Back to repositories', save: 'Save changes',
+        executionMode: 'Task execution mode', standardMode: 'Standard', saveMode: 'Save mode', modeSaved: 'Task execution mode saved.',
+        modeRefused: 'The mode change was not accepted. Recheck availability and review the current setting before trying again.',
+        modeUncertain: 'The saved mode could not be confirmed. Recheck availability before trying again.',
+        currentMode: 'Saved mode: {mode}', recheckMode: 'Recheck availability', modeReady: 'Pstack is ready.',
+        modeUnavailable: 'Pstack is not ready. Recheck availability after verifying the background service.',
+        pstack_unavailable: 'Pstack is not ready: no trusted Pstack installation was found.',
+        runner_unavailable: 'Pstack is not ready: the background DSH launcher or its configuration is unavailable.',
+        model_unavailable: 'Pstack is not ready: the background model or its authorization is unavailable.',
+        unsafe_paths: 'Pstack is not ready: repository and control directories are not safely isolated.',
+        endpoint_unavailable: 'Pstack is not ready: the local control endpoint or task ledger is unavailable.',
+        probe_failed: 'Pstack is not ready: the background control check did not pass.',
+        modeScope: 'Applies to new issues across all repositories. Existing tasks, approval rules and model selections stay unchanged.',
+        modeInherited: 'No global mode has been saved. Existing per-repository execution modes still apply.',
         loading: 'Loading repositories…', saving: 'Saving changes…', saved: 'Repository settings saved.', retry: 'Reload list',
         empty: 'No repositories configured', emptyHint: 'Add a repository that already has a local checkout. It will stay paused until you enable it.',
         enabled: 'Enabled', paused: 'Paused', repo: 'GitHub repository (owner/name)', path: 'Local checkout path', baseBranch: 'Base branch', mergeMode: 'Merge mode',
@@ -64,6 +77,19 @@ window.__ModuleLoader__.load({
         decisionHint: '写下希望原会话如何处理这个议题，可包含条件或多项要求…',
         title: 'Chronos 议题自愈', repositories: '仓库', intro: '选择状态或打开仓库，即可查看改动并向议题会话发送审批要求。',
         add: '添加仓库', edit: '编辑配置', pause: '暂停', enable: '启用', remove: '移除', refresh: '刷新', cancel: '取消', backToRepos: '返回仓库列表', save: '保存更改',
+        executionMode: '任务执行模式', standardMode: '标准', saveMode: '保存模式', modeSaved: '任务执行模式已保存。',
+        modeRefused: '此次模式更改未获受理。请重新检测并核对当前设置后再试。',
+        modeUncertain: '无法确认模式是否已保存。请先重新检测，再决定是否重试。',
+        currentMode: '已保存的模式：{mode}', recheckMode: '重新检测', modeReady: 'Pstack 已就绪。',
+        modeUnavailable: 'Pstack 未就绪。请检查后台服务后重新检测。',
+        pstack_unavailable: 'Pstack 未就绪：未检测到可信的 Pstack 安装。',
+        runner_unavailable: 'Pstack 未就绪：后台 DSH 启动器或其配置不可用。',
+        model_unavailable: 'Pstack 未就绪：后台模型不可用，或尚未获得授权。',
+        unsafe_paths: 'Pstack 未就绪：仓库目录与控制目录未安全隔离。',
+        endpoint_unavailable: 'Pstack 未就绪：本地控制端点或任务记录不可用。',
+        probe_failed: 'Pstack 未就绪：后台控制检查未通过。',
+        modeScope: '适用于所有仓库的新议题。现有任务、仓库审批规则和模型选择保持不变。',
+        modeInherited: '尚未保存全局模式；已有的逐仓执行模式仍然有效。',
         loading: '正在读取仓库…', saving: '正在保存更改…', saved: '仓库配置已保存。', retry: '重新加载列表',
         empty: '尚未配置仓库', emptyHint: '添加一个已检出到本地的仓库。新仓库默认暂停，需手动启用。',
         enabled: '已启用', paused: '已暂停', repo: 'GitHub 仓库（owner/name）', path: '本地检出路径', baseBranch: '基线分支', mergeMode: '合入方式',
@@ -316,8 +342,14 @@ window.__ModuleLoader__.load({
       if (typeof data?.revision !== 'string' || !Array.isArray(data.repos) || !data.repos.every(r =>
         typeof r?.repo === 'string' && typeof r.path === 'string' && typeof r.baseBranch === 'string' && modes.includes(r.mergeMode) && typeof r.enabled === 'boolean')) throw new Error()
       if (data.status !== undefined && !validStatus(data.status)) delete data.status
+      const mode = data.executionMode
+      if (mode !== undefined && (!['pstack', 'legacy'].includes(mode?.selected) || typeof mode.available !== 'boolean'
+        || typeof mode.reason !== 'string' || typeof mode.explicit !== 'boolean')) delete data.executionMode
+      if (payload.action === 'set-mode' && !confirmsMode(data, payload.mode)) throw new Error('Unconfirmed execution mode')
       return data
     }
+
+    const confirmsMode = (snapshot, mode) => snapshot.executionMode?.selected === mode && snapshot.executionMode?.explicit === true
 
     function modelCatalog(data) {
       if (typeof data?.partial !== 'boolean' || !Array.isArray(data.routes) || !data.routes.every(r =>
@@ -364,6 +396,7 @@ window.__ModuleLoader__.load({
         return data
       },
       save(action, fields, revision, signal) {
+        if (action === 'set-mode') return request({ action, revision, mode: fields.mode }, signal)
         const { repo, path, baseBranch, mergeMode } = fields
         if (action === 'add' || action === 'edit') {
           const { provider, model, reasoningEffort } = fields.modelSelection
@@ -670,6 +703,26 @@ window.__ModuleLoader__.load({
           h(Button, { disabled: locked || data.page === data.pageCount, onClick: () => load(data.page + 1) }, t('next'))))
     }
 
+    // Backend reasons are stable codes, not displayable diagnostics or paths.
+    const modeReasons = new Set(['pstack_unavailable', 'runner_unavailable', 'model_unavailable', 'unsafe_paths', 'endpoint_unavailable', 'probe_failed'])
+    function ExecutionMode({ mode, revision, t, disabled, busy, submit, recheck }) {
+      const [draft, setDraft] = useState(null)
+      // Do not silently rebase a choice onto a revision received by polling.
+      const choice = draft?.revision === revision ? draft.choice : mode.selected
+      const canSave = !disabled && (!mode.explicit || choice !== mode.selected) && (choice === 'legacy' || (choice === 'pstack' && mode.available))
+      const readiness = mode.available ? 'modeReady' : modeReasons.has(mode.reason) ? mode.reason : 'modeUnavailable'
+      return h('section', { className: 'dc-card', 'aria-labelledby': 'dc-execution-mode' },
+        h('h2', { id: 'dc-execution-mode' }, t('executionMode')),
+        h('p', { className: 'dc-caption', id: 'dc-mode-scope' }, t('modeScope')),
+        h('p', null, mode.explicit ? t('currentMode', { mode: mode.selected === 'legacy' ? t('standardMode') : 'Pstack' }) : t('modeInherited')),
+        h('select', { value: choice, disabled, 'aria-labelledby': 'dc-execution-mode', 'aria-describedby': 'dc-mode-scope dc-mode-readiness',
+          onChange: e => setDraft({ choice: e.target.value, revision }) },
+          h('option', { value: 'legacy' }, t('standardMode')), h('option', { value: 'pstack', disabled: !mode.available }, 'Pstack')),
+        h('p', { role: 'status', id: 'dc-mode-readiness' }, t(readiness)),
+        h('div', { className: 'dc-controls' }, h(Button, { primary: true, disabled: !canSave,
+          onClick: () => { if (canSave) submit(choice) } }, t('saveMode')), h(Button, { disabled: busy, onClick: recheck }, t('recheckMode'))))
+    }
+
     function RepositoryCard({ row, counts, t, open, disabled }) {
       const action = (name, className) => h(Button, {
         key: name, className, disabled, 'aria-label': `${t(name)} · ${row.repo}`, onClick: e => open(name, row, e.currentTarget),
@@ -864,26 +917,38 @@ window.__ModuleLoader__.load({
       const pending = useRef(null), origin = useRef(null), addButton = useRef(null), reloadButton = useRef(null), root = useRef(null)
       useEffect(() => { root.current?.scrollTo?.({ top: 0 }) }, [view])
       const run = useCallback(async (action, fields, revision, silent = false) => {
-        if (pending.current) return
+        // User actions take precedence over read-only polling, never over another write.
+        if (pending.current) {
+          if (silent || !pending.current.silent) return
+          pending.current.ctl.abort()
+        }
         const ctl = new AbortController()
-        pending.current = ctl
-        const list = action === 'list'
-        let changed = false
+        pending.current = { ctl, silent }
+        const list = action === 'list', savingMode = action === 'set-mode'
+        let changed = false, acknowledged = false
         if (!silent) { setBusy(list ? 'loading' : 'saving'); setNotice(''); setError(null) }
         try {
-          const result = list ? await repositories.list(ctl.signal) : await repositories.save(action, fields, revision, ctl.signal)
+          let result = list ? await repositories.list(ctl.signal) : await repositories.save(action, fields, revision, ctl.signal)
+          if (savingMode && !ctl.signal.aborted) {
+            acknowledged = true
+            result = await repositories.list(ctl.signal)
+            if (!confirmsMode(result, fields.mode)) throw new Error('Unconfirmed execution mode')
+          }
           if (!ctl.signal.aborted) {
             setSnapshot(result)
-            changed = !list
-            if (!silent) { setView(null); setNotice(list ? '' : 'saved') }
+            changed = !list && !savingMode
+            if (!silent) { setView(null); setNotice(list ? '' : savingMode ? 'modeSaved' : 'saved') }
           }
         } catch (e) {
-          if (!ctl.signal.aborted && !silent) {
+          if (!ctl.signal.aborted && savingMode) {
+            const key = acknowledged || !e.status || e.status >= 500 ? 'modeUncertain' : e.status === 403 ? 'localOnly' : 'modeRefused'
+            setError({ key, reload: true })
+          } else if (!ctl.signal.aborted && !silent) {
             const key = e.status === 403 ? 'localOnly' : e.status === 409 ? 'stale' : list ? 'failed' : !e.status || e.status >= 500 ? 'uncertain' : 'rejected'
             setError({ key, detail: e.status && key !== 'stale' && key !== 'localOnly' ? e.message : '', reload: list || key !== 'rejected' })
           }
         } finally {
-          if (pending.current === ctl) { pending.current = null; setBusy('') }
+          if (pending.current?.ctl === ctl) { pending.current = null; setBusy('') }
         }
         // A settings mutation answers with settings only: follow it with one
         // silent list so the watcher strip and the per-repository counts show
@@ -892,7 +957,7 @@ window.__ModuleLoader__.load({
       }, [repositories])
       useEffect(() => {
         void run('list')
-        return () => { pending.current?.abort(); pending.current = null }
+        return () => { pending.current?.ctl.abort(); pending.current = null }
       }, [run])
       // Poll while the list is idle. A window that was hidden while the state
       // changed refreshes as soon as it is visible again: showing the state
@@ -933,6 +998,8 @@ window.__ModuleLoader__.load({
         view?.action !== 'issueHistory' && h('p', { className: 'dc-intro dc-caption' }, t('intro')),
         h('p', { className: 'dc-status', role: 'status' }, busy || notice ? t(busy || notice) : ''),
         h('div', { hidden: !!view },
+          !view && snapshot?.executionMode && h(ExecutionMode, { mode: snapshot.executionMode, revision: snapshot.revision, t, disabled,
+            busy: !!busy, recheck: () => run('list'), submit: mode => run('set-mode', { mode }, snapshot.revision) }),
           snapshot?.status && h(StatusStrip, { status: snapshot.status, repos: snapshot.repos, t, open, disabled }),
           h('div', { className: 'dc-bar' }, h('h2', null, t('repositories'), snapshot && ` · ${snapshot.repos.length}`),
             h('div', { className: 'dc-controls' },
