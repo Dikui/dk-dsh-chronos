@@ -1,0 +1,926 @@
+{
+  "description": "01–06 为同一调用序列；alt 为相互独立的替代场景，负例只测试单条消息形状。路径、模型、SHA 和证据均为虚构联调数据。",
+  "cases": [
+    {
+      "name": "01-start",
+      "schemaValid": true,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "op": "start",
+        "runId": "example-42-r1",
+        "task": {
+          "issue": {
+            "repo": "example/widget",
+            "number": 42,
+            "title": "空输入会抛错",
+            "body": "parse(\"\") 应返回空列表。"
+          },
+          "target": {
+            "checkout": "/example/widget",
+            "worktree": "/example/worktrees/widget/issue-42",
+            "branch": "fix/issue-42",
+            "baseBranch": "main",
+            "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "plan": "先复现空输入，再修复并验证。",
+          "acceptance": [
+            "parse(\"\") 返回空列表",
+            "常规输入仍可解析"
+          ],
+          "modelSelection": {
+            "provider": "example",
+            "model": "solver"
+          },
+          "checks": [
+            {
+              "id": "unit",
+              "argv": [
+                "npm",
+                "test"
+              ]
+            }
+          ],
+          "review": "solver",
+          "deadlineMs": 4102444800000
+        }
+      }
+    },
+    {
+      "name": "02-receipt",
+      "schemaValid": true,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 0,
+        "state": "accepted",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": null
+      }
+    },
+    {
+      "name": "03-get",
+      "schemaValid": true,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "op": "get",
+        "runId": "example-42-r1"
+      }
+    },
+    {
+      "name": "04-running",
+      "schemaValid": true,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 1,
+        "state": "running",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": {
+          "sessionRef": "session-author-1",
+          "confirmedModel": {
+            "provider": "example",
+            "model": "solver"
+          }
+        }
+      }
+    },
+    {
+      "name": "05-candidate",
+      "schemaValid": true,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 2,
+        "state": "finished",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": {
+          "sessionRef": "session-author-1",
+          "confirmedModel": {
+            "provider": "example",
+            "model": "solver"
+          }
+        },
+        "result": {
+          "status": "candidate_ready",
+          "summary": "修正空输入的返回值，保留非空行为。",
+          "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "classification": "bug",
+          "reproduction": {
+            "status": "reproduced",
+            "detail": "修复前 parse empty 用例抛出异常。"
+          },
+          "publicApiChanged": false,
+          "acceptanceEvidence": [
+            "parse empty 断言空列表。",
+            "parse word 断言原列表。"
+          ],
+          "checks": [
+            {
+              "id": "unit",
+              "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "exitCode": 0,
+              "detail": "parse empty 和 parse word 两项在干净候选上通过。"
+            }
+          ],
+          "review": {
+            "status": "passed",
+            "reviewerRef": "session-reviewer-1",
+            "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "detail": "核对空输入分支与旧用例，没有阻塞问题。"
+          }
+        }
+      }
+    },
+    {
+      "name": "06-start-ci-followup",
+      "schemaValid": true,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "op": "start",
+        "runId": "example-42-r2",
+        "task": {
+          "issue": {
+            "repo": "example/widget",
+            "number": 42,
+            "title": "空输入会抛错",
+            "body": "parse(\"\") 应返回空列表。"
+          },
+          "target": {
+            "checkout": "/example/widget",
+            "worktree": "/example/worktrees/widget/issue-42",
+            "branch": "fix/issue-42",
+            "baseBranch": "main",
+            "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "startHeadSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "plan": "保留现有修复，新增 Windows 行尾回归。",
+          "acceptance": [
+            "原验收仍通过",
+            "Windows 行尾回归用例通过"
+          ],
+          "modelSelection": {
+            "provider": "example",
+            "model": "solver"
+          },
+          "checks": [
+            {
+              "id": "unit",
+              "argv": [
+                "npm",
+                "test"
+              ]
+            }
+          ],
+          "review": "solver",
+          "deadlineMs": 4102444800000,
+          "followUp": {
+            "parentRunId": "example-42-r1",
+            "source": "ci",
+            "note": "CI 的 Windows 作业失败；请修复行尾处理。"
+          }
+        }
+      }
+    },
+    {
+      "name": "alt-no-change",
+      "schemaValid": true,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 2,
+        "state": "finished",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": {
+          "sessionRef": "session-author-1",
+          "confirmedModel": {
+            "provider": "example",
+            "model": "solver"
+          }
+        },
+        "result": {
+          "status": "no_change",
+          "reason": "already_satisfied",
+          "summary": "原版本已满足要求。",
+          "evidence": "原始 HEAD 的 parse empty 用例通过；HEAD 未变化。"
+        }
+      }
+    },
+    {
+      "name": "alt-needs-input",
+      "schemaValid": true,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 2,
+        "state": "finished",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": {
+          "sessionRef": "session-author-1",
+          "confirmedModel": {
+            "provider": "example",
+            "model": "solver"
+          }
+        },
+        "result": {
+          "status": "needs_input",
+          "summary": "空输入与空白字符串的处理尚不明确。",
+          "question": "请维护者确认：仅空串返回 []，还是纯空格也返回 []？"
+        }
+      }
+    },
+    {
+      "name": "alt-check-failed",
+      "schemaValid": true,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 2,
+        "state": "finished",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": {
+          "sessionRef": "session-author-1",
+          "confirmedModel": {
+            "provider": "example",
+            "model": "solver"
+          }
+        },
+        "result": {
+          "status": "failed",
+          "code": "check_failed",
+          "retryable": false,
+          "summary": "unit 退出 1：parse empty 断言未通过。",
+          "checkId": "unit",
+          "exitCode": 1
+        }
+      }
+    },
+    {
+      "name": "alt-cancel",
+      "schemaValid": true,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "op": "cancel",
+        "runId": "example-42-r1"
+      }
+    },
+    {
+      "name": "alt-stopping",
+      "schemaValid": true,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 2,
+        "state": "stopping",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": {
+          "sessionRef": "session-author-1",
+          "confirmedModel": {
+            "provider": "example",
+            "model": "solver"
+          }
+        }
+      }
+    },
+    {
+      "name": "alt-cancelled",
+      "schemaValid": true,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 3,
+        "state": "finished",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": {
+          "sessionRef": "session-author-1",
+          "confirmedModel": {
+            "provider": "example",
+            "model": "solver"
+          }
+        },
+        "result": {
+          "status": "failed",
+          "code": "cancelled",
+          "retryable": false,
+          "summary": "维护者请求取消，所有执行进程已停止。"
+        }
+      }
+    },
+    {
+      "name": "alt-id-conflict",
+      "schemaValid": true,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "error",
+        "runId": "example-42-r1",
+        "code": "id_conflict",
+        "message": "同一 runId 的内容不一致。"
+      }
+    },
+    {
+      "name": "alt-not-found",
+      "schemaValid": true,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "error",
+        "runId": "example-42-r1",
+        "code": "not_found",
+        "message": "未找到此轮派工。"
+      }
+    },
+    {
+      "name": "alt-unparseable-id",
+      "schemaValid": true,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "error",
+        "runId": null,
+        "code": "invalid_request",
+        "message": "无法解析 runId。"
+      }
+    },
+    {
+      "name": "unknown-version",
+      "schemaValid": false,
+      "message": {
+        "protocol": "issue-solver/v2",
+        "op": "get",
+        "runId": "example-42-r1"
+      }
+    },
+    {
+      "name": "start-without-task",
+      "schemaValid": false,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "op": "start",
+        "runId": "example-42-r1"
+      }
+    },
+    {
+      "name": "get-with-task",
+      "schemaValid": false,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "op": "get",
+        "runId": "example-42-r1",
+        "task": {
+          "issue": {
+            "repo": "example/widget",
+            "number": 42,
+            "title": "空输入会抛错",
+            "body": "parse(\"\") 应返回空列表。"
+          },
+          "target": {
+            "checkout": "/example/widget",
+            "worktree": "/example/worktrees/widget/issue-42",
+            "branch": "fix/issue-42",
+            "baseBranch": "main",
+            "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "plan": "先复现空输入，再修复并验证。",
+          "acceptance": [
+            "parse(\"\") 返回空列表",
+            "常规输入仍可解析"
+          ],
+          "modelSelection": {
+            "provider": "example",
+            "model": "solver"
+          },
+          "checks": [
+            {
+              "id": "unit",
+              "argv": [
+                "npm",
+                "test"
+              ]
+            }
+          ],
+          "review": "solver",
+          "deadlineMs": 4102444800000
+        }
+      }
+    },
+    {
+      "name": "running-with-result",
+      "schemaValid": false,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 1,
+        "state": "running",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": {
+          "sessionRef": "session-author-1",
+          "confirmedModel": {
+            "provider": "example",
+            "model": "solver"
+          }
+        },
+        "result": {
+          "status": "candidate_ready",
+          "summary": "修正空输入的返回值，保留非空行为。",
+          "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "classification": "bug",
+          "reproduction": {
+            "status": "reproduced",
+            "detail": "修复前 parse empty 用例抛出异常。"
+          },
+          "publicApiChanged": false,
+          "acceptanceEvidence": [
+            "parse empty 断言空列表。",
+            "parse word 断言原列表。"
+          ],
+          "checks": [
+            {
+              "id": "unit",
+              "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "exitCode": 0,
+              "detail": "parse empty 和 parse word 两项在干净候选上通过。"
+            }
+          ],
+          "review": {
+            "status": "passed",
+            "reviewerRef": "session-reviewer-1",
+            "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "detail": "核对空输入分支与旧用例，没有阻塞问题。"
+          }
+        }
+      }
+    },
+    {
+      "name": "finished-without-result",
+      "schemaValid": false,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 1,
+        "state": "finished",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": {
+          "sessionRef": "session-author-1",
+          "confirmedModel": {
+            "provider": "example",
+            "model": "solver"
+          }
+        }
+      }
+    },
+    {
+      "name": "unrecognized-outcome",
+      "schemaValid": false,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 2,
+        "state": "finished",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": {
+          "sessionRef": "session-author-1",
+          "confirmedModel": {
+            "provider": "example",
+            "model": "solver"
+          }
+        },
+        "result": {
+          "status": "done"
+        }
+      }
+    },
+    {
+      "name": "candidate-short-sha",
+      "schemaValid": false,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 2,
+        "state": "finished",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": {
+          "sessionRef": "session-author-1",
+          "confirmedModel": {
+            "provider": "example",
+            "model": "solver"
+          }
+        },
+        "result": {
+          "status": "candidate_ready",
+          "summary": "修正空输入的返回值，保留非空行为。",
+          "headSha": "abc123",
+          "classification": "bug",
+          "reproduction": {
+            "status": "reproduced",
+            "detail": "修复前 parse empty 用例抛出异常。"
+          },
+          "publicApiChanged": false,
+          "acceptanceEvidence": [
+            "parse empty 断言空列表。",
+            "parse word 断言原列表。"
+          ],
+          "checks": [
+            {
+              "id": "unit",
+              "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "exitCode": 0,
+              "detail": "parse empty 和 parse word 两项在干净候选上通过。"
+            }
+          ],
+          "review": {
+            "status": "passed",
+            "reviewerRef": "session-reviewer-1",
+            "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "detail": "核对空输入分支与旧用例，没有阻塞问题。"
+          }
+        }
+      }
+    },
+    {
+      "name": "candidate-red-check",
+      "schemaValid": false,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 2,
+        "state": "finished",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": {
+          "sessionRef": "session-author-1",
+          "confirmedModel": {
+            "provider": "example",
+            "model": "solver"
+          }
+        },
+        "result": {
+          "status": "candidate_ready",
+          "summary": "修正空输入的返回值，保留非空行为。",
+          "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "classification": "bug",
+          "reproduction": {
+            "status": "reproduced",
+            "detail": "修复前 parse empty 用例抛出异常。"
+          },
+          "publicApiChanged": false,
+          "acceptanceEvidence": [
+            "parse empty 断言空列表。",
+            "parse word 断言原列表。"
+          ],
+          "checks": [
+            {
+              "id": "unit",
+              "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "exitCode": 1,
+              "detail": "parse empty 和 parse word 两项在干净候选上通过。"
+            }
+          ],
+          "review": {
+            "status": "passed",
+            "reviewerRef": "session-reviewer-1",
+            "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "detail": "核对空输入分支与旧用例，没有阻塞问题。"
+          }
+        }
+      }
+    },
+    {
+      "name": "candidate-with-approval",
+      "schemaValid": false,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 2,
+        "state": "finished",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": {
+          "sessionRef": "session-author-1",
+          "confirmedModel": {
+            "provider": "example",
+            "model": "solver"
+          }
+        },
+        "result": {
+          "status": "candidate_ready",
+          "summary": "修正空输入的返回值，保留非空行为。",
+          "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "classification": "bug",
+          "reproduction": {
+            "status": "reproduced",
+            "detail": "修复前 parse empty 用例抛出异常。"
+          },
+          "publicApiChanged": false,
+          "acceptanceEvidence": [
+            "parse empty 断言空列表。",
+            "parse word 断言原列表。"
+          ],
+          "checks": [
+            {
+              "id": "unit",
+              "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "exitCode": 0,
+              "detail": "parse empty 和 parse word 两项在干净候选上通过。"
+            }
+          ],
+          "review": {
+            "status": "passed",
+            "reviewerRef": "session-reviewer-1",
+            "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "detail": "核对空输入分支与旧用例，没有阻塞问题。"
+          },
+          "mergeRequest": true
+        }
+      }
+    },
+    {
+      "name": "no-change-without-evidence",
+      "schemaValid": false,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 2,
+        "state": "finished",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": {
+          "sessionRef": "session-author-1",
+          "confirmedModel": {
+            "provider": "example",
+            "model": "solver"
+          }
+        },
+        "result": {
+          "status": "no_change",
+          "reason": "answered",
+          "summary": "已答。"
+        }
+      }
+    },
+    {
+      "name": "needs-input-without-question",
+      "schemaValid": false,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 2,
+        "state": "finished",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": {
+          "sessionRef": "session-author-1",
+          "confirmedModel": {
+            "provider": "example",
+            "model": "solver"
+          }
+        },
+        "result": {
+          "status": "needs_input",
+          "summary": "有疑问。"
+        }
+      }
+    },
+    {
+      "name": "failed-check-without-exit",
+      "schemaValid": false,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 2,
+        "state": "finished",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": {
+          "sessionRef": "session-author-1",
+          "confirmedModel": {
+            "provider": "example",
+            "model": "solver"
+          }
+        },
+        "result": {
+          "status": "failed",
+          "code": "check_failed",
+          "summary": "检查失败。",
+          "checkId": "unit",
+          "retryable": false
+        }
+      }
+    },
+    {
+      "name": "empty-acceptance",
+      "schemaValid": false,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "op": "start",
+        "runId": "example-42-r1",
+        "task": {
+          "issue": {
+            "repo": "example/widget",
+            "number": 42,
+            "title": "空输入会抛错",
+            "body": "parse(\"\") 应返回空列表。"
+          },
+          "target": {
+            "checkout": "/example/widget",
+            "worktree": "/example/worktrees/widget/issue-42",
+            "branch": "fix/issue-42",
+            "baseBranch": "main",
+            "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "plan": "先复现空输入，再修复并验证。",
+          "acceptance": [],
+          "modelSelection": {
+            "provider": "example",
+            "model": "solver"
+          },
+          "checks": [
+            {
+              "id": "unit",
+              "argv": [
+                "npm",
+                "test"
+              ]
+            }
+          ],
+          "review": "solver",
+          "deadlineMs": 4102444800000
+        }
+      }
+    },
+    {
+      "name": "cancel-with-command",
+      "schemaValid": false,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "op": "cancel",
+        "runId": "example-42-r1",
+        "command": "stop everything"
+      }
+    },
+    {
+      "name": "release-is-not-solver-result",
+      "schemaValid": false,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 2,
+        "state": "finished",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": {
+          "sessionRef": "session-author-1",
+          "confirmedModel": {
+            "provider": "example",
+            "model": "solver"
+          }
+        },
+        "result": {
+          "status": "released"
+        }
+      }
+    },
+    {
+      "name": "candidate-without-execution-proof",
+      "schemaValid": false,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 2,
+        "state": "finished",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": null,
+        "result": {
+          "status": "candidate_ready",
+          "summary": "修正空输入的返回值，保留非空行为。",
+          "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "classification": "bug",
+          "reproduction": {
+            "status": "reproduced",
+            "detail": "修复前 parse empty 用例抛出异常。"
+          },
+          "publicApiChanged": false,
+          "acceptanceEvidence": [
+            "parse empty 断言空列表。",
+            "parse word 断言原列表。"
+          ],
+          "checks": [
+            {
+              "id": "unit",
+              "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "exitCode": 0,
+              "detail": "parse empty 和 parse word 两项在干净候选上通过。"
+            }
+          ],
+          "review": {
+            "status": "passed",
+            "reviewerRef": "session-reviewer-1",
+            "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "detail": "核对空输入分支与旧用例，没有阻塞问题。"
+          }
+        }
+      }
+    },
+    {
+      "name": "accepted-nonzero-revision",
+      "schemaValid": false,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 9,
+        "state": "accepted",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": null
+      }
+    },
+    {
+      "name": "bug-reproduction-not-applicable",
+      "schemaValid": false,
+      "message": {
+        "protocol": "issue-solver/v1",
+        "kind": "snapshot",
+        "runId": "example-42-r1",
+        "revision": 2,
+        "state": "finished",
+        "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "execution": {
+          "sessionRef": "session-author-1",
+          "confirmedModel": {
+            "provider": "example",
+            "model": "solver"
+          }
+        },
+        "result": {
+          "status": "candidate_ready",
+          "summary": "修正空输入的返回值，保留非空行为。",
+          "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "classification": "bug",
+          "reproduction": {
+            "status": "not_applicable",
+            "detail": "修复前 parse empty 用例抛出异常。"
+          },
+          "publicApiChanged": false,
+          "acceptanceEvidence": [
+            "parse empty 断言空列表。",
+            "parse word 断言原列表。"
+          ],
+          "checks": [
+            {
+              "id": "unit",
+              "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "exitCode": 0,
+              "detail": "parse empty 和 parse word 两项在干净候选上通过。"
+            }
+          ],
+          "review": {
+            "status": "passed",
+            "reviewerRef": "session-reviewer-1",
+            "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "detail": "核对空输入分支与旧用例，没有阻塞问题。"
+          }
+        }
+      }
+    }
+  ]
+}

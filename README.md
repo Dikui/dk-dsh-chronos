@@ -2,6 +2,8 @@
 
 DeepSeek Harness 插件：监控 GitHub 仓库的 issue。新 issue 出现时，在对应的本地仓库里开一个独立 worktree，拉起 dsh 会话分诊、复现、修复和验证，再按规则自动合入，或者等待你处理。
 
+> 接口设计（尚未实现）：[Chronos 调用 Helm Issue Solver 的 v1 协议、消息格式与联调样例](./docs/issue-solver/v1/README.md)。以下说明仍描述当前运行方式。
+
 ## 处理流程
 
 ```

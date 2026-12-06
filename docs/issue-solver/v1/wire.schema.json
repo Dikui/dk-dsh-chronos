@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:chronos:issue-solver:v1:wire",
+  "title": "Chronos ↔ Helm issue-solver/v1",
+  "oneOf": [{ "$ref": "#/$defs/request" }, { "$ref": "#/$defs/snapshot" }, { "$ref": "#/$defs/error" }],
+  "$defs": {
+    "protocol": { "const": "issue-solver/v1" },
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
+    "sha": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" },
+    "text": { "type": "string", "minLength": 1, "maxLength": 65536 },
+    "short": { "type": "string", "minLength": 1, "maxLength": 4096 },
+    "uint": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "model": {
+      "type": "object", "additionalProperties": false, "required": ["provider", "model"],
+      "properties": { "provider": { "$ref": "#/$defs/short" }, "model": { "$ref": "#/$defs/short" }, "reasoningEffort": { "$ref": "#/$defs/short" } }
+    },
+    "issue": {
+      "type": "object", "additionalProperties": false, "required": ["repo", "number", "title", "body"],
+      "properties": {
+        "repo": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", "maxLength": 256 },
+        "number": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }, "title": { "$ref": "#/$defs/short" },
+        "body": { "type": "string", "maxLength": 65536 }, "context": { "$ref": "#/$defs/text" }
+      }
+    },
+    "target": {
+      "type": "object", "additionalProperties": false, "required": ["checkout", "worktree", "branch", "baseBranch", "baseSha", "startHeadSha"],
+      "properties": {
+        "checkout": { "$ref": "#/$defs/short" }, "worktree": { "$ref": "#/$defs/short" }, "branch": { "$ref": "#/$defs/short" }, "baseBranch": { "$ref": "#/$defs/short" },
+        "baseSha": { "$ref": "#/$defs/sha" }, "startHeadSha": { "$ref": "#/$defs/sha" }
+      }
+    },
+    "checkSpec": {
+      "type": "object", "additionalProperties": false, "required": ["id", "argv"],
+      "properties": { "id": { "$ref": "#/$defs/id" }, "argv": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "type": "string", "maxLength": 4096 } } }
+    },
+    "followUp": {
+      "type": "object", "additionalProperties": false, "required": ["parentRunId", "source", "note"],
+      "properties": { "parentRunId": { "$ref": "#/$defs/id" }, "source": { "enum": ["maintainer", "ci", "retry"] }, "note": { "$ref": "#/$defs/text" } }
+    },
+    "task": {
+      "type": "object", "additionalProperties": false,
+      "required": ["issue", "target", "plan", "acceptance", "modelSelection", "checks", "review", "deadlineMs"],
+      "properties": {
+        "issue": { "$ref": "#/$defs/issue" }, "target": { "$ref": "#/$defs/target" }, "plan": { "$ref": "#/$defs/text" },
+        "acceptance": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "$ref": "#/$defs/short" } },
+        "modelSelection": { "$ref": "#/$defs/model" }, "checks": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/checkSpec" } },
+        "review": { "enum": ["solver", "downstream"] }, "deadlineMs": { "$ref": "#/$defs/uint" }, "followUp": { "$ref": "#/$defs/followUp" }
+      }
+    },
+    "request": {
+      "type": "object", "additionalProperties": false, "required": ["protocol", "op", "runId"],
+      "properties": { "protocol": { "$ref": "#/$defs/protocol" }, "op": { "enum": ["start", "get", "cancel"] }, "runId": { "$ref": "#/$defs/id" }, "task": { "$ref": "#/$defs/task" } },
+      "if": { "properties": { "op": { "const": "start" } } }, "then": { "properties": { "task": true }, "required": ["task"] }, "else": { "not": { "properties": { "task": true }, "required": ["task"] } }
+    },
+    "execution": {
+      "type": "object", "additionalProperties": false, "required": ["sessionRef", "confirmedModel"],
+      "properties": { "sessionRef": { "$ref": "#/$defs/id" }, "confirmedModel": { "$ref": "#/$defs/model" } }
+    },
+    "checkEvidence": {
+      "type": "object", "additionalProperties": false, "required": ["id", "headSha", "exitCode", "detail"],
+      "properties": { "id": { "$ref": "#/$defs/id" }, "headSha": { "$ref": "#/$defs/sha" }, "exitCode": { "type": "integer", "const": 0 }, "detail": { "$ref": "#/$defs/short" } }
+    },
+    "reviewEvidence": {
+      "oneOf": [
+        { "type": "object", "additionalProperties": false, "required": ["status"], "properties": { "status": { "const": "not_run" } } },
+        { "type": "object", "additionalProperties": false, "required": ["status", "reviewerRef", "baseSha", "headSha", "detail"],
+          "properties": { "status": { "const": "passed" }, "reviewerRef": { "$ref": "#/$defs/id" }, "baseSha": { "$ref": "#/$defs/sha" }, "headSha": { "$ref": "#/$defs/sha" }, "detail": { "$ref": "#/$defs/short" } } }
+      ]
+    },
+    "candidate": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "summary", "headSha", "classification", "reproduction", "publicApiChanged", "acceptanceEvidence", "checks", "review"],
+      "properties": {
+        "status": { "const": "candidate_ready" }, "summary": { "$ref": "#/$defs/text" }, "headSha": { "$ref": "#/$defs/sha" },
+        "classification": { "enum": ["bug", "feature", "design"] }, "publicApiChanged": { "type": ["boolean", "null"] },
+        "acceptanceEvidence": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "$ref": "#/$defs/short" } },
+        "reproduction": { "type": "object", "additionalProperties": false, "required": ["status", "detail"], "properties": { "status": { "enum": ["reproduced", "not_reproduced", "not_applicable"] }, "detail": { "$ref": "#/$defs/short" } } },
+        "checks": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/checkEvidence" } }, "review": { "$ref": "#/$defs/reviewEvidence" }
+      },
+      "if": { "properties": { "classification": { "const": "bug" } } }, "then": { "properties": { "reproduction": { "type": "object", "properties": { "status": { "enum": ["reproduced", "not_reproduced"] } } } } }
+    },
+    "noChange": {
+      "type": "object", "additionalProperties": false, "required": ["status", "reason", "summary", "evidence"],
+      "properties": { "status": { "const": "no_change" }, "reason": { "enum": ["already_satisfied", "answered", "cannot_reproduce", "invalid"] }, "summary": { "$ref": "#/$defs/text" }, "evidence": { "$ref": "#/$defs/short" } }
+    },
+    "needsInput": {
+      "type": "object", "additionalProperties": false, "required": ["status", "summary", "question"],
+      "properties": { "status": { "const": "needs_input" }, "summary": { "$ref": "#/$defs/text" }, "question": { "$ref": "#/$defs/short" } }
+    },
+    "failure": {
+      "type": "object", "additionalProperties": false, "required": ["status", "code", "summary", "retryable"],
+      "properties": { "status": { "const": "failed" }, "code": { "enum": ["cancelled", "deadline", "model_unavailable", "session_unavailable", "target_changed", "check_failed", "review_blocked", "worker_lost", "internal"] },
+        "summary": { "$ref": "#/$defs/text" }, "retryable": { "type": "boolean" }, "checkId": { "$ref": "#/$defs/id" }, "exitCode": { "type": ["integer", "null"], "minimum": 1, "maximum": 255 } },
+      "if": { "properties": { "code": { "const": "check_failed" } } }, "then": { "properties": { "checkId": true, "exitCode": true }, "required": ["checkId", "exitCode"] }, "else": { "properties": { "checkId": false, "exitCode": false } }
+    },
+    "snapshot": {
+      "type": "object", "additionalProperties": false, "required": ["protocol", "kind", "runId", "revision", "state", "baseSha", "startHeadSha", "execution"],
+      "properties": {
+        "protocol": { "$ref": "#/$defs/protocol" }, "kind": { "const": "snapshot" }, "runId": { "$ref": "#/$defs/id" }, "revision": { "$ref": "#/$defs/uint" },
+        "state": { "enum": ["accepted", "running", "stopping", "finished"] }, "baseSha": { "$ref": "#/$defs/sha" }, "startHeadSha": { "$ref": "#/$defs/sha" },
+        "execution": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/execution" }] },
+        "result": { "oneOf": [{ "$ref": "#/$defs/candidate" }, { "$ref": "#/$defs/noChange" }, { "$ref": "#/$defs/needsInput" }, { "$ref": "#/$defs/failure" }] }
+      },
+      "allOf": [
+        { "if": { "properties": { "state": { "const": "finished" } } }, "then": { "properties": { "result": true }, "required": ["result"] }, "else": { "properties": { "result": false } } },
+        { "if": { "properties": { "state": { "const": "accepted" } } }, "then": { "properties": { "revision": { "const": 0 }, "execution": { "type": "null" } } }, "else": { "properties": { "revision": { "type": "integer", "minimum": 1 } } } },
+        { "if": { "required": ["result"], "properties": { "result": { "type": "object", "properties": { "status": { "enum": ["candidate_ready", "no_change", "needs_input"] } } } } }, "then": { "properties": { "execution": { "$ref": "#/$defs/execution" } } } }
+      ]
+    },
+    "error": {
+      "type": "object", "additionalProperties": false, "required": ["protocol", "kind", "runId", "code", "message"],
+      "properties": { "protocol": { "$ref": "#/$defs/protocol" }, "kind": { "const": "error" }, "runId": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/id" }] },
+        "code": { "enum": ["invalid_request", "unsupported_version", "not_found", "id_conflict", "worktree_busy", "invalid_target", "stale_parent", "forbidden", "unavailable"] }, "message": { "$ref": "#/$defs/short" } }
+    }
+  }
+}
