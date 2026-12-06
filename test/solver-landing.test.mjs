@@ -35,6 +35,13 @@ test('PR waits for positive CI, then records the observed remote merge once',asy
 test('sensitive path requires separate publication and landing approval on the bound SHA',async t=>{
  const f=await fixture(t,{path:'.github/workflows/verify.yml'});await f.run();assert.equal(await f.fix(),'');assert.equal(f.rec().phase,'awaiting-approval');await assert.rejects(f.approve({stage:'merge'}));await f.approve();assert.equal(await f.fix(),f.head);assert.equal(f.tip(),f.base);await assert.rejects(f.approve({stage:'publish'}));await assert.rejects(f.approve({headSha:f.base}));await f.approve();assert.equal(f.tip(),f.head);assert.equal(f.rec().mergeReceipt.trigger,'manual')
 })
+test('lost publication acknowledgement is reconciled by observing the exact remote fix without a second push',async t=>{
+ const f=await fixture(t,{mode:'pr',conclusion:null});const publish=f.e.publishFix.bind(f.e);let calls=0
+ f.e.publishFix=async(...args)=>{calls++;await publish(...args);throw Error('lost publication acknowledgement')}
+ await f.run();assert.equal(f.rec().solverPublishing,f.head);assert.equal(f.rec().phase,'needs-decision');assert.equal(f.tip(),f.base)
+ await f.poll();assert.equal(calls,1);assert.equal(f.rec().phase,'needs-decision');assert.equal(f.gh.pulls.length,0,'recovery cannot submit a possibly lost PR request');assert.equal(f.tip(),f.base)
+ await f.gh.createPull('me/widget',{title:'operator-created PR',head:'fix/issue-42',base:'main'});await f.poll();assert.equal(f.rec().phase,'awaiting-ci');assert.equal(calls,1)
+})
 test('only a definitive failed check starts a pinned repair and exhausted budgets stop',async t=>{
  const f=await fixture(t,{conclusion:'failure'});let request;f.e.processIssue=async(_r,_n,opts)=>{request=opts};await f.run();assert.equal(request.source,'ci');assert.equal(request.headSha,f.head);assert.equal(request.baseSha,f.base);assert.equal(request.parentRunId,f.rec().solverTask.runId)
  f.set({solverRepairCount:3});request=null;await f.poll();assert.equal(request,null);assert.equal(f.rec().phase,'needs-decision');await assert.rejects(f.approve());assert.equal(f.tip(),f.base)
