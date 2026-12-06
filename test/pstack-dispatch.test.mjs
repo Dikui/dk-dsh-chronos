@@ -13,23 +13,30 @@ import { StateStore } from '../lib/state.js'
 import { FakeGitHub } from './fixtures/fake-github.mjs'
 const repo = 'team/proj', model = {provider:'test',model:'small'}, protocol='issue-solver/v1'
 const git = (cwd,...args) => execFileSync('git',['-c','user.name=fixture','-c','user.email=fixture@invalid',...args],{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim()
-function setup(t, overrides={}) {
+function setup(t, overrides={}, global={}) {
   const root=realpathSync(mkdtempSync(join(tmpdir(),'dispatch-'))); t.after(()=>rmSync(root,{recursive:true,force:true}))
   const path=join(root,'checkout'),remote=join(root,'remote'),stateDir=join(root,'ledger'),solverConfigFile=join(root,'endpoint.json'); mkdirSync(stateDir)
   writeFileSync(solverConfigFile,JSON.stringify({providerId:'fixture', controlKey:'ab'.repeat(32),stateDir}),{mode:0o600})
   git(root,'init','--bare','-b','main',remote); git(root,'clone',remote,path); writeFileSync(join(path,'note'),'hello'); git(path,'add','note'); git(path,'commit','-m','baseline'); git(path,'push','origin','main')
   const gh=new FakeGitHub(); gh.getRepo=async()=>({ owner:gh.owner,clone_url:remote }); gh.openIssue(1,{title:'Parser output',body:'## Plan\nAdd an empty-input regression\n## Acceptance\n- Empty input yields no rows'})
-  const config=normalizeConfig({storageDir:join(root,'chronos'), startFrom:'all-open', repos:[{repo,path,modelSelection:model,solver:'pstack',solverCommand:process.execPath,solverConfigFile,...overrides}]})
+  const config=normalizeConfig({storageDir:join(root,'chronos'), startFrom:'all-open', ...global, repos:[{repo,path,modelSelection:model,solver:'pstack',solverCommand:process.execPath,solverConfigFile,...overrides}]})
   const calls=[], observed=[],errors=[]; let request, response
   const snapshot=(state='accepted',revision=0,result)=>({protocol,kind:'snapshot',runId:request.runId,state,revision,baseSha:request.task.target.baseSha,startHeadSha:request.task.target.startHeadSha,execution:state==='accepted'?null:{sessionRef:'test-session',confirmedModel:model},...(result&&{result})})
+  const managedLookups=[]
+  // Stand-in for the separately shipped endpoint bootstrap; never create a new endpoint on recovery.
+  function ensureGlobalEndpoint(cfg,r,{existingOnly}) {
+    assert.equal(r,cfg.repos[0]); managedLookups.push(existingOnly)
+    if (!existingOnly) mkdirSync(cfg.worktreeRoot,{recursive:true})
+    return {solverCommand:process.execPath,solverConfigFile}
+  }
   function engine() {
     const state=new StateStore(config.storageDir),queue=new JobQueue({onError:e=>errors.push(e.message)})
     const c=new Chronos({config,state,queue,git:new Git(),github:gh,logger:{warn(){},error(){},info(){}},now:()=>new Date(gh.clock),runSession:async()=>{errors.push('unexpected legacy CLI');throw Error()},invokeSolver:async req=>{
       calls.push(req); if(req.op==='start'){request=req; observed.push({saved:structuredClone(state.getIssue(repo,1)), comments:gh.botComments(1).map(c=>c.body)})}
       return response?response(req):snapshot()
-    } }); c.pollSolverDeliveries=async()=>{}; c.deliverSolver=async()=>{errors.push('unexpected delivery')}; return c
+    } }); c.ensureGlobalEndpoint=ensureGlobalEndpoint; c.pollSolverDeliveries=async()=>{}; c.deliverSolver=async()=>{errors.push('unexpected delivery')}; return c
   }
-  const c=engine(); return {c,config,gh,engine,calls,observed,errors,snapshot,change:f=>{response=f},get request(){return request},rec:(e=c)=>e.state.getIssue(repo,1),cycle:async(e=c)=>{await e.pollAll();await e.queue.onIdle()}}
+  const c=engine(); return {c,config,gh,engine,calls,observed,errors,snapshot,managedLookups,remote,change:f=>{response=f},get request(){return request},rec:(e=c)=>e.state.getIssue(repo,1),cycle:async(e=c)=>{await e.pollAll();await e.queue.onIdle()}}
 }
 test('new pstack work writes the exact plan to the Issue and persists a frozen start before invoking Helm',async t=>{
   const s=setup(t,{testCommand:'legacy shell only',solverChecks:[{id:'unit',argv:['node','--test']} ]}); await s.cycle()
@@ -37,6 +44,23 @@ test('new pstack work writes the exact plan to the Issue and persists a frozen s
   assert.deepEqual(saved.solverTask,s.request); assert.equal(saved.solver,'pstack'); assert.equal(saved.phase,'working')
   assert.match(comments.join('\n'),/Add an empty-input regression/); assert.match(comments.join('\n'),/Empty input yields no rows/)
   assert.deepEqual(s.request.task.acceptance,['Empty input yields no rows']); assert.deepEqual(s.request.task.checks,[{id:'unit',argv:['node','--test']}]);assert.deepEqual(s.rec().solverSnapshot,s.snapshot())
+})
+
+// Global intake/upgrade [medium/spec]. Block the FIFO, restart, and dispatch from disk rather than from the new setting.
+for (const intake of ['issue','retry']) test(`a queued ${intake} pins the managed endpoint before a mode switch`, async t => {
+  const githubToken='demo'
+  const s=setup(t,{solver:'legacy'}, {executionMode:'pstack', githubToken})
+  const row=s.config.repos[0]
+  let release; s.c.queue.push('block',()=>new Promise(r=>release=r)); await s.c.setupRepo(row)
+  if (intake==='issue') await s.c.pollIssues(row)
+  else { s.gh.userComment(1,'me','/retry check parser'); await s.c.pollComments(row) }
+  const saved=s.rec(); assert.equal(saved?.solver,'pstack'); assert.equal(saved.phase,'queued'); assert.equal(saved.solverRoute,'managed')
+  assert.ok(!JSON.stringify(saved).includes(githubToken)); assert.doesNotMatch(JSON.stringify(saved),/(?:ab){32}/)
+  const stopped=s.c.stop(); release(); await stopped
+  s.config.executionMode='legacy'
+  const fresh=s.engine(); await fresh.start(); await fresh.queue.onIdle(); await fresh.stop()
+  assert.equal(s.managedLookups[0],false); assert.ok(s.managedLookups.length>1 && s.managedLookups.slice(1).every(v=>v===true))
+  assert.deepEqual(s.calls.map(c=>c.op),['start']); assert.deepEqual(s.errors,[]); assert.equal(s.rec(fresh).phase,'working')
 })
 
 test('an unknown start is recovered with get; only authoritative never-accepted not_found replays the identical request',async t=>{
@@ -69,6 +93,39 @@ function candidate(s){
   const {worktree,baseSha}=s.request.task.target;writeFileSync(join(worktree,'note'),'changed');git(worktree,'add','note');git(worktree,'commit','-m','repair');const headSha=git(worktree,'rev-parse','HEAD')
   return {status:'candidate_ready',headSha,summary:'parser',classification:'bug',publicApiChanged:false,reproduction:{status:'reproduced',detail:'parser'},acceptanceEvidence:['empty input regression'],checks:[],review:{status:'passed',reviewerRef:'independent',baseSha,headSha,detail:'reviewed'}}
 }
+// Global routing [medium/regression]: exercise real publication, CI and both sides of a watcher restart.
+function enableDelivery(s,e) {
+  delete e.deliverSolver; delete e.pollSolverDeliveries
+  e.verifySolverCommit=async()=>({ok:true,tail:''})
+  s.gh.checkRuns=async()=>[]
+}
+test('a managed candidate still needs its original CI and pinned approval after switching to legacy',async t=>{
+  const s=setup(t,{solver:'legacy',mergeMode:'branch',testCommand:'test parser',solverRequiredChecks:['39:ci']},{executionMode:'pstack'})
+  enableDelivery(s,s.c);await s.cycle();const result=candidate(s),base=s.request.task.target.baseSha
+  s.change(()=>s.snapshot('finished',2,result));await s.cycle();assert.equal(s.rec().phase,'awaiting-ci')
+  await s.c.stop();s.config.executionMode='legacy'
+  const fresh=s.engine();enableDelivery(s,fresh);await s.cycle(fresh);assert.equal(s.rec(fresh).phase,'awaiting-ci')
+  s.gh.checkRuns=async()=>[{app:{id:39},name:'ci',head_sha:result.headSha,status:'completed',conclusion:'success'}]
+  await s.cycle(fresh);assert.equal(s.rec(fresh).phase,'awaiting-approval');assert.equal(git(s.remote,'rev-parse','main'),base)
+  s.gh.userComment(1,'me','/approve');await s.cycle(fresh)
+  assert.equal(s.rec(fresh).mergeReceipt?.sha,result.headSha);assert.equal(git(s.remote,'rev-parse','main'),result.headSha)
+})
+
+test('changing the endpoint, route or frozen gates cannot grant a pending solver approval',async t=>{
+  for (const change of ['endpoint','route','policy','repo identity']) {
+    const s=setup(t,{solver:'legacy',mergeMode:'branch',testCommand:'test parser'},{executionMode:'pstack'}), row=s.config.repos[0]
+    enableDelivery(s,s.c);await s.cycle();const result=candidate(s),base=s.request.task.target.baseSha
+    s.change(()=>s.snapshot('finished',2,result));await s.cycle();assert.equal(s.rec().phase,'awaiting-approval')
+    let repoForAction=row
+    if (change==='endpoint') writeFileSync(join(row.path,'..','endpoint.json'),JSON.stringify({providerId:'replacement',stateDir:join(row.path,'..','ledger'),controlKey:'cd'.repeat(32)}))
+    if (change==='route') row.solver='pstack'
+    if (change==='policy') row.testCommand='weaker test'
+    if (change==='repo identity') repoForAction={...row}
+    await assert.rejects(s.c.reviewAction(repoForAction,{number:1,action:'approve',revision:s.request.runId,stage:'merge',headSha:result.headSha,baseSha:base},'local'),{status:409},change)
+    assert.equal(git(s.remote,'rev-parse','main'),base,change);assert.equal(s.rec().mergeReceipt,undefined)
+  }
+})
+
 test('CI repair binds a fresh round to the explicit terminal parent, exact tips and one repair slot',async t=>{
   const s=setup(t); await s.cycle();const parent=s.request,result=candidate(s),row=s.config.repos[0];let gate
   s.c.deliverSolver=async(r,n,input)=>{gate=input;s.c.state.putIssue(repo,n,{phase:'awaiting-ci'})};s.change(()=>s.snapshot('finished',3,result));await s.cycle();assert.deepEqual(gate.task,parent.task)
@@ -78,8 +135,8 @@ test('CI repair binds a fresh round to the explicit terminal parent, exact tips 
   assert.notEqual(s.request.runId,parent.runId);assert.deepEqual(s.request.task.followUp,{parentRunId:parent.runId,source:'ci',note:'unit failed'});assert.equal(s.request.task.target.startHeadSha,result.headSha);assert.equal(s.rec().solverRepairCount,1);assert.equal(s.rec().solverHistory.at(-1).snapshot.result.headSha,result.headSha)
 })
 
-test('maintainer retry starts a bound fresh round without inheriting an approval session',async t=>{
-  const s=setup(t);await s.cycle();const parent=s.request;s.change(()=>s.snapshot('finished',2,{status:'needs_input',question:'Use blanks?',summary:'choose'}));await s.cycle()
+test('maintainer retry of managed work after a mode switch uses the same endpoint without inheriting approval',async t=>{
+  const s=setup(t,{solver:'legacy'}, {executionMode:'pstack'});await s.cycle();s.config.executionMode='legacy';const parent=s.request;s.change(()=>s.snapshot('finished',2,{status:'needs_input',question:'Use blanks?',summary:'choose'}));await s.cycle()
   s.gh.userComment(1,'outsider','/retry allow blanks');await s.cycle();assert.equal(s.request.runId,parent.runId)
   s.change(()=>s.snapshot());s.gh.userComment(1,'me','/retry allow blanks');await s.cycle();assert.notEqual(s.request.runId,parent.runId);assert.equal(s.request.task.followUp.parentRunId,parent.runId);assert.equal(s.rec().reviewRequested,true);assert.equal(s.rec().sessionId,'')
 })
@@ -100,6 +157,16 @@ test('an endpoint change after acceptance is isolated, never routed to a replace
 })
 test('no_change with an untracked edit and a mismatched confirmed model are both ineligible',async t=>{
   for(const fault of ['dirty','model']) {const s=setup(t);await s.cycle();if(fault==='dirty')writeFileSync(join(s.request.task.target.worktree,'local'),'x');const terminal=s.snapshot('finished',2,{status:'no_change',reason:'already_satisfied',summary:'done',evidence:'unit tests'});if(fault==='model')terminal.execution.confirmedModel={...model,model:'other'};s.change(()=>terminal);await s.cycle();assert.equal(s.rec().solverQuarantined,true);assert.deepEqual(s.errors,[])}
+})
+test('a pre-upgrade queued repository solver still starts with a fresh worktree root under global legacy',async t=>{
+  const s=setup(t,{}, {executionMode:'legacy'});s.c.state.putIssue(repo,1,{solver:'pstack',phase:'queued'})
+  await s.c.start();await s.c.queue.onIdle();await s.c.stop()
+  assert.equal(s.rec().phase,'working');assert.deepEqual(s.calls.map(c=>c.op),['start']);assert.deepEqual(s.managedLookups,[])
+})
+test('new work on an explicitly configured solver repo uses legacy when globally selected',async t=>{
+  const s=setup(t,{}, {executionMode:'legacy'});s.config.repos[0].solverConfigFile='/unavailable/endpoint.json'
+  await s.cycle();assert.equal(s.rec().solver,'legacy');assert.deepEqual(s.calls,[]);assert.deepEqual(s.managedLookups,[])
+  assert.deepEqual(s.errors,['unexpected legacy CLI']) // the fixture records entry into the legacy runtime
 })
 test('records queued before opt-in keep their legacy executor on restart',async t=>{
   const s=setup(t);s.c.state.putIssue(repo,1,{phase:'queued'});await s.c.start();await s.c.queue.onIdle();await s.c.stop();assert.deepEqual(s.calls,[]);assert.deepEqual(s.errors,['unexpected legacy CLI'])

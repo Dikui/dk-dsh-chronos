@@ -9,6 +9,7 @@ import {Chronos} from '../lib/chronos.js'
 import {Git} from '../lib/git.js'
 import {StateStore} from '../lib/state.js'
 import {normalizeConfig} from '../lib/config.js'
+import {loadSolverEndpoint} from '../lib/pstack-cli.js'
 import {JobQueue} from '../lib/queue.js'
 import {FakeGitHub} from './fixtures/fake-github.mjs'
 const vectors=JSON.parse(readFileSync(new URL('../docs/issue-solver/v1/vectors.json',import.meta.url))).cases
@@ -17,12 +18,14 @@ async function fixture(t,{path='parser.txt',mode='direct',conclusion='success'}=
  t.after(()=>{assert.ok(realpathSync(root)===root && dirname(root)===realpathSync(tmpdir()));rmSync(root,{recursive:true,force:true})})
  const git=(cwd,...args)=>execFileSync('git',args,{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim()
  git(root,'init','--bare','-b','main',remote);git(root,'clone',remote,checkout);git(checkout,'config','user.name','fixture');git(checkout,'config','user.email','a@b.invalid');writeFileSync(join(checkout,'README'),'base');git(checkout,'add','.');git(checkout,'commit','-qm','base');git(checkout,'push','origin','main');const base=git(checkout,'rev-parse','HEAD')
- const config=normalizeConfig({storageDir:join(root,'state'),repos:[{repo:name,path:checkout,mergeMode:mode,modelSelection:{provider:'example',model:'solver'},testCommand:'true'}]}),repo=config.repos[0];Object.assign(repo,{solver:'pstack',solverRequiredChecks:['123:test'],solverMaxRepairs:3})
+ const solverConfigFile=join(root,'endpoint.json'),stateDir=join(root,'ledger');mkdirSync(stateDir)
+ writeFileSync(solverConfigFile,JSON.stringify({providerId:'fixture',controlKey:'ab'.repeat(32),stateDir}),{mode:0o600})
+ const config=normalizeConfig({storageDir:join(root,'state'),repos:[{repo:name,path:checkout,mergeMode:mode,modelSelection:{provider:'example',model:'solver'},testCommand:'true',solver:'pstack',solverCommand:process.execPath,solverConfigFile,solverRequiredChecks:['123:test']}]}),repo=config.repos[0]
  const gh=new FakeGitHub();gh.getRepo=async()=>({owner:gh.owner,clone_url:remote});gh.openIssue(n,{title:'parser'})
  const state=new StateStore(config.storageDir),e=new Chronos({config,github:gh,git:new Git(),state,queue:new JobQueue(),logger:{info(){},warn(){},error(){}}});await e.setupRepo(repo)
  const w=await e.git.prepareWorktree(repo,n,config.worktreeRoot,{}),target=await e.target(repo,n);mkdirSync(dirname(join(w.dir,path)),{recursive:true});writeFileSync(join(w.dir,path),'fixed');git(w.dir,'add','.');git(w.dir,'commit','-qm','fix');const head=git(w.dir,'rev-parse','HEAD')
  const req=structuredClone(vectors.find(c=>c.name==='01-start').message),snap=structuredClone(vectors.find(c=>c.name==='05-candidate').message);req.task.issue.repo=name;Object.assign(req.task.target,{checkout,worktree:w.dir,branch:w.branch,baseSha:base,startHeadSha:base});Object.assign(snap,{baseSha:base,startHeadSha:base});snap.result.headSha=head;snap.result.checks[0].headSha=head;Object.assign(snap.result.review,{baseSha:base,headSha:head})
- state.putIssue(name,n,{title:'parser',author:'me',workspacePath:checkout,branch:w.branch,worktree:w.dir,commonDir:w.commonDir,reviewTarget:target,phase:'working',revision:req.runId,solver:'pstack',sessionBackend:'pstack',solverTask:req,solverSnapshot:snap});e.verifySolverCommit=async()=>({ok:true,tail:''})
+ state.putIssue(name,n,{title:'parser',author:'me',workspacePath:checkout,branch:w.branch,worktree:w.dir,commonDir:w.commonDir,reviewTarget:target,phase:'working',revision:req.runId,solver:'pstack',solverBinding:loadSolverEndpoint(repo,config.worktreeRoot).binding,sessionBackend:'pstack',solverTask:req,solverSnapshot:snap});e.verifySolverCommit=async()=>({ok:true,tail:''})
  const checks=()=>conclusion?[{id:1,name:'test',status:'completed',app:{id:123},conclusion,head_sha:head}]:[];gh.checkRuns=async()=>checks()
  gh.getPull=async(_,num)=>{const p=gh.pulls.find(p=>p.number===num);return {...p,merged:!!p.mergedSha,merge_commit_sha:p.mergedSha,head:{ref:w.branch,sha:head,repo:{full_name:name}},base:{ref:'main',sha:base,repo:{full_name:name}}}}
  gh.mergePull=async(_,num,sha)=>{assert.equal(sha,head);git(checkout,'fetch','origin',w.branch);git(checkout,'merge','--no-ff','--no-edit',head);const s=git(checkout,'rev-parse','HEAD');git(checkout,'push','origin','main');gh.pulls.find(p=>p.number===num).mergedSha=s;return {merged:true,sha:s}}
