@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
-import { isApprovalText } from '../lib/approval-text.js'
 
 const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 const id = 'dk-dsh-chronos'
@@ -35,7 +34,7 @@ function mount(respond = () => { throw new Error('Registration must not access c
   plugin.apply({
     effect: callback => callback(),
     get: name => workspace && name === 'uiWorkspace' ? { openSession: sessionId => opened.push(sessionId) } : undefined,
-    inject: (deps, fn) => { assert.deepEqual([...deps], ['sidebarRightTabs']); fn({ sidebarRightTabs: { register: tab => { reviewTab = tab } }, effect: f => f(), slots: { inject: (_slot, f) => f(), register: (options, _body) => slots.set(options.name, options) } }) },
+    inject: (deps, fn) => { assert.deepEqual([...deps], ['sidebarRightTabs']); fn({ sidebarRightTabs: { register: tab => { reviewTab = tab } }, effect: f => f(), slots: { inject: (_slot, f) => f(), register: (options, body) => { slots.set(options.name, options); components.set(options.name, body) } } }) },
     locale: {
       register(ns, value) { assert.ok([id, `${id}-chat-approval`].includes(ns)); if (ns === id) messages = value },
       bind(ns) { assert.equal(ns, id); return key => messages[language][key] },
@@ -80,8 +79,8 @@ function componentHost() {
 async function issueCard(overrides = {}, reply = () => ({})) {
   const ui = componentHost(), scope = { repo:entry.repo, number:3, revision:'11111111-1111-4111-8111-111111111111' }
   const review = { phase:'needs-decision', summary:'', reasons:[], target:'main', headSha:'a'.repeat(40), hasCommits:true,
-    canRemote:true, canContinue:true, canApprove:true, canDiff:true, agentTest:'unknown', verification:'not-run', verificationSha:'', ...overrides }
-  const record = { ...scope, review, phase:review.phase, title:'Example', author:'', reason:'', sessionId:`session-${scope.revision}`, canRetry:review.canContinue, issueUrl:'', updatedAt:null }
+    canRemote:true, canInstruct:true, canDiff:true, agentTest:'unknown', verification:'not-run', verificationSha:'', ...overrides }
+  const record = { ...scope, review, phase:review.phase, title:'Example', author:'', reason:'', sessionId:`session-${scope.revision}`, issueUrl:'', updatedAt:null }
   const m = mount(p => p.action === 'list' ? {json:snapshot} : p.action === 'issues' ? {json:{repo:entry.repo,page:1,pageCount:1,records:[record]}} : reply(p), true, ui.react)
   const t = (key, args = {}) => m.messages.en[key].replace(/\{(\w+)\}/g, (_, name) => args[name])
   let nodes
@@ -90,7 +89,7 @@ async function issueCard(overrides = {}, reply = () => ({})) {
   const click = async label => { const b = button(label); assert.ok(b && !b.disabled, label); b.onClick({}); await render() }
   const field = () => nodes.find(n => n.type === 'textarea')?.props
   await render(); await click(t('issueHistory'))
-  return { scope, click, button, t, field, requests:m.requests,
+  return { scope, record, click, button, t, field, requests:m.requests,
     async type(note) { assert.ok(field() && !field().disabled, 'issue card must offer a writable input'); field().onChange({ target:{value:note} }); await render() },
     submitButton: () => nodes.find(n => n.type === 'button' && n.props.type === 'submit')?.props,
     async send(repeat = false) { const form = nodes.find(n => n.type === 'form').props; form.onSubmit({preventDefault(){}}); if (repeat) form.onSubmit({preventDefault(){}}); await render() },
@@ -98,99 +97,83 @@ async function issueCard(overrides = {}, reply = () => ({})) {
   }
 }
 
-test('one send on the issue card approves exact text without a diff and displays only a confirmed merge receipt', async () => {
-  const sha = 'f'.repeat(40), card = await issueCard({}, ({action,number}) => ({ json:{ok:true,action,number,target:'main',sha} }))
-  assert.ok(card.button(card.t('approve')), 'the existing review button remains')
-  await card.type('  批准合入 main  ')
-  assert.equal(card.submitButton().disabled, false); assert.deepEqual(card.requests.map(p => p.action), ['list','issues'])
+// small/spec — pending cards forward the complete owner instruction, not a classified command.
+const accepted = ({ action, number }) => ({ json:{ok:true,action,number} })
+const pins = {headSha:'a'.repeat(40),baseSha:'b'.repeat(40)}
+const preview = {...pins,baseBranch:'main',branch:'fix/issue-3',commitsAhead:1,text:'+actual',truncated:false}
+
+test('one Send forwards the entire instruction once; acceptance is not a merge receipt', async () => {
+  for (const [phase, note] of [['awaiting-approval','  测试通过才合入。\n失败请修复，保留旧 API。  '], ['needs-decision','approve'], ['failed','Do not merge. Retry with the original input.']]) {
+    const card = await issueCard({phase, canRemote:phase !== 'failed',canDiff:phase !== 'failed'}, accepted)
+    assert.equal(card.submitButton().disabled,true)
+    await card.type(note); assert.ok(card.button(card.t('sendInstructions')))
+    await card.send(true)
+    assert.deepEqual(card.requests.slice(2), [{action:'instruction',...card.scope,note}, {action:'issues',repo:entry.repo,page:1}])
+    assert.ok(card.message('status').includes(card.t('submitted'))); assert.doesNotMatch(card.message('status'), /Merged into/)
+  }
+})
+
+test('an issue without instruction capability remains read-only even when a preview is available', async () => {
+  const card = await issueCard({canInstruct:false}, accepted)
+  assert.ok(card.button(card.t('remoteView'))); assert.equal(card.field(),undefined); assert.equal(card.submitButton(),undefined)
+})
+
+test('viewing or collapsing a remote diff never submits; Send pins the pair the owner saw', async () => {
+  const note = '先核对基线，再决定。', card = await issueCard({}, p => p.action === 'remote-diff' ? {json:preview} : accepted(p))
+  await card.type(note); await card.click(card.t('remoteView'))
+  assert.equal(card.field().value,note); await card.click(card.t('remoteClose'))
+  assert.deepEqual(card.requests.map(p => p.action), ['list','issues','remote-diff'])
   await card.send(true)
-  assert.deepEqual(card.requests.slice(2), [{ action:'text-approve', ...card.scope, note:'批准合入 main' }, { action:'issues',repo:entry.repo,page:1 }])
-  assert.match(card.message('status'), /Merged into main/); assert.ok(card.message('status').includes(sha))
+  assert.deepEqual(card.requests.slice(3), [{action:'instruction',...card.scope,note,...pins}, {action:'issues',repo:entry.repo,page:1}])
 })
 
-test('the card accepts only whole commands for this target; quoted, conditional or discussed approvals stay feedback', async () => {
-  const target = 'Release/v1', positives = ['批准', '批准合入', `  批准合入 ${target}  `, 'approve', 'APPROVE MERGE', `aPpRoVe mErGe InTo ${target}`]
-  const negatives = ['不批准', '> approve', '“批准”', '`批准合入`', 'do not approve', '讨论是否批准', 'approve if CI passes', '如果测试通过就批准', 'approve?', '批准。',
-    `Approve merge into ${target.toLowerCase()}`, '批准合入 main', 'approve\nmerge', 'fix the label “approve”', 'approve'.padEnd(321)]
-  const card = await issueCard({target}, ({action,number}) => ({json:{ok:true, action, number, target, sha:'b'.repeat(40)}}))
-  for (const [expected, notes] of [['text-approve', positives], ['continue', negatives]]) for (const note of notes) {
-    assert.equal(isApprovalText(note, target), expected === 'text-approve', note)
-    await card.type(note)
-    assert.ok(card.button(card.t(expected === 'text-approve' ? 'sendApproval' : 'continueIssue')), note)
-    const start = card.requests.length; await card.send()
-    assert.deepEqual(card.requests.slice(start).map(p => p.action), [expected,'issues'], note)
-    assert.deepEqual(card.requests[start], {action:expected,...card.scope,note:note.trim()})
-    assert.ok(card.message('status').includes(expected === 'text-approve' ? target : card.t('continued')))
+test('a resumable failed issue with no prior local head can review remote changes and send only its displayed tips', async () => {
+  const note = '核实这次修改后再继续。', card = await issueCard({phase:'failed', headSha:'', hasCommits:false, canDiff:false}, p => p.action === 'remote-diff' ? {json:preview} : accepted(p))
+  await card.click(card.t('remoteView')); await card.type(note); await card.send()
+  assert.deepEqual(card.requests.find(p=>p.action==='instruction'), {action:'instruction',...card.scope,note,...pins})
+})
+
+test('an explicitly empty first remote lookup can return to the local review without inventing a pin', async () => {
+  const card = await issueCard({}, p => p.action === 'remote-diff' ? {status:409,json:{code:'REMOTE_NO_CANDIDATE'}} : accepted(p))
+  await card.type('Work on the recorded revision'); await card.click(card.t('remoteView'))
+  assert.equal(card.submitButton().disabled,true); await card.click(card.t('returnLocal'))
+  await card.send(); assert.deepEqual(card.requests.find(p=>p.action==='instruction'),{action:'instruction',...card.scope,note:'Work on the recorded revision'})
+})
+
+test('failure to reload a displayed pin never falls back to an unpinned instruction', async () => {
+  let looked = false
+  const card = await issueCard({}, p => { if (p.action !== 'remote-diff') return accepted(p)
+    if (looked) return {status:409,json:{code:'REMOTE_NO_CANDIDATE'}}
+    looked = true; return {json:preview} })
+  await card.type('Only these commits'); await card.click(card.t('remoteView')); await card.click(card.t('remoteReload'))
+  assert.equal(card.submitButton().disabled,true); assert.ok(!card.button(card.t('returnLocal')))
+  await card.send(); assert.deepEqual(card.requests.map(p=>p.action),['list','issues','remote-diff','remote-diff'])
+})
+
+test('an unconfirmed submission retains its full draft and waits for a refresh instead of replaying', async () => {
+  for (const [reply, key] of [[{status:403}, 'localOnly'], [{status:409}, 'reviewStale'], [{status:503}, 'reviewUncertain'],
+    ...[{action:'approve'}, {number:2}, {ok:false}].map(fields => [{json:{ok:true,action:'instruction',number:3,...fields}}, 'reviewUncertain'])]) {
+    const card = await issueCard({}, () => reply), note = '  暂不合入。\n再检查一次。  '
+    await card.type(note); await card.send(); assert.ok(card.message('alert').includes(card.t(key)), JSON.stringify(reply))
+    assert.equal(card.field().value,note); assert.equal(card.submitButton().disabled,true)
+    await card.send(); await card.click(card.t('refresh')); assert.equal(card.field().value,note)
+    assert.deepEqual(card.requests.map(p => p.action), ['list','issues','instruction','issues'])
   }
 })
 
-test('an approval-only pending card needs neither a resumable session nor a viewed remote commit', async () => {
-  for (const remoteCandidate of [false,true]) {
-    const card = await issueCard({phase:'awaiting-approval', canContinue:false, remoteCandidate, canApprove:!remoteCandidate, canDiff:!remoteCandidate},
-      ({action,number}) => ({json:{ok:true,action,number,target:'main',sha:'c'.repeat(40)}}))
-    assert.ok(card.button(card.t(remoteCandidate ? 'remoteView' : 'approve')))
-    await card.type('approve after CI'); assert.equal(card.submitButton().disabled,true); await card.send()
-    await card.type('approve'); assert.equal(card.submitButton().disabled,false); await card.send()
-    assert.deepEqual(card.requests.map(r => r.action), ['list','issues','text-approve','issues'])
-  }
-  const card = await issueCard({canApprove:false,canRemote:false,canDiff:false,hasCommits:false,headSha:''})
-  await card.type('批准'); assert.equal(card.submitButton().disabled,true); await card.send()
-  assert.deepEqual(card.requests.map(r => r.action), ['list','issues'], 'unavailable approvals cannot become session feedback')
+test('a refresh that removes remote access cannot silently unpin a retained draft', async () => {
+  const card = await issueCard({}, p => p.action === 'remote-diff' ? {json:preview} : {status:409})
+  await card.type('Inspect only the displayed tips'); await card.click(card.t('remoteView')); await card.send()
+  card.record.revision = '22222222-2222-4222-8222-222222222222'; card.record.review.canRemote = false
+  await card.click(card.t('refresh')); assert.equal(card.field().value,'Inspect only the displayed tips'); assert.equal(card.submitButton().disabled,true)
+  await card.send(); assert.equal(card.requests.filter(p=>p.action==='instruction').length,1)
 })
 
-test('request changes still opens the ordinary feedback editor on an awaiting-approval card', async () => {
-  const card = await issueCard({phase:'awaiting-approval'}, ({action,number}) => ({json:{ok:true,action,number}}))
-  assert.ok(card.button(card.t('approve')))
-  await card.click(card.t('changeRequest')); await card.type('Please update the test.'); await card.send()
-  assert.deepEqual(card.requests.slice(2).map(p => p.action), ['continue','issues'])
-  assert.ok(card.message('status').includes(card.t('continued')))
-})
-
-test('failed or unconfirmed text approval never reports feedback, a merge, or restores a command to send', async () => {
-  const ok = {ok:true,action:'text-approve',number:3,sha:'b'.repeat(40),target:'main'}
-  for (const [reply, key] of [
-    [{status:403}, 'localOnly'], [{status:409,json:{code:'REMOTE_CHECK_FAILED'}}, 'remoteCheckFailed'],
-    [{status:409,json:{code:'REMOTE_NO_CANDIDATE'}}, 'remoteEmpty'], [{status:409,json:{code:'REMOTE_MERGE_UNCONFIRMED'}}, 'remoteMergeUnknown'],
-    [{status:409}, 'approvalStale'], [{status:503}, 'approvalUncertain'],
-    ...[{action:'continue'}, {number:2}, {target:'other'}, {sha:undefined}, {sha:'HEAD'}].map(fields => [{json:{...ok,...fields}}, 'approvalUncertain']),
-  ]) {
-    const card = await issueCard({}, () => reply)
-    await card.type('approve'); await card.send(); assert.ok(card.message('alert').includes(card.t(key)), JSON.stringify(reply))
-    assert.equal(card.field()?.value, '', 'do not offer to resend an ambiguous write as feedback')
-    assert.equal(card.field()?.disabled, true); await card.send(); await card.click(card.t('refresh'))
-    assert.equal(card.field()?.value, ''); assert.equal(card.field()?.disabled, false)
-    assert.deepEqual(card.requests.map(p => p.action), ['list','issues','text-approve','issues'])
-  }
-})
-
-test('the pending card requests one pinned decision only after viewing changes and confirming', async () => {
-  for (const action of ['remote-approve', 'remote-continue']) {
-    const ui = componentHost(), revision = '11111111-1111-4111-8111-111111111111', scope = {repo:entry.repo, number:3, revision}
-    const pins = {headSha:'a'.repeat(40),baseSha:'b'.repeat(40)}, review = {phase:'needs-decision',summary:'',reasons:[],target:'main',mergeMode:'pr',headSha:'c'.repeat(40),hasCommits:true,canRemote:true,canContinue:true,canApprove:true,canDiff:true,agentTest:'passed',verification:'passed',verificationSha:'c'.repeat(40)}
-    const record = {...scope, review, phase:review.phase, title:'Example', author:'', reason:'', sessionId:`session-${revision}`, canRetry:true, issueUrl:'', updatedAt:null}
-    const page = {repo:entry.repo,page:1,pageCount:1,records:[record]}, preview = {...pins,baseBranch:'main',branch:'fix/issue-3',commitsAhead:1,text:'+actual',truncated:false}
-    const m = mount(p => {
-      if (p.action === action) page.records = [{...record, phase:action === 'remote-approve' ? 'done' : 'working', canRetry:false, review:undefined,
-        ...(action === 'remote-approve' && {merge:{target:'main',sha:pins.headSha,trigger:'manual',method:'pr',at:'2026-10-03T22:45:00Z'}})}]
-      return { json:p.action === 'list' ? snapshot : p.action === 'issues' ? page : p.action === 'remote-diff' ? preview : {ok:true, action:p.action, number:3} }
-    }, true, ui.react)
-    let nodes; const render = async () => { nodes = await ui.render(m.components.get('main'), {...m.slots.get('main').inject(),t:key => key}) }
-    const button = label => nodes.find(n => n.type === 'button' && n.props.children.flat(Infinity).includes(label))?.props
-    const click = async label => { const b = button(label); assert.ok(b && !b.disabled,label); b.onClick({}); await render() }
-    await render(); await click('issueHistory'); await click('remoteView')
-    assert.ok(nodes.some(n => n.type === 'pre' && n.props.children.includes('+actual'))); assert.ok(!button('approve'))
-    await click(action === 'remote-approve' ? 'remoteApprove' : 'remoteContinue')
-    assert.deepEqual(m.requests.filter(r => r.action.startsWith('remote-')), [{action:'remote-diff',...scope}])
-    const confirm = action === 'remote-approve' ? 'confirmApprove' : 'sendInstructions'
-    if (action === 'remote-continue') { assert.equal(button(confirm).disabled,true); nodes.find(n => n.type === 'textarea').props.onChange({target:{value:'  Keep both  '}}); await render() }
-    else assert.ok(nodes.some(n => n.props.children.includes('remotePrLimit')))
-    await click(confirm)
-    const text = nodes.map(n => n.props.children.flat(Infinity).filter(s => typeof s === 'string').join(' ')).join('\n')
-    assert.ok(text.includes(action === 'remote-approve' ? 'remoteApproved' : 'remoteContinued'))
-    if (action === 'remote-approve') assert.ok(text.includes(`merged · manual · main · ${pins.headSha}`), 'show a confirmed receipt separately from admission')
-    assert.ok(!button('remoteView')); await click('refresh')
-    assert.deepEqual(m.requests.filter(r => r.action === action), [{action,...scope,...pins,...(action === 'remote-continue' && {note:'Keep both'})}])
-  }
+test('a refreshed read-only issue keeps rejected instructions available to copy without another send', async () => {
+  const card = await issueCard({}, () => ({status:409})), note = '  请勿合入。\n核对原始数据。  '
+  await card.type(note); await card.send(); card.record.review.canInstruct = false
+  await card.click(card.t('refresh')); assert.equal(card.field().value,note); assert.equal(card.field().readOnly,true)
+  assert.equal(card.submitButton(),undefined); assert.deepEqual(card.requests.map(p=>p.action),['list','issues','instruction','issues'])
 })
 
 test('Chronos contributes one localized native navigation entry without touching configuration', () => {
@@ -211,10 +194,28 @@ test('Chronos contributes one localized native navigation entry without touching
 })
 
 test('the native right tab scopes requests to its own session and displayed review revision', async () => {
-  const { slots, reviewTab, requests } = mount(payload => ({ json: payload.action === 'list' ? { tracked: true, active: [{ number: 17, phase: 'working' }], pending: [], merged: [] } : { ok: true } }))
+  const { slots, reviewTab, requests } = mount(payload => ({ json: payload.action === 'list' ? { tracked: true, active: [{ number: 17, phase: 'working' }], pending: [], merged: [] } : { ok: true, action:payload.action, number:payload.number } }))
   const seat = slots.get('sidebar.right.pane.tab'); assert.equal(seat.key, reviewTab.id); assert.ok(reviewTab.guide[0].title())
-  const { reviews } = seat.inject('session-two'); assert.equal((await reviews.list()).active[0].phase, 'working'); await reviews.act('retry', { number: 17, repo: 'owner/app', revision: 'review-4', path: '/foreign' }, 'add a test')
-  assert.deepEqual(requests, [{ sessionId: 'session-two', action: 'list' }, { sessionId: 'session-two', repo: 'owner/app', number: 17, revision: 'review-4', action: 'retry', note: 'add a test' }])
+  const { reviews } = seat.inject('session-two'); assert.equal((await reviews.list()).active[0].phase, 'working'); await reviews.instruct({ number: 17, repo: 'owner/app', revision: 'review-4', path: '/foreign' }, 'add a test')
+  assert.deepEqual(requests, [{ sessionId: 'session-two', action: 'list' }, { sessionId: 'session-two', repo: 'owner/app', number: 17, revision: 'review-4', action: 'instruction', note: 'add a test' }])
+})
+
+test('the workspace review form keeps an unconfirmed draft, then shows only acceptance when explicitly resubmitted', async () => {
+  const ui = componentHost(), sessionId = 'session-two', scope = {repo:entry.repo,number:3,revision:'attempt'}
+  const row = {...scope,phase:'needs-decision',canInstruct:true,agentTest:'unknown',verification:'not-run',target:'main',title:'Review'}
+  let accepted = false
+  const m = mount(p => ({json:p.action === 'list' ? {tracked:true,active:[],pending:[row],merged:[]} : accepted ? {ok:true,action:'instruction',number:3} : {ok:true}}), true, ui.react)
+  const slot = 'sidebar.right.pane.tab', {reviews} = m.slots.get(slot).inject(sessionId), t = k => m.messages.en[k]
+  const render = () => ui.render(m.components.get(slot), {reviews,t})
+  let nodes = await render(); const field = () => nodes.find(n => n.type === 'textarea').props
+  const form = () => nodes.find(n => n.type === 'form').props; const send = () => form().onSubmit({preventDefault(){}})
+  const note = '  Check the fix.\nOnly merge if the API is unchanged.  '
+  field().onChange({target:{value:note}}); nodes = await render(); send(); send(); nodes = await render()
+  assert.equal(field().value,note); assert.equal(field().disabled,true); assert.ok(nodes.some(n=>n.props.role === 'alert' && n.props.children.includes(t('reviewUncertain'))))
+  nodes.find(n=>n.type === 'button' && n.props.children.flat(Infinity).includes(t('refresh'))).props.onClick(); nodes = await render()
+  assert.equal(field().value,note); assert.equal(field().disabled,false); accepted = true; send(); nodes = await render()
+  assert.equal(field().value,''); assert.ok(nodes.some(n=>n.props.role === 'status' && n.props.children.includes(t('submitted'))))
+  assert.deepEqual(m.requests.map(p=>p.action),['list','instruction','list','instruction','list']); assert.deepEqual(m.requests[1],{action:'instruction',...scope,sessionId,note})
 })
 
 test('the main panel opens the workspace session for a run', () => {
@@ -272,16 +273,12 @@ test('Issue history loads the requested page for the selected repository', async
   assert.deepEqual(requests, [{ action: 'issues', repo: entry.repo, page: 2 }])
 })
 
-test('Issue history rejects malformed retry permissions, including for dormant or unbound records', async () => {
-  const rec = { number: 3, title: 'Fix', reason: '', author: '', updatedAt: null, phase: 'awaiting-approval', issueUrl: '',
-    canRetry: true, sessionId: 'session-11111111-2222-3333-4444-555555555555', revision: '11111111-1111-4111-8111-111111111111' }
-  const { api } = mount(() => ({ json: { repo: entry.repo, page: 1, pageCount: 1, records: [rec] } }))
-  assert.equal((await api.issues(entry.repo, 1)).records[0].canRetry, true)
-  for (const extra of [{ canRetry: 'true' }, { phase: 'queued' }, { phase: 'working' }, { phase: 'done' }, { sessionId: '' },
-    { sessionId: 'bad-id' }, { revision: undefined }, { revision: 'bad-token' }]) {
-    const { api } = mount(() => ({ json: { repo: entry.repo, page: 1, pageCount: 1, records: [{ ...rec, ...extra }] } }))
-    await assert.rejects(api.issues(entry.repo, 1), /Invalid issue history/, JSON.stringify(extra))
-  }
+test('instruction capability must be boolean and bound to a resumable review revision', async () => {
+  const review = {phase:'failed',headSha:'',hasCommits:false,summary:'',reasons:[],target:'main',canInstruct:true,canDiff:false,agentTest:'unknown',verification:'not-run',verificationSha:''}
+  const row = {number:3,title:'Fix',reason:'',author:'',updatedAt:null,phase:'failed',issueUrl:'',sessionId:'session-11111111-2222-3333-4444-555555555555',revision:'11111111-1111-4111-8111-111111111111'}
+  const load = (extra, r) => mount(() => ({json:{repo:entry.repo,page:1,pageCount:1,records:[{...row,...extra,review:{...review,...r}}]}})).api.issues(entry.repo,1)
+  assert.equal((await load()).records[0].review.canInstruct,true)
+  for (const [extra,r] of [[{}, {canInstruct:'true'}],[{}, {canInstruct:undefined}],[{phase:'working'},{}],[{phase:'done'},{}],[{sessionId:''},{}],[{revision:'old'},{}],[{}, {phase:'reconciling'}]]) await assert.rejects(load(extra,r), /Invalid issue history/)
 })
 
 // small / spec — Clicking an overview status keeps its repository scope and all of its constituent phases.
@@ -356,7 +353,7 @@ test('both feedback panels identify only a verified remote conflict without repl
   for (const [status,code,expected] of [[409,'REMOTE_FIX_CONFLICT','remoteFeedbackConflict'],[409,'untrusted',undefined],[503,'REMOTE_FIX_CONFLICT',undefined]]) {
     const {api, slots, requests} = mount(() => ({status,json:{code,error:'ignored diagnostic'}}))
     for (const service of [api,slots.get('sidebar.right.pane.tab').inject('here').reviews]) {
-      await assert.rejects(service.act('continue',{repo:entry.repo,number:1,revision:'attempt'},'Keep both'), e => e.status === status && e.feedbackKey === expected)
+      await assert.rejects(service.instruct({repo:entry.repo,number:1,revision:'attempt'},'Keep both'), e => e.status === status && e.feedbackKey === expected)
     }
     assert.equal(requests.length,2)
   }
@@ -364,11 +361,11 @@ test('both feedback panels identify only a verified remote conflict without repl
 
 test('remote recovery hints use only recognized 409s; neither panel routes decisions to GitHub', async () => {
   const row = { repo:entry.repo, number:3, revision:'attempt', target:'main' }
-  for (const [code, key] of [['REMOTE_NO_CANDIDATE','remoteEmpty'],['REMOTE_WORKTREE_CONFLICT','remoteWorktree'],['REMOTE_CANDIDATE_CHANGED','remoteChanged'],['REMOTE_CHECK_FAILED','remoteCheckFailed'],['REMOTE_MERGE_UNCONFIRMED','remoteMergeUnknown'],['other','reviewUncertain']]) {
+  for (const [code, key] of [['REMOTE_NO_CANDIDATE','remoteEmpty'],['REMOTE_WORKTREE_CONFLICT','remoteWorktree'],['REMOTE_CANDIDATE_CHANGED','remoteChanged'],['REMOTE_CHECK_FAILED','remoteCheckFailed'],['REMOTE_MERGE_UNCONFIRMED','remoteMergeUnknown'],['other',undefined]]) {
     const { api, requests, messages } = mount(() => ({status:409, json:{code}}))
     await assert.rejects(api.remoteDiff(row), e => e.feedbackKey === key)
     for (const lang of ['en','zh']) {
-      assert.ok(messages[lang][key]); assert.doesNotMatch(messages[lang].remoteFeedbackConflict, /in the repository|到仓库|GitHub/i)
+      if (key) assert.ok(messages[lang][key]); assert.doesNotMatch(messages[lang].remoteFeedbackConflict, /in the repository|到仓库|GitHub/i)
     }
     assert.equal(requests.length, 1)
   }
@@ -381,43 +378,31 @@ test('Invalid host responses are not shown as an empty or successful repository 
   }
 })
 
-test('the issue list requests the displayed diff, submits feedback, or separately approves without a workspace', async () => {
-  const row = { repo: entry.repo, number: 3, revision: 'attempt', headSha: 'c'.repeat(40), path: '/foreign' }
-  const { api, requests, slots } = mount(({ action, number }) => ({ json: action === 'diff' ? { headSha: row.headSha, text: '+correct', truncated: false } : { ok: true, action, number } }), false)
-  assert.equal((await api.diff(row)).text, '+correct')
-  await api.act('continue', row, '  Keep the alias  '); await api.act('approve', row, 'must not be sent')
-  await assert.rejects(api.act('continue', row, '   '))
-  const evidence = { repo: row.repo, number: 3, revision: row.revision }
-  assert.deepEqual(requests, [{ action: 'diff', ...evidence }, { action: 'continue', ...evidence, note: 'Keep the alias' }, { action: 'approve', ...evidence }])
-  const { reviews } = slots.get('sidebar.right.pane.tab').inject('session-one')
-  await reviews.act('continue', row, '  Keep the alias  ')
-  assert.deepEqual(requests.at(-1), { action: 'continue', ...evidence, note: 'Keep the alias', sessionId: 'session-one' })
-  const { api: stale } = mount(() => ({ json: { headSha: 'd'.repeat(40), text: 'stale', truncated: false } }))
+test('the displayed local diff remains read-only and rejects another commit', async () => {
+  const row = { repo:entry.repo,number:3,revision:'attempt',headSha:'c'.repeat(40),path:'/foreign' }
+  const {api,requests} = mount(() => ({json:{headSha:row.headSha,text:'+correct',truncated:false}}), false)
+  assert.equal((await api.diff(row)).text,'+correct'); assert.deepEqual(requests,[{action:'diff',repo:row.repo,number:3,revision:row.revision}])
+  const {api: stale} = mount(() => ({json:{headSha:'d'.repeat(40),text:'stale',truncated:false}}))
   await assert.rejects(stale.diff(row))
 })
 
-test('remote preview is a separate read; each human decision pins the displayed pair exactly once', async () => {
-  const scope = { repo: entry.repo, number: 3, revision: 'attempt' }, row = { ...scope, target: 'main', headSha: 'a'.repeat(40), path: '/not-sent' }
-  const candidate = { branch: 'fix/issue-3', baseBranch: 'main', headSha: 'b'.repeat(40), baseSha: 'c'.repeat(40), commitsAhead: 2, text: '+remote', truncated: false }
-  const { api, requests } = mount(({ action, number }) => ({ json: action === 'remote-diff' ? candidate : { ok: true, action, number } }))
-  const preview = await api.remoteDiff(row); assert.equal(preview.text, '+remote')
-  assert.deepEqual(requests, [{ action: 'remote-diff', ...scope }])
-  await assert.rejects(api.remoteAct('remote-continue', row, preview, '   '))
-  await api.remoteAct('remote-approve', row, preview, 'unsent text'); await api.remoteAct('remote-continue', row, preview, '  Keep both  ')
-  const pins = { ...scope, headSha: candidate.headSha, baseSha: candidate.baseSha }
-  assert.deepEqual(requests.slice(1), [{ action: 'remote-approve', ...pins }, { action: 'remote-continue', ...pins, note: 'Keep both' }])
-  for (const wrong of [{ headSha: 'HEAD' }, { baseSha: '' }, { baseBranch: 'other' }, { branch: 'fix/issue-5' }, { text: null }, { truncated: 1 }, { commitsAhead: 0 }]) {
-    const { api } = mount(() => ({ json: { ...candidate, ...wrong } })); await assert.rejects(api.remoteDiff(row), /Invalid remote/)
-  }
-  for (const action of ['remote-approve', 'remote-continue']) {
-    const { api, requests } = mount(() => ({ json: { ok: true, action: 'approve', number: 3 } }))
-    await assert.rejects(api.remoteAct(action, row, preview, 'Keep both'), /Invalid review response/); assert.equal(requests.length, 1)
+test('empty, oversized or partially pinned instructions never reach the owner endpoint', async () => {
+  const row = { repo:entry.repo,number:3,revision:'attempt' }, {api,requests} = mount()
+  for (const note of [null,'  ','x'.repeat(2001)]) await assert.rejects(api.instruct(row,note))
+  for (const bad of [{headSha:pins.headSha},{baseSha:pins.baseSha},{...pins,headSha:'HEAD'},{...pins,baseSha:pins.headSha}]) await assert.rejects(api.instruct(row,'Review both',null,bad))
+  assert.deepEqual(requests,[])
+})
+
+test('malformed and unrelated remote diffs cannot supply instruction pins', async () => {
+  const row = {repo:entry.repo,number:3,revision:'attempt',target:'main'}
+  for (const wrong of [{headSha:'HEAD'},{baseSha:''},{baseBranch:'other'},{branch:'fix/issue-5'},{text:null},{truncated:1},{commitsAhead:0}]) {
+    const {api} = mount(() => ({json:{...preview,...wrong}})); await assert.rejects(api.remoteDiff(row), /Invalid remote/)
   }
 })
 
 test('remote eligibility requires a bound head, pending phase and valid attempt even without local commits', async () => {
   const review = {phase:'needs-decision', summary:'', reasons:[], target:'main', headSha:'a'.repeat(40), hasCommits:false,
-    canRemote:true, canContinue:false, canApprove:false, canDiff:false, verification:'not-run', verificationSha:'', agentTest:'unknown'}
+    canRemote:true, canInstruct:false, canDiff:false, verification:'not-run', verificationSha:'', agentTest:'unknown'}
   const row = {phase:review.phase, title:'Fix', number:3, revision:'11111111-1111-4111-8111-111111111111', author:'', reason:'', sessionId:'', issueUrl:'', updatedAt:null}
   const load = (r, v) => mount(() => ({json:{repo:entry.repo,page:1,pageCount:1,records:[{...row,...r,review:{...review,...v}}]}})).api.issues(entry.repo, 1)
   assert.equal((await load()).records[0].review.canRemote, true)
@@ -426,78 +411,32 @@ test('remote eligibility requires a bound head, pending phase and valid attempt 
 
 test('issue histories reject contradictory review evidence or unrelated merge receipts', async () => {
   const headSha = 'a'.repeat(40), repo = entry.repo, revision = '11111111-1111-4111-8111-111111111111'
-  const review = { phase: 'awaiting-approval', headSha, hasCommits: true, summary: 'fix', reasons: ['Review it'], agentTest: 'passed', verification: 'passed', verificationSha: headSha, target: 'main', canContinue: false, canApprove: true, canDiff: true }
-  const row = { phase: review.phase, revision, review, title: 'Fix', number: 3, author: '', reason: '', sessionId: '', issueUrl: '', updatedAt: null }
+  const review = { phase: 'awaiting-approval', headSha, hasCommits: true, summary: 'fix', reasons: ['Review it'], agentTest: 'passed', verification: 'passed', verificationSha: headSha, target: 'main', canInstruct: true, canDiff: true }
+  const row = { phase: review.phase, revision, review, title: 'Fix', number: 3, author: '', reason: '', sessionId: `session-${revision}`, issueUrl: '', updatedAt: null }
   const fetchRow = rec => mount(() => ({ json: { repo, page: 1, pageCount: 1, records: [rec] } })).api.issues(repo, 1)
   assert.equal((await fetchRow(row)).records[0].review.verification, 'passed')
   for (const extra of [{ review: { ...review, verificationSha: '' } }, { review: { ...review, headSha: 'HEAD' } }, { merge: { sha: headSha } }]) await assert.rejects(fetchRow({ ...row, ...extra }))
 })
 
-// small / regression — A failed submission keeps text by issue, never the old execution intent.
-test('remote preview and confirmation are scoped to one live attempt, not restored with its text', () => {
-  const { slots, requests } = mount(), { reconcileRemote } = slots.get('main').inject()
-  const row = { repo:entry.repo, number:3, revision:'one', phase:'needs-decision', headSha:'a'.repeat(40), canRemote:true, canContinue:true }
-  const current = { row, preview:{ headSha:'b'.repeat(40), baseSha:'c'.repeat(40) }, choice:'remote-continue' }
-  const rec = (extra={}, review={}) => ({...row, ...extra, review:{...row,...review}})
-  assert.equal(reconcileRemote(current, [rec()], entry.repo), current)
-  for (const recs of [[rec({number:4})], [rec({repo:'foreign/name'})], [rec({}, {canRemote:false})], []]) assert.equal(reconcileRemote(current, recs, entry.repo), null)
-  for (const record of [rec({revision:'two'}),rec({}, {headSha:'d'.repeat(40)}),rec({}, {canContinue:false})]) {
-    const reset = reconcileRemote(current,[record],entry.repo); assert.equal(reset.preview,undefined); assert.equal(reset.choice,undefined); assert.equal(reset.error,'remoteChanged')
-  }
-  assert.deepEqual(requests, [])
-})
-
-test('only an explicit confirmation consumes the currently displayed candidate, once', async () => {
-  const { createRemoteReview } = mount().slots.get('main').inject(), reads = []
-  const service = { remoteDiff: (_, signal) => new Promise(resolve => reads.push({ resolve, signal })) }
-  let view; const review = createRemoteReview(service, v => { view = v })
-  const row = { repo:entry.repo, number:3, revision:'first', canContinue:true, canRemote:true }, other = {...row,repo:'other/name'}
-  const candidate = {headSha:'a'.repeat(40),baseSha:'b'.repeat(40)}
-  const old = review.open(row), next = review.open(other); reads[0].resolve(candidate); await old
-  assert.equal(reads[0].signal.aborted,true); assert.equal(view.row,other); assert.equal(view.preview,undefined)
-  reads[1].resolve(candidate); await next; assert.equal(review.take(view),null)
-  review.choose(view,'remote-approve'); const approval = view
-  const changed = review.open(other); reads[2].resolve({...candidate,baseSha:'c'.repeat(40)}); await changed
-  assert.equal(view.notice,'remoteChanged'); assert.equal(view.choice,undefined); assert.equal(review.take(approval),null)
-  review.choose(view,'remote-continue'); assert.equal(review.take(view,'   '),null)
-  const confirmation = view; const decision = review.take(confirmation,'Keep both'); assert.equal(decision.action,'remote-continue'); assert.equal(decision.note,'Keep both')
-  assert.equal(decision.preview.baseSha,'c'.repeat(40)); assert.equal(decision.row,other); assert.equal(view,null); assert.equal(review.take(confirmation,'Keep both'),null)
-})
-
-test('refresh can restore feedback text on its own actionable issue but cannot approve or send it', () => {
-  const { slots, requests } = mount(), { recoveredFeedback } = slots.get('main').inject()
-  const row = { repo: 'acme/app', number: 7, revision: 'new', phase: 'needs-decision', canContinue: true }
-  const saved = { repo: row.repo, number: 7, action: 'continue', note: 'Keep both names', revision: 'old' }
-  assert.deepEqual({ ...recoveredFeedback(saved, row) }, { action: 'continue', note: 'Keep both names' })
-  for (const change of [{repo:'elsewhere/app'}, {number:8}, {canContinue:false}, {phase:'reconciling'}]) assert.equal(recoveredFeedback(saved, {...row,...change}), null)
-  assert.equal(recoveredFeedback({...saved,conflictAt:'new'},row).remoteConflict,true)
-  assert.equal(recoveredFeedback({...saved,conflictAt:'old'},row).remoteConflict,undefined)
-  assert.equal(recoveredFeedback({...saved,action:'approve'}, row), null); assert.deepEqual(requests, [])
+// small/regression — A refresh can recover text, never consent or a stale commit pair.
+test('a stale pinned request keeps its text and requires viewing the replacement preview', async () => {
+  let attempt = 0, current = preview
+  const note = 'Review these changes', card = await issueCard({}, payload => payload.action === 'remote-diff' ? {json:current}
+    : (++attempt === 1 ? {status:409,json:{code:'REMOTE_CANDIDATE_CHANGED'}} : accepted(payload)))
+  await card.type(note); await card.click(card.t('remoteView')); await card.send(); await card.click(card.t('refresh'))
+  assert.equal(card.field().value,note); assert.equal(card.submitButton().disabled,true); await card.send()
+  current = {...current,baseSha:'c'.repeat(40)}; await card.click(card.t('remoteReload')); await card.send()
+  assert.deepEqual(card.requests.filter(p=>p.action==='instruction').map(p=>[p.note,p.headSha,p.baseSha]), [[note,pins.headSha,pins.baseSha],[note,pins.headSha,current.baseSha]])
 })
 
 // small / spec — Formatted reports are data, not markup. Discard malformed formatting, not the issue.
 test('a broken or unsafe report falls back to plain text without losing the decision card', async () => {
-  const review = {phase:'needs-decision', summary:'plain report', reasons:['Choose a format'], hasCommits:false, headSha:'', target:'main', canContinue:false, canApprove:false, canDiff:false, agentTest:'unknown', verification:'not-run', verificationSha:''}
+  const review = {phase:'needs-decision', summary:'plain report', reasons:['Choose a format'], hasCommits:false, headSha:'', target:'main', canInstruct:false, canDiff:false, agentTest:'unknown', verification:'not-run', verificationSha:''}
   const row = {phase:review.phase,title:'Support exports',number:7,author:'',reason:'',sessionId:'',issueUrl:'',updatedAt:null}
   for (const [report, keep] of [[[{type:'paragraph',lines:[[{kind:'link',text:'docs',href:'https://example.com/docs'}]]}],true],
     [[{type:'paragraph',lines:[[{kind:'link',text:'docs',href:'javascript:alert(1)'}]]}],false], [[{type:'paragraph',lines:[[{kind:'link',text:'docs',href:'https://a:b@example.com/'}]]}],false], [[{type:'list',lines:[null]}],false]]) {
     const {api} = mount(() => ({json:{repo:entry.repo,page:1,pageCount:1,records:[{...row,review:{...review,report}}]}}))
     const actual = (await api.issues(entry.repo,1)).records[0].review
     assert.equal(actual.summary,'plain report'); assert.deepEqual(actual.report,keep ? report : undefined)
-  }
-})
-
-test('Retrying one issue sends only its evidence revision and note', async () => {
-  const { api, requests } = mount(() => ({ json: { ok: true, action: 'retry', number: 3 } }))
-  assert.deepEqual(await api.retry(entry.repo, 3, '11111111-1111-4111-8111-111111111111', 'add a test'), { ok: true, action: 'retry', number: 3 })
-  assert.deepEqual(requests, [{ action: 'retry', repo: entry.repo, number: 3, revision: '11111111-1111-4111-8111-111111111111', note: 'add a test' }])
-})
-
-test('Invalid retry replies are rejected rather than shown as accepted', async () => {
-  const bad = [null, {}, { ok: true }, { ok: true, action: 'retry', number: 0 },
-    { ok: true, action: 'retry', number: '3' }, { ok: true, action: 'approve', number: 3 }]
-  for (const json of bad) {
-    const { api } = mount(() => ({ json }))
-    await assert.rejects(api.retry(entry.repo, 3, '11111111-1111-4111-8111-111111111111', ''))
   }
 })

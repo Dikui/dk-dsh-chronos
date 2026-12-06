@@ -75,45 +75,28 @@ test('the list carries watcher summaries while settings mutations return setting
   assert.equal('status' in editor, false, 'a settings mutation returns settings only')
 })
 
-test('retrying one failed issue delegates the verified body without writing settings', async () => {
-  const calls = []
-  const host = fixture({ repos: [{ repo: 'team/app', ...settings }] },
-    { apply: ctx => registerManagement(ctx, () => null, undefined, body => { calls.push(body); return { ok: true, action: 'retry', number: body.number } }) })
-  const list = await ok(host, { action: 'list' })
-  const input = { action: 'retry', repo: 'team/app', number: 3, revision: '11111111-1111-4111-8111-111111111111', note: 'add a test' }
-  assert.deepEqual(await ok(host, input), { ok: true, action: 'retry', number: 3 })
-  assert.deepEqual(calls, [input], 'the live watcher receives exactly the verified body')
-  assert.deepEqual(await ok(host, { action: 'list' }), list, 'retrying never writes settings')
-  assert.deepEqual((await host.post({ ...input, note: '' })).body, { ok: true, action: 'retry', number: 3 }, 'an empty retry note is fine')
-})
-
-test('text approval forwards only the owner card’s issue revision and original trimmed command', async () => {
-  const calls = [], input = { action:'text-approve', repo:addValue.repo, number:3, revision:'11111111-1111-4111-8111-111111111111', note:'ApPrOvE merge into release/1.0' }
-  const receipt = { ok:true, action:input.action, number:3, target:settings.baseBranch, sha:'f'.repeat(40) }
-  const host = fixture({ repos:[addValue] }, { apply: ctx => registerManagement(ctx, null, null, (body, currentRepo) => {
-    assert.equal(currentRepo().baseBranch, settings.baseBranch); calls.push(body); return receipt
+test('only freeform owner instructions can write; all text and optional preview pins are preserved', async () => {
+  const calls = [], host = fixture({ repos: [addValue] }, { apply: ctx => registerManagement(ctx, () => null, null, (body, currentRepo) => {
+    assert.equal(currentRepo().baseBranch, settings.baseBranch); calls.push(body)
+    return { ok: true, action: body.action, number: body.number }
   }) })
-  assert.deepEqual(await ok(host, input), receipt)
-  for (const fields of [{ note:undefined }, { note:' ' }, { note:'x'.repeat(2001) }, { note:42 }, { note:' approve ' },
-    { repo:'../app' }, { number:0 }, { revision:'stale' }, { actor:'owner' }, { headSha:receipt.sha }, { sessionId:'agent' }]) {
-    assert.equal((await host.post({ ...input, ...fields })).status, 400)
+  const before = await ok(host, { action: 'list' })
+  const key = { repo: addValue.repo, number: 3, revision: '11111111-1111-4111-8111-111111111111' }
+  const input = { ...key, action: 'instruction', note: '  先跑测试。\n只有通过才合入，否则告诉我原因。  ' }
+  const pinned = { ...input, headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
+  const valid = [input, pinned, { ...input, note: '批准' }, { ...input, note: '不要合入' }, { ...key, action: 'diff' }, { ...key, action: 'remote-diff' }]
+  for (const req of valid) assert.deepEqual(await ok(host, req), { ok: true, action: req.action, number: 3 })
+  for (const patch of [{ note: undefined }, { note: ' ' }, { note: 'x'.repeat(2001) }, { note: 42 }, { repo: '../app' }, { number: 0 },
+    { revision: 'HEAD' }, { actor: 'owner' }, { headSha: pinned.headSha }, { baseSha: pinned.baseSha }, { sessionId: 'agent' },
+    { headSha: 'main', baseSha: pinned.baseSha }, { action: 'diff' }, { action: 'remote-diff' }]) {
+    assert.equal((await host.post({ ...input, ...patch })).status, 400)
   }
-  host.connection.browserPeer.principal.kind = 'agent'
-  assert.equal((await host.post(input)).status, 403)
-  assert.deepEqual(calls, [input])
-})
-
-test('remote review delegates only a pinned decision or a read-only preview', async () => {
-  const calls = [], repo = 'team/app', number = 3, revision = '11111111-1111-4111-8111-111111111111'
-  const host = fixture({ repos: [addValue] }, { apply: ctx => registerManagement(ctx, null, null, input => { calls.push(input); return input }) })
-  const diff = { action: 'remote-diff', repo, number, revision }
-  const approve = { ...diff, action: 'remote-approve', headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
-  const modify = { ...approve, action: 'remote-continue', note: 'Retain compatibility' }
-  for (const valid of [diff, approve, modify]) assert.deepEqual(await ok(host, valid), valid)
-  for (const bad of [{ ...diff, revision: 'HEAD' }, { ...diff, headSha: approve.headSha }, { ...approve, baseSha: undefined },
-    { ...approve, headSha: 'main' }, { ...approve, note: 'not a merge field' }, { ...modify, note: ' ' }, { ...modify, note: 'x'.repeat(2001) },
-    { ...modify, actor: 'local' }, { ...approve, repo: '../app' }]) assert.equal((await host.post(bad)).status, 400)
-  assert.deepEqual(calls, [diff, approve, modify])
+  for (const action of ['approve', 'text-approve', 'continue', 'retry', 'remote-approve', 'remote-continue']) {
+    assert.equal((await host.post({ ...key, action })).status, 400)
+  }
+  assert.deepEqual(await ok(host, { action: 'list' }), before)
+  host.connection.browserPeer.principal.kind = 'agent'; assert.equal((await host.post(input)).status, 403)
+  assert.deepEqual(calls, valid)
 })
 
 test('remote errors expose only recognized conflict codes, not runner diagnostics', async () => {
@@ -129,19 +112,9 @@ test('remote errors expose only recognized conflict codes, not runner diagnostic
   code = 'REMOTE_CHECK_FAILED'; status = 503; assert.equal((await host.post(diff)).body.code, undefined)
 })
 
-test('a retry request needs the exact evidence revision and a valid issue', async () => {
+test('sending an instruction fails cleanly when no watcher is available', async () => {
   const host = fixture({ repos: [{ repo: 'team/app', ...settings }] })
-  const query = { action: 'retry', repo: 'team/app', number: 3, revision: '11111111-1111-4111-8111-111111111111', note: '' }
-  for (const fields of [{ note: undefined }, { number: 0 }, { number: '3' }, { number: 3.5 }, { revision: 'review-4' },
-    { revision: undefined }, { repo: '../x' }, { note: 'x'.repeat(2001) }, { number: undefined }]) {
-    assert.equal((await host.post({ ...query, ...fields })).status, 400, JSON.stringify(fields))
-  }
-  assert.equal((await host.post({ ...query, path: '/tmp' })).status, 400, 'retry must not accept settings fields')
-})
-
-test('retrying one failed issue fails cleanly when no watcher is available', async () => {
-  const host = fixture({ repos: [{ repo: 'team/app', ...settings }] })
-  const request = { action: 'retry', repo: 'team/app', number: 3, revision: '11111111-1111-4111-8111-111111111111', note: '' }
+  const request = { action: 'instruction', repo: 'team/app', number: 3, revision: '11111111-1111-4111-8111-111111111111', note: 'Explain the failure' }
   const response = await host.post(request)
   assert.equal(response.status, 503); assert.deepEqual(Object.keys(response.body), ['error'])
   const stopped = fixture({}, { apply: ctx => registerManagement(ctx, null, null, () => { throw new PanelError(503, 'Watcher is not running.') }) })
@@ -375,7 +348,7 @@ async function loadHost() {
 test('chat approval route is local owner only and cannot invent a binding from user text', async () => {
   const host = fixture({}, { apply: (await loadHost()).apply }), url = '/api/dk-dsh-chronos/chat-approval'
   const id = 'session-11111111-2222-3333-4444-555555555555', probe = { action: 'context', sessionId: id }
-  const grant = { action: 'approve', sessionId: id, repo: addValue.repo, number: 1, revision: 'old', text: '批准' }
+  const grant = { action: 'instruction', sessionId: id, repo: addValue.repo, number: 1, revision: 'old', text: '批准' }
   assert.deepEqual(await ok(host, probe, { url }), { binding: null })
   assert.equal((await host.post(grant, { url })).status, 409)
   assert.equal((await host.post({ ...probe, role: 'user' }, { url })).status, 400)
@@ -428,7 +401,7 @@ test('repository issue pages read all records in update order without exposing r
   assert.deepEqual(first.records.map(r => r.number), [1, ...Array.from({ length: 24 }, (_, i) => 27 - i)])
   assert.deepEqual(first.records[0], { number: 1, title: 'issue 1', phase: 'failed', author: 'alice', trusted: false,
     updatedAt: '2026-01-28T00:00:00.000Z', reason: 'model unavailable', requestedModel: selection, confirmedModel: null,
-    sessionId, revision: '7d9f6c2a-1b2c-4d3e-8f90-123456789abc', canRetry: false, issueUrl: 'https://github.com/team/app/issues/1' })
+    sessionId, revision: '7d9f6c2a-1b2c-4d3e-8f90-123456789abc', issueUrl: 'https://github.com/team/app/issues/1' })
   const last = await ok(host, query(repo, 2))
   assert.deepEqual(last.records.map(r => r.number), [3, 2]); assert.equal(last.page, 2)
   assert.deepEqual(await ok(host, query(repo, Number.MAX_SAFE_INTEGER)), last)
@@ -455,7 +428,7 @@ test('issue pages expose only the selected pending attempt’s reasons, summary 
   const evidence = row().review
   assert.deepEqual(evidence.report.slice(0,2), [{type:'heading',lines:[[{kind:'text',text:'What changed'}]]},{type:'list',lines:[[{kind:'code',text:'parser'},{kind:'text',text:' fixed'}]]}]); assert.equal(evidence.partialReport,true); assert.equal(evidence.summary.length,2000)
   assert.ok(row().review.reasons.includes('Tests failed')); assert.equal(row().review.headSha, headSha)
-  assert.equal(row().review.canApprove, true, 'approval does not need a session'); assert.equal(row().review.canDiff, true)
+  assert.equal(row().review.canInstruct, false, 'no instruction without the original session'); assert.equal(row().review.canDiff, true)
   assert.doesNotMatch(JSON.stringify(row()), /not public|privateField|chronos-review-page/)
   assert.equal(row().review.verification, 'not-run'); assert.equal(row().review.agentTest, 'unknown')
   rec.result.testsPassed = true; rec.review.verification = { status: 'failed', headSha, command: 'private-command', tail: 'private-output' }
@@ -465,11 +438,11 @@ test('issue pages expose only the selected pending attempt’s reasons, summary 
   rec.mergeReceipt = { repo, revision, baseBranch: 'main', headSha, sha: 'b'.repeat(40), trigger: 'manual', method: 'direct', at: '2026-11-10T00:00:00Z', privateField: 'not public' }; rec.phase = 'done'
   assert.equal(row().merge.sha, 'b'.repeat(40)); assert.equal(row().merge.method, 'direct', 'the client can validate and display the confirmed merge'); assert.equal(row().merge.trigger, 'manual'); assert.equal(row().review, undefined)
   rec.mergeReceipt.revision = 'other'; assert.equal(row().merge, undefined); delete rec.mergeReceipt; rec.phase = 'needs-decision'
-  rec.review.commitsAhead = 0; assert.equal(row().review.canApprove, false); assert.equal(row().review.canDiff, false)
+  rec.review.commitsAhead = 0; assert.equal(row().review.canInstruct, false); assert.equal(row().review.canDiff, false)
   assert.equal(row().review.canRemote, true, 'a bound pending attempt may have remote changes even when no local changes were produced')
   rec.reviewTarget.mergeMode = cfg.mergeMode = 'pr'; assert.equal(row().review.mergeMode, 'pr', 'the remote approval describes the configured merge operation')
   rec.review.commitsAhead = 1; rec.review.remoteCandidate = true
-  assert.equal(row().review.remoteCandidate, true); assert.equal(row().review.canRemote, true); assert.equal(row().review.canApprove, false); assert.equal(row().review.canDiff, false)
+  assert.equal(row().review.remoteCandidate, true); assert.equal(row().review.canRemote, true); assert.equal(row().review.canInstruct, false); assert.equal(row().review.canDiff, false)
   for (const override of [{ mergeIntent: {} }, { phase: 'failed' }, { revision: '' }, { review: { ...rec.review, headSha: '' } }]) {
     const original = { ...rec }; Object.assign(rec, override); assert.equal(row().review.canRemote, false); Object.assign(rec, original); delete rec.mergeIntent
   }
@@ -533,7 +506,7 @@ test('filtered issue pages combine all matching records before global pagination
 })
 
 // Exercise the real owner routes; only startup/network and the downstream review executor are stubbed.
-test('issue history offers and accepts retry only for the same resumable CLI record', async t => {
+test('the owner can instruct only the same resumable issue attempt, with or without a commit', async t => {
   const { apply, Chronos } = await loadHost()
   const dir = mkdtempSync(join(tmpdir(), 'chronos-retry-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
   const { repo } = addValue, number = 3, revision = '11111111-1111-4111-8111-111111111111'
@@ -549,14 +522,19 @@ test('issue history offers and accepts retry only for the same resumable CLI rec
   const agents = new Map()
   const host = fixture({ githubToken: 'offline', storageDir: dir, worktreeRoot: root, repos: [addValue] }, { apply, agents, effect: f => { dispose = f() } })
   t.after(() => dispose()); await new Promise(resolve => setImmediate(resolve))
-  const request = { repo, number, revision, action: 'retry', note: 'run the extra test' }
+  const cfg = engine.config.repos[0], checkout = realpathSync(dir), headSha = 'b'.repeat(40)
+  cfg.path = host.entry.options.config.repos[0].path = checkout
+  base.workspacePath = checkout
+  Object.assign(base.reviewTarget, { checkout, baseBranch: cfg.baseBranch, remote: cfg.remote, mergeMode: cfg.mergeMode })
+  const request = { repo, number, revision, action: 'instruction', note: 'run the extra test; do not merge' }
   const row = async () => (await ok(host, { action: 'issues', repo, page: 1 })).records[0]
   const set = patch => { engine.state.repo(repo).issues[number] = { ...base, phase: 'awaiting-approval', ...patch } }
   for (const phase of ['awaiting-approval', 'needs-decision', 'failed']) {
-    set({ phase }); assert.equal((await row()).canRetry, true, phase)
-    assert.deepEqual(await ok(host, request), { ok: true, action: 'retry', number })
+    set({ phase }); const { review } = await row(); assert.equal(review.canInstruct, true, phase)
+    if (phase === 'failed') assert.equal(review.canRemote, true, 'a resumable failure can inspect an external fix even without a recorded head')
+    assert.deepEqual(await ok(host, request), { ok: true, action: 'instruction', number })
     const [cfg, body, actor] = executor.mock.calls.at(-1).arguments
-    assert.equal(cfg.repo, repo); assert.deepEqual(body, { number, revision, action: 'retry', note: request.note }); assert.equal(actor, 'local')
+    assert.equal(cfg.repo, repo); assert.deepEqual(body, { number, revision, action: 'instruction', note: request.note }); assert.equal(actor, 'local')
   }
   assert.equal((await host.post({ ...request, revision: '22222222-1111-4111-8111-111111111111' })).status, 409)
   for (const patch of [{ sessionId: '' }, { sessionId: 'bad' }, { sessionBackend: undefined }, { sessionBackend: 'host' },
@@ -564,50 +542,47 @@ test('issue history offers and accepts retry only for the same resumable CLI rec
     { reviewTarget: null }, { reviewTarget: { ...base.reviewTarget, number: 4 } }, { reviewTarget: { ...base.reviewTarget, repo: 'other/app' } },
     { revision: '' }, { revision: 'invalid' }, { mergeIntent: {} }, { mergeReceipt: {} },
     ...['done', 'queued', 'working', 'unknown'].map(phase => ({ phase }))]) {
-    set(patch); assert.equal((await row()).canRetry, false, JSON.stringify(patch)); assert.equal((await host.post(request)).status, 409)
+    set(patch); assert.equal(!!(await row()).review?.canInstruct, false, JSON.stringify(patch)); assert.equal((await host.post(request)).status, 409)
   }
   set({}); agents.set(sessionId, { status: 'running', session: { header: { cwd: worktree } } })
-  assert.equal((await row()).canRetry, false); assert.equal((await host.post(request)).status, 409)
+  assert.equal(!!(await row()).review?.canInstruct, false); assert.equal((await host.post(request)).status, 409)
   agents.clear(); engine.queue.active.add(`${repo}#${number}`)
-  assert.equal((await row()).canRetry, false); assert.equal((await host.post(request)).status, 409)
+  assert.equal(!!(await row()).review?.canInstruct, false); assert.equal((await host.post(request)).status, 409)
   engine.queue.active.clear(); engine.queue.pending.push({ key: `${repo}#${number}` })
-  assert.equal((await row()).canRetry, false); assert.equal((await host.post(request)).status, 409)
+  assert.equal(!!(await row()).review?.canInstruct, false); assert.equal((await host.post(request)).status, 409)
   engine.queue.pending.length = 0; engine.config.sessionBackend = 'host'
-  assert.equal((await row()).canRetry, false); assert.equal((await host.post(request)).status, 409)
+  assert.equal(!!(await row()).review?.canInstruct, false); assert.equal((await host.post(request)).status, 409)
   engine.config.sessionBackend = 'cli'; engine.config.repos[0].enabled = false
-  assert.equal((await row()).canRetry, false); assert.equal((await host.post(request)).status, 409)
-  assert.equal(executor.mock.callCount(), 3, 'a stale or unavailable retry never reaches the queue')
+  assert.equal(!!(await row()).review?.canInstruct, false); assert.equal((await host.post(request)).status, 409)
+  assert.equal(executor.mock.callCount(), 3, 'stale instructions never reach the queue')
 
-  // Decision and approval are distinct intents even when the issue has commits.
-  const cfg = engine.config.repos[0], checkout = realpathSync(dir), headSha = 'b'.repeat(40)
-  cfg.enabled = true; cfg.path = host.entry.options.config.repos[0].path = checkout
-  const target = { ...base.reviewTarget, checkout, baseBranch: cfg.baseBranch, remote: cfg.remote, mergeMode: cfg.mergeMode }
+  cfg.enabled = true
   const evidence = { repo, branch, baseBranch: cfg.baseBranch, headSha, commitsAhead: 1 }
-  const waiting = { workspacePath: checkout, phase: 'needs-decision', reviewTarget: target, review: evidence }
-  const { note: _, ...approve } = { ...request, action: 'approve' }, vote = { ...request, action: 'continue' }
-  set(waiting); assert.equal((await row()).review.canContinue, true)
-  for (const action of [vote, approve]) {
-    const result = await ok(host, action); assert.equal(result.action, action.action); assert.equal(result.number, number)
-    assert.deepEqual(executor.mock.calls.at(-1).arguments[1], action.action === 'continue'
-      ? { number, revision, action: 'retry', note: request.note } : { number, revision, action: 'approve' })
-    assert.equal((await host.post(action, { headers: { 'x-dk-chronos': '' } })).status, 403)
-  }
-  const diff = { ...approve, action: 'diff' }
-  for (const action of [{ ...vote, note: ' \t ' }, { ...vote, note: undefined }, { ...vote, note: 'x'.repeat(2001) }, { ...approve, note: 'Yes' }, { ...diff, path: '/tmp' }, { ...diff, headSha }]) {
-    assert.equal((await host.post(action)).status, 400)
-  }
-  for (const action of [approve, vote, diff]) {
+  const waiting = { phase: 'needs-decision', review: evidence }
+  set(waiting); assert.equal((await row()).review.canInstruct, true)
+  const pins = { headSha, baseSha: 'a'.repeat(40) }
+  await ok(host, { ...request, ...pins })
+  assert.deepEqual(executor.mock.calls.at(-1).arguments[1], { number, revision, action: 'instruction', note: request.note, ...pins })
+  const { note, ...diff } = { ...request, action: 'diff' }
+  for (const action of [request, diff]) {
     for (const patch of [{ revision: 'stale' }, { workspacePath: '/other' }, { phase: 'queued' }, { mergeIntent: {} }, { mergeReceipt: {} }]) {
       set({ ...waiting, ...patch }); assert.equal((await host.post(action)).status, 409)
     }
     set(waiting); agents.set(sessionId, { status: 'running', session: { header: { cwd: worktree } } }); assert.equal((await host.post(action)).status, 409); agents.clear()
+    assert.equal((await host.post(action, { headers: { 'x-dk-chronos': '' } })).status, 403)
   }
-  set({ ...waiting, sessionId: '' }); assert.equal((await host.post(vote)).status, 409)
-  set({ ...waiting, review: { ...evidence, commitsAhead: 0 } }); assert.equal((await host.post(approve)).status, 409)
-  assert.equal((await ok(host, vote)).action, 'continue', 'input can be submitted without a change to merge')
-  assert.equal((await host.post({ ...request, note: '' })).status, 400, 'legacy retry cannot bypass required input')
+  set({ ...waiting, sessionId: '' }); assert.equal((await host.post(request)).status, 409)
+  set({ ...waiting, review: { ...evidence, commitsAhead: 0 } }); assert.equal((await host.post(diff)).status, 409)
+  assert.equal((await ok(host, request)).action, 'instruction', 'a question can be answered before any commit exists')
+  const url = '/api/dk-dsh-chronos/chat-approval', binding = { repo, number, revision, target: cfg.baseBranch }
+  assert.deepEqual(await ok(host, { action: 'context', sessionId }, { url }), { binding })
+  const chat = { action: 'instruction', sessionId, repo, number, revision, text: '  先解释，再等我回复。  ' }
+  assert.deepEqual(await ok(host, chat, { url }), { ok: true, action: 'instruction', number })
+  assert.equal(executor.mock.calls.at(-1).arguments[1].note, chat.text)
+  for (const text of ['', ' ', 'x'.repeat(2001), null]) assert.equal((await host.post({ ...chat, text }, { url })).status, 400)
+  assert.equal((await host.post({ ...chat, action: 'approve' }, { url })).status, 400)
   set(waiting); host.entry.options.config.repos = []
-  for (const action of [approve, vote, diff]) assert.equal((await host.post(action)).status, 404, 'recently removed repository')
+  for (const action of [request, diff]) assert.equal((await host.post(action)).status, 404, 'recently removed repository')
 })
 
 test('unreadable issue state returns 503 rather than a successful empty page or private details', async t => {
@@ -628,7 +603,7 @@ test('idle configuration keeps management available without starting a watcher',
   for (const raw of [{}, { repos: [{ ...addValue, enabled: false }] }]) {
     const host = fixture(raw, { apply }); assert.equal(host.effects, 0); assert.equal(host.mounted, true)
     const list = await ok(host, { action: 'list' }); assert.equal(list.repos.length, raw.repos?.length ?? 0)
-    assert.equal((await host.post({ action: 'retry', repo: addValue.repo, number: 3, revision: '11111111-1111-4111-8111-111111111111', note: '' })).status, 503)
+    assert.equal((await host.post({ action: 'instruction', repo: addValue.repo, number: 3, revision: '11111111-1111-4111-8111-111111111111', note: 'explain' })).status, 503)
   }
   for (const missing of ['connection', 'webServer', 'configEditor']) {
     const host = fixture({ repos: [addValue] }, { apply, missing }); assert.equal(host.mounted, false, missing)

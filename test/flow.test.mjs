@@ -119,7 +119,7 @@ test('trusted author: reproduced + fixed -> merged into main, issue closed, work
   assert.equal(gh.issues.get(1).state, 'closed')
   assert.deepEqual(gh.labelsOf(1), ['chronos:done'])
   assert.match(gh.botComments(1).at(-1).body, /已合入 `main`/)
-  assert.match(gh.botComments(1).at(-1).body, /session-fake/)
+  assert.ok(gh.botComments(1).at(-1).body.includes(rec.sessionId))
   assert.ok(!existsSync(c.state.getIssue('me/proj', 1).worktree))
   assert.ok(!remoteBranches().includes('fix/issue-1'))
   // The session's result file never lands in a commit.
@@ -190,7 +190,7 @@ test('session asks for a decision -> needs-decision, nothing merged; /retry resu
   assert.match(body, /方案 A 还是 B/)
   assert.match(body, /fix\/issue-3/)
   const sid = c.state.getIssue('me/proj', 3).sessionId
-  assert.match(sid, /^session-fake/)
+  assert.match(sid, /^session-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/)
 
   const run = c.runSession
   let resumedPhase, resumedLabels

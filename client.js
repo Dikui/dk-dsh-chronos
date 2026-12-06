@@ -7,17 +7,15 @@ window.__ModuleLoader__.load({
     const modes = ['branch', 'direct', 'pr']
     const messages = {
       en: {
-        reviews: 'Chronos issues', reviewIntro: 'View work in progress, review fixes and see confirmed merges for this workspace.', pending: 'Needs attention', merged: 'Merged', noPending: 'No issues need a decision.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'Action not accepted. Refresh to check the current commit and waiting reason.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Action accepted.', reviewPaused: 'The watcher is not active.', approve: 'Approve merge', confirmApprove: 'Confirm merge', rerun: 'Retry issue', confirmRetry: 'Confirm retry', retryNote: 'Instructions for retry (optional)', retryIssueConfirm: 'Resume issue #{number} in its recorded session? The original worktree is reused.', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Commit for review', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Trusted author; automatic fix checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', noCommit: 'No reviewed changes to merge.', mergeHeld: 'Remote outcome is unknown. Approval and retry are locked to avoid a duplicate merge.', unavailable: 'Not recorded',
-        remoteFeedbackConflict: 'Feedback was not delivered. The remote fix branch differs from this review. Select “View remote changes” on this issue in Chronos.', remoteActionConflict: 'Action not accepted. The remote fix branch differs from this review. Select “View remote changes” on this issue in Chronos.', acceptedNotRefreshed: 'Action accepted, but the list could not be refreshed. Refresh to check progress; do not submit again.',
-        remoteView: 'View remote changes', remoteReload: 'Reload remote changes', remoteLoading: 'Reading remote changes…', remoteTitle: 'Remote changes', remoteHead: 'Fix branch and commit', remoteBase: 'Base branch and commit', remoteAhead: 'Commits ahead', remoteUnchecked: 'This remote commit has not been verified in this review. Earlier test results do not apply.',
-        remoteApprove: 'Approve merge into {target}', remoteContinue: 'Continue from this commit', remoteContinueQuestion: 'Send these instructions to continue from {sha}? This does not approve a merge.', remoteApproveQuestion: 'Approve merging {sha} into {target} at {base}? Your feedback will not be sent.', sendInstructions: 'Confirm and send instructions', remoteClose: 'Close remote review', remotePrLimit: 'PR mode: the merge locks the fix commit. The target commit is checked before and after, not locked during the merge.', remoteFastForward: 'If accepted, Chronos will attempt to fast-forward the displayed target from this exact base commit without opening a PR.', savedForCopy: 'Unsent feedback (copy it to the Chronos issue card)',
-        remoteMergeUnknown: 'The merge outcome is unconfirmed. Refresh to check; do not approve again.', remoteEmpty: 'No remote changes are available to review.', remoteChanged: 'The review or the remote commits changed. View the current remote changes before deciding again.', remoteWorktree: 'The worktree conflicts with the remote commit. Resolve the local changes, then view the remote changes again.', remoteCheckFailed: 'Checks did not pass for this commit. No merge was approved. Review the remote changes to request a revision.', remoteReadFailed: 'Could not read the remote changes. Try viewing them again.', remoteApproved: 'Merge approval accepted. Check the issue for the merge result.', remoteContinued: 'Request to continue from the displayed commit accepted. No merge was approved. Check the issue for progress.',
-        decisionNote: 'Your instructions', continueIssue: 'Submit feedback and continue', continued: 'Feedback sent to the original session. No merge was approved. Check In progress for updates.', restored: 'Your feedback is still here. Check the current issue before sending it again.', noMergeHint: 'Continues work in the original session. Does not merge.', feedbackHint: 'Describe what the next revision should do…', lastReport: 'Previous run report', checks: 'Checks and branch', options: 'See the options', changeRequest: 'Request changes', reviewReady: 'Changes ready for review', decisionTitle: 'Your decision', noReason: 'No specific question was recorded.', moreReasons: 'Other checks', partialReport: 'Report preview is truncated. Open the session for the full report.', diffStale: 'The changes are no longer current. Refresh this issue.', diffFailed: 'Could not read the changes. Refresh the issue and try again.', viewDiff: 'View changes to review', hideDiff: 'Hide changes', partialDiff: 'Showing the first 64 KiB.', noDiff: 'No changed lines.', waitingReason: 'Waiting reason',
-        discardNote: 'Leave this page and discard your unsent feedback?', readOnlyDecision: 'Feedback and approval are unavailable here for this record. Check the original session or GitHub issue for context.',
-        approvalStale: 'Merge approval was not accepted for this revision. Refresh the issue before deciding again.', approvalUncertain: 'The merge could not be confirmed. Refresh the issue; do not send approval again.',
-        commandHint: 'To approve the merge, type “approve” and send.', decisionHint: 'Describe the next revision, or type “approve” to approve a merge.', sendApproval: 'Send merge approval', approvalHint: 'Sending approves a merge into {target}. No feedback will be sent.', textMerged: 'Merged into {target} at {sha}.',
-        approveQuestion: 'Merge commit {sha} into {target}? This does not send feedback or rerun the issue.',
-        title: 'Chronos', repositories: 'Repositories', intro: 'Select a status or open a repository’s issues to review changes, give feedback or approve a merge.',
+        reviews: 'Chronos issues', reviewIntro: 'View work in progress, review fixes and see confirmed merges for this workspace.', pending: 'Needs attention', merged: 'Merged', noPending: 'No issues need a decision.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'Action not accepted. Refresh to check the current commit and waiting reason.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Instructions accepted. Check the issue for the outcome.', reviewPaused: 'The watcher is not active.', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Commit for review', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Trusted author; automatic fix checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', noCommit: 'No reviewed changes to merge.', mergeHeld: 'The remote outcome is unknown. Instructions are locked to avoid a duplicate merge.', unavailable: 'Not recorded',
+        remoteFeedbackConflict: 'Feedback was not delivered. The remote fix branch differs from this review. Select “View remote changes” on this issue in Chronos.', acceptedNotRefreshed: 'Action accepted, but the list could not be refreshed. Refresh to check progress; do not submit again.',
+        returnLocal: 'Return to recorded changes', pinnedPreview: 'Sending instructions will reference these two commits, even if the preview is hidden.', remoteView: 'View remote changes', remoteReload: 'Reload remote changes', remoteLoading: 'Reading remote changes…', remoteTitle: 'Remote changes', remoteHead: 'Fix branch and commit', remoteBase: 'Base branch and commit', remoteAhead: 'Commits ahead', remoteUnchecked: 'This remote commit has not been verified in this review. Earlier test results do not apply.',
+        sendInstructions: 'Send instructions', remoteClose: 'Hide remote changes', savedForCopy: 'Unsent feedback (copy it to the Chronos issue card)',
+        remoteMergeUnknown: 'The merge outcome is unconfirmed. Check the issue before submitting anything else.', remoteEmpty: 'No remote changes are available to review.', remoteChanged: 'The review or the remote commits changed. View the current remote changes before deciding again.', remoteWorktree: 'The worktree conflicts with the remote commit. Resolve the local changes, then view the remote changes again.', remoteCheckFailed: 'Checks did not pass for this commit. No merge was approved. Review the remote changes to request a revision.', remoteReadFailed: 'Could not read the remote changes. Try viewing them again.',
+        decisionNote: 'Review instructions', lastReport: 'Previous run report', checks: 'Checks and branch', options: 'See the options', decisionTitle: 'Your decision', noReason: 'No specific question was recorded.', moreReasons: 'Other checks', partialReport: 'Report preview is truncated. Open the session for the full report.', diffStale: 'The changes are no longer current. Refresh this issue.', diffFailed: 'Could not read the changes. Refresh the issue and try again.', viewDiff: 'View changes to review', hideDiff: 'Hide changes', partialDiff: 'Showing the first 64 KiB.', noDiff: 'No changed lines.', waitingReason: 'Waiting reason',
+        discardNote: 'Leave this page and discard your unsent feedback?', readOnlyDecision: 'This record cannot accept instructions. Check the issue or the original session.',
+        decisionHint: 'Describe everything you want the original session to do…',
+        title: 'Chronos', repositories: 'Repositories', intro: 'Select a status or open a repository to review changes and send instructions to an issue session.',
         add: 'Add repository', edit: 'Edit settings', pause: 'Pause', enable: 'Enable', remove: 'Remove', refresh: 'Refresh', cancel: 'Cancel', backToRepos: 'Back to repositories', save: 'Save changes',
         loading: 'Loading repositories…', saving: 'Saving changes…', saved: 'Repository settings saved.', retry: 'Reload list',
         empty: 'No repositories configured', emptyHint: 'Add a repository that already has a local checkout. It will stay paused until you enable it.',
@@ -46,17 +44,15 @@ window.__ModuleLoader__.load({
         repoGone: 'This repository is no longer configured.', previous: 'Previous', next: 'Next', pageOf: 'Page {page} of {pages}',
       },
       zh: {
-        reviews: 'Chronos 议题', reviewIntro: '查看当前工作区进行中的议题、待处理的修复和已确认的合入记录。', pending: '待处理', merged: '已合入', noPending: '没有需要决定的议题。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '操作已受理。', reviewPaused: '监听器当前未运行。', approve: '批准合入', confirmApprove: '确认合入', rerun: '重试议题', confirmRetry: '确认重试', retryNote: '补充说明（可选）', retryIssueConfirm: '在原来的会话上继续处理议题 #{number}？会复用原工作树。', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '本次提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '可信作者，修复满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '没有可批准合入的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受批准或重试。', unavailable: '未记录',
-        remoteFeedbackConflict: '本次意见未送入会话。远端修复分支与审核记录不一致，请在 Chronos 议题页点「查看远端改动」。', remoteActionConflict: '本次操作未受理。远端修复分支与审核记录不一致，请在 Chronos 议题页点「查看远端改动」。', acceptedNotRefreshed: '操作已受理，但列表未能更新。请刷新查看进度，不要重复提交。',
-        remoteView: '查看远端改动', remoteReload: '重新查看远端改动', remoteLoading: '正在读取远端改动…', remoteTitle: '远端改动', remoteHead: '修复分支与提交', remoteBase: '基线分支与提交', remoteAhead: '领先基线的提交数', remoteUnchecked: '此远端提交未经本轮验证，不沿用先前的测试结果。',
-        remoteApprove: '批准合入 {target}', remoteContinue: '按此提交继续修改', remoteContinueQuestion: '确认发送这些意见，从 {sha} 继续修改？此操作不批准合入。', remoteApproveQuestion: '确认将 {sha} 合入 {target}（基线 {base}）？此操作不会发送处理意见。', sendInstructions: '确认发送意见', remoteClose: '关闭远端审核', remotePrLimit: 'PR 模式：合入时只锁定修复提交；目标提交只在合入前后核对，不会在合入瞬间锁定。', remoteFastForward: '受理后，Chronos 将尝试从所示基线快进目标分支，不创建 PR。', savedForCopy: '未发送的意见（可复制到 Chronos 议题卡）',
-        remoteMergeUnknown: '合入结果待核对，请刷新，不要重复批准。', remoteEmpty: '目前没有可审核的远端改动。', remoteChanged: '审核记录或远端提交已变化，请重新查看远端改动后再决定。', remoteWorktree: '本地工作树与远端提交冲突。请处理本地改动后重新查看远端改动。', remoteCheckFailed: '此提交未通过检查，未获准合入。可重新查看远端改动并要求继续修改。', remoteReadFailed: '未能读取远端改动，可重新查看。', remoteApproved: '合入批准已受理，请查看议题确认合入结果。', remoteContinued: '基于所示提交的续改请求已受理，未批准合入。请查看议题进展。',
-        decisionNote: '处理意见', continueIssue: '提交意见并继续', continued: '意见已交给原会话，未批准合入。可在「进行中」查看进度。', restored: '上次填写的意见已保留，请核对当前议题后再发送。', noMergeHint: '只续跑原会话，不会合入。', feedbackHint: '告诉 Chronos 下一步怎么改…', lastReport: '上一轮处理报告', checks: '测试与分支', options: '查看备选方案', changeRequest: '要求修改', reviewReady: '改动已就绪，请审核', decisionTitle: '需要你决定', noReason: '本轮没有记录具体问题。', moreReasons: '其他检查', partialReport: '这里只展示报告节选；完整内容请查看原会话。', diffStale: '待审改动已变化，请刷新议题。', diffFailed: '未能读取待审改动，请刷新议题后重试。', viewDiff: '查看待审改动', hideDiff: '收起改动', partialDiff: '仅展示前 64 KiB。', noDiff: '没有更改的行。', waitingReason: '等待原因',
-        discardNote: '离开此页并放弃尚未发送的意见？', readOnlyDecision: '这条记录目前不能在此提交意见或批准合入。可从原会话或 GitHub 议题核对进展。',
-        approvalStale: '此版议题未获准合入，请刷新议题后再决定。', approvalUncertain: '无法确认合入结果，请刷新核对，不要重复发送批准。',
-        commandHint: '如要批准合入，请输入「批准」并发送。', decisionHint: '输入修改意见，或输入「批准」批准合入。', sendApproval: '发送合入批准', approvalHint: '发送即批准合入 {target}，不会把这条文字作为意见送给会话。', textMerged: '已合入 {target}，实际合入提交：{sha}。',
-        approveQuestion: '确认将提交 {sha} 合入 {target}？此操作不会提交意见或重新处理议题。',
-        title: 'Chronos 议题自愈', repositories: '仓库', intro: '选择状态或打开仓库的议题列表，可查看改动、提交意见或批准合入。',
+        reviews: 'Chronos 议题', reviewIntro: '查看当前工作区进行中的议题、待处理的修复和已确认的合入记录。', pending: '待处理', merged: '已合入', noPending: '没有需要决定的议题。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '审批要求已受理，请查看议题进展。', reviewPaused: '监听器当前未运行。', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '本次提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '可信作者，修复满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '本轮没有可供核对的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受审批要求。', unavailable: '未记录',
+        remoteFeedbackConflict: '本次意见未送入会话。远端修复分支与审核记录不一致，请在 Chronos 议题页点「查看远端改动」。', acceptedNotRefreshed: '操作已受理，但列表未能更新。请刷新查看进度，不要重复提交。',
+        returnLocal: '返回本轮审核', pinnedPreview: '发送审批要求时将附上这两个提交；收起预览不影响关联。', remoteView: '查看远端改动', remoteReload: '重新查看远端改动', remoteLoading: '正在读取远端改动…', remoteTitle: '远端改动', remoteHead: '修复分支与提交', remoteBase: '基线分支与提交', remoteAhead: '领先基线的提交数', remoteUnchecked: '此远端提交未经本轮验证，不沿用先前的测试结果。',
+        sendInstructions: '发送审批要求', remoteClose: '收起远端改动', savedForCopy: '未发送的意见（可复制到 Chronos 议题卡）',
+        remoteMergeUnknown: '合入结果待核对。请先查看议题，不要重复提交要求。', remoteEmpty: '目前没有可审核的远端改动。', remoteChanged: '审核记录或远端提交已变化，请重新查看远端改动后再决定。', remoteWorktree: '本地工作树与远端提交冲突。请处理本地改动后重新查看远端改动。', remoteCheckFailed: '此提交未通过检查，未获准合入。可重新查看远端改动并要求继续修改。', remoteReadFailed: '未能读取远端改动，可重新查看。',
+        decisionNote: '审批要求', lastReport: '上一轮处理报告', checks: '测试与分支', options: '查看备选方案', decisionTitle: '需要你决定', noReason: '本轮没有记录具体问题。', moreReasons: '其他检查', partialReport: '这里只展示报告节选；完整内容请查看原会话。', diffStale: '待审改动已变化，请刷新议题。', diffFailed: '未能读取待审改动，请刷新议题后重试。', viewDiff: '查看待审改动', hideDiff: '收起改动', partialDiff: '仅展示前 64 KiB。', noDiff: '没有更改的行。', waitingReason: '等待原因',
+        discardNote: '离开此页并放弃尚未发送的意见？', readOnlyDecision: '这条记录目前不接受审批要求，可从原会话或议题查看进展。',
+        decisionHint: '写下希望原会话如何处理这个议题，可包含条件或多项要求…',
+        title: 'Chronos 议题自愈', repositories: '仓库', intro: '选择状态或打开仓库，即可查看改动并向议题会话发送审批要求。',
         add: '添加仓库', edit: '编辑配置', pause: '暂停', enable: '启用', remove: '移除', refresh: '刷新', cancel: '取消', backToRepos: '返回仓库列表', save: '保存更改',
         loading: '正在读取仓库…', saving: '正在保存更改…', saved: '仓库配置已保存。', retry: '重新加载列表',
         empty: '尚未配置仓库', emptyHint: '添加一个已检出到本地的仓库。新仓库默认暂停，需手动启用。',
@@ -246,15 +242,16 @@ window.__ModuleLoader__.load({
       return r === undefined || (!!r && ['awaiting-approval', 'needs-decision', 'failed'].includes(rec.phase)
         && (r.phase === rec.phase || r.phase === 'reconciling') && typeof r.summary === 'string' && typeof r.target === 'string'
         && Array.isArray(r.reasons) && r.reasons.every(v => typeof v === 'string') && (r.headSha === '' || fullSha(r.headSha))
-        && ['hasCommits', 'canDiff', 'canApprove', 'canContinue'].every(k => typeof r[k] === 'boolean')
+        && ['hasCommits', 'canDiff', 'canInstruct'].every(k => typeof r[k] === 'boolean')
         && (r.mergeMode === undefined || modes.includes(r.mergeMode))
-        && (r.remoteCandidate === undefined || (typeof r.remoteCandidate === 'boolean' && (!r.remoteCandidate || (!r.canApprove && !r.canDiff))))
+        && (r.remoteCandidate === undefined || (typeof r.remoteCandidate === 'boolean' && (!r.remoteCandidate || !r.canDiff)))
         && (r.canRemote === undefined || typeof r.canRemote === 'boolean')
-        && (!r.canRemote || (fullSha(r.headSha) && ['awaiting-approval', 'needs-decision'].includes(r.phase) && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(rec.revision)))
-        && (!(r.canDiff || r.canApprove) || (r.hasCommits && fullSha(r.headSha) && ['awaiting-approval', 'needs-decision'].includes(r.phase)))
+        && (!r.canRemote || (/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(rec.revision)
+          && (r.phase === 'failed' ? r.canInstruct : fullSha(r.headSha) && ['awaiting-approval', 'needs-decision'].includes(r.phase))))
+        && (!r.canDiff || (r.hasCommits && fullSha(r.headSha) && ['awaiting-approval', 'needs-decision'].includes(r.phase)))
         && ['passed', 'failed', 'unknown'].includes(r.agentTest) && ['passed', 'failed', 'not-run'].includes(r.verification)
         && (r.verification === 'not-run' ? r.verificationSha === '' : fullSha(r.verificationSha) && r.verificationSha === r.headSha)
-        && (!r.canContinue || (rec.canRetry && ['needs-decision', 'awaiting-approval'].includes(r.phase))))
+        && (!r.canInstruct || (['needs-decision', 'awaiting-approval', 'failed'].includes(r.phase) && typeof rec.revision === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(rec.revision) && /^session-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(rec.sessionId))))
     }
 
     function safeReportLink(href) {
@@ -274,10 +271,6 @@ window.__ModuleLoader__.load({
           && (!phases || (typeof rec.repo === 'string' && rec.repo.length > 0 && (repo === null || rec.repo === repo) && phases.includes(rec.phase)))
           && (repo === null || rec.repo === undefined || rec.repo === repo) && validReview(rec) && phaseNames.includes(rec.phase) && typeof rec.author === 'string' && typeof rec.reason === 'string'
           && typeof rec.sessionId === 'string' && (rec.revision === undefined || typeof rec.revision === 'string')
-          && (rec.canRetry === undefined || typeof rec.canRetry === 'boolean')
-          && (!rec.canRetry || (['awaiting-approval', 'needs-decision', 'failed'].includes(rec.phase)
-            && /^session-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(rec.sessionId)
-            && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(rec.revision)))
           && typeof rec.issueUrl === 'string' && (!rec.issueUrl || rec.issueUrl.startsWith('https://'))
           && (rec.updatedAt === null || typeof rec.updatedAt === 'string'))) throw new Error('Invalid issue history')
       // Formatting is optional; a malformed block must never hide an otherwise valid issue.
@@ -287,11 +280,9 @@ window.__ModuleLoader__.load({
 
     function httpError(action, status, data) {
       const err = Object.assign(new Error(typeof data?.error === 'string' ? data.error : ''), { status })
-      if (status === 409 && data?.code === 'REMOTE_FIX_CONFLICT' && ['continue','approve','retry'].includes(action)) {
-        err.feedbackKey = action === 'continue' ? 'remoteFeedbackConflict' : 'remoteActionConflict'
-      } else if (status === 409 && ['remote-diff', 'remote-approve', 'remote-continue', 'text-approve'].includes(action)) {
-        const keys = { REMOTE_NO_CANDIDATE: 'remoteEmpty', REMOTE_WORKTREE_CONFLICT: 'remoteWorktree', REMOTE_CANDIDATE_CHANGED: 'remoteChanged', REMOTE_CHECK_FAILED: 'remoteCheckFailed', REMOTE_MERGE_UNCONFIRMED: 'remoteMergeUnknown' }
-        err.feedbackKey = Object.hasOwn(keys, data?.code) ? keys[data.code] : action === 'text-approve' ? 'approvalStale' : 'reviewUncertain'
+      if (status === 409 && ['remote-diff', 'instruction'].includes(action)) {
+        const keys = { REMOTE_FIX_CONFLICT: 'remoteFeedbackConflict', REMOTE_NO_CANDIDATE: 'remoteEmpty', REMOTE_WORKTREE_CONFLICT: 'remoteWorktree', REMOTE_CANDIDATE_CHANGED: 'remoteChanged', REMOTE_CHECK_FAILED: 'remoteCheckFailed', REMOTE_MERGE_UNCONFIRMED: 'remoteMergeUnknown' }
+        if (Object.hasOwn(keys, data?.code)) err.feedbackKey = keys[data.code]
       }
       return err
     }
@@ -305,8 +296,8 @@ window.__ModuleLoader__.load({
       if (!response.ok) throw httpError(payload.action, response.status, data)
       if (payload.action === 'models') return modelCatalog(data)
       if (['diff', 'remote-diff'].includes(payload.action)) return data
-      if (['retry', 'continue', 'approve', 'text-approve', 'remote-approve', 'remote-continue'].includes(payload.action)) {
-        if (data?.ok !== true || data.action !== payload.action || data.number !== payload.number) throw new Error('Invalid review response')
+      if (payload.action === 'instruction') {
+        if (!acceptedInstruction(data, payload.number)) throw new Error('Invalid review response')
         return data
       }
       if (payload.action === 'issues') return issuePage(data, payload)
@@ -333,10 +324,10 @@ window.__ModuleLoader__.load({
 
     // The host owns enabled:false on add. Never send a whole row back: editing
     // the public projection must not alter unexposed settings or identity.
-    function reviewIntent(action, { repo, number, revision }, note) {
-      if (action === 'approve' || action === 'diff') return { action, repo, number, revision }
-      if (!['continue', 'retry'].includes(action) || typeof note !== 'string' || note.length > 2000 || (action === 'continue' && !note.trim())) throw new Error('Invalid review instructions')
-      return { action, repo, number, revision, note: note.trim() }
+    function instruction({ repo, number, revision }, note, preview) {
+      if (typeof note !== 'string' || !note.trim() || note.length > 2000) throw new Error('Invalid review instructions')
+      if (preview && (!fullSha(preview.headSha) || !fullSha(preview.baseSha) || preview.headSha === preview.baseSha)) throw new Error('Invalid remote preview')
+      return { action: 'instruction', repo, number, revision, note, ...(preview && { headSha: preview.headSha, baseSha: preview.baseSha }) }
     }
     const repositories = {
       list: signal => request({ action: 'list' }, signal),
@@ -346,15 +337,7 @@ window.__ModuleLoader__.load({
         return request({ action: 'issues', repo, phases, page }, signal)
       },
       models: signal => request({ action: 'models' }, signal),
-      retry: (repo, number, revision, note, signal) => request({ action: 'retry', repo, number, revision, note }, signal),
-      async act(action, row, note, signal) {
-        if (action !== 'text-approve') return request(reviewIntent(action, row, note), signal)
-        const { repo, number, revision, target } = row
-        if (!isApprovalText(note, target)) throw new Error('Invalid approval command')
-        const result = await request({ action, repo, number, revision, note: note.trim() }, signal)
-        if (result.target !== target || !fullSha(result.sha)) throw new Error('Invalid merge receipt')
-        return result
-      },
+      async instruct(row, note, signal, preview) { return request(instruction(row, note, preview), signal) },
       async remoteDiff({ repo, number, revision, target }, signal) {
         const data = await request({ action: 'remote-diff', repo, number, revision }, signal)
         if (!fullSha(data?.headSha) || !fullSha(data.baseSha) || data.headSha === data.baseSha || data.branch !== `fix/issue-${number}`
@@ -362,13 +345,9 @@ window.__ModuleLoader__.load({
           || typeof data.text !== 'string' || data.text.length > 65536 || typeof data.truncated !== 'boolean') throw new Error('Invalid remote diff')
         return data
       },
-      async remoteAct(action, { repo, number, revision }, { headSha, baseSha }, note, signal) {
-        if (!['remote-approve', 'remote-continue'].includes(action) || !fullSha(headSha) || !fullSha(baseSha)) throw new Error('Invalid remote decision')
-        if (action === 'remote-continue' && (typeof note !== 'string' || !note.trim() || note.length > 2000)) throw new Error('Invalid review instructions')
-        return request({ action, repo, number, revision, headSha, baseSha, ...(action === 'remote-continue' && { note: note.trim() }) }, signal)
-      },
       async diff(row, signal) {
-        const data = await request(reviewIntent('diff', row), signal)
+        const { repo, number, revision } = row
+        const data = await request({ action: 'diff', repo, number, revision }, signal)
         if (!fullSha(data?.headSha) || data.headSha !== row.headSha || typeof data.text !== 'string' || data.text.length > 65536 || typeof data.truncated !== 'boolean') throw new Error('Invalid reviewed diff')
         return data
       },
@@ -440,17 +419,13 @@ window.__ModuleLoader__.load({
         status.error && h('p', { className: 'dc-strip-error', role: 'status' }, status.error))
     }
 
-    function IssueActions({ row, t, disabled, select, draft, setDraft, submit }) {
-      if (!draft) return h('div', { className: 'dc-controls' },
-        row.canContinue && h(Button, { disabled, onClick: () => select('continue', row) }, t('continueIssue')),
-        row.phase === 'failed' && row.canRetry && h(Button, { disabled, onClick: () => select('retry', row) }, t('rerun')),
-        row.canApprove && h(Button, { primary: true, disabled, onClick: () => select('approve', row) }, t('approve')))
-      const decision = draft.action === 'continue', approve = draft.action === 'approve'
-      return h('form', { className: 'dc-stack', onSubmit: e => { e.preventDefault(); if (!disabled && (!decision || draft.note.trim())) submit() } },
-        approve ? h('p', null, t('approveQuestion', { sha: row.headSha, target: row.target })) : h('label', null, t(decision ? 'decisionNote' : 'retryNote'),
-          h('input', { autoFocus: true, maxLength: 2000, required: decision, value: draft.note, disabled, onChange: e => setDraft({ ...draft, note: e.target.value }) })),
-        h('div', { className: 'dc-controls' }, h(Button, { disabled, onClick: () => setDraft(null) }, t('cancel')),
-          h(Button, { primary: true, disabled: disabled || (decision && !draft.note.trim()), type: 'submit' }, t(approve ? 'confirmApprove' : decision ? 'continueIssue' : 'confirmRetry'))))
+    function InstructionForm({ t, note = '', disabled, canSend = true, change, discard, submit }) {
+      const ready = !disabled && canSend && !!note.trim() && note.length <= 2000
+      return h('form', { className: 'dc-decision', onSubmit: e => { e.preventDefault(); if (ready) submit(note) } },
+        h('label', null, t('decisionNote'), h('textarea', { rows: 3, maxLength: 2000, required: true, value: note, disabled,
+          placeholder: t('decisionHint'), onChange: e => change(e.target.value) })),
+        h('div', { className: 'dc-controls' }, h(Button, { primary: true, type: 'submit', disabled: !ready }, t('sendInstructions')),
+          note && discard && h(Button, { className: 'dc-quiet', disabled, onClick: discard }, t('cancel'))))
     }
 
     function DiffPreview({ row, t, repositories, disabled }) {
@@ -498,100 +473,68 @@ window.__ModuleLoader__.load({
         !row.hasCommits && h('p', null, t('noCommit')), reasons.length > 0 && h('div', null, h('strong', null, t('moreReasons')), h('ul', null, reasons.map((s, i) => h('li', { key: i }, s))))))
     }
 
-    // The browser entry is not ESM. Keep this whole-command allowlist in sync with
-    // lib/approval-text.js; only the owner route can authorize against the live target.
-    function isApprovalText(text, baseBranch) {
-      if (typeof text !== 'string' || typeof baseBranch !== 'string' || !baseBranch || text.length > 320) return false
-      const cmd = text.trim()
-      return cmd === '批准' || cmd === '批准合入' || cmd === `批准合入 ${baseBranch}`
-        || /^approve(?: merge)?$/i.test(cmd)
-        || (/^approve merge into /i.test(cmd) && cmd.slice('approve merge into '.length) === baseBranch)
-    }
-
-    function CardActions({ row, t, draft, saved, remoteOnly, select, change, discard, submit, disabled }) {
-      const input = useRef(null)
-      if (row.phase === 'reconciling') return h('p', { role: 'status' }, t('mergeHeld'))
-      if (draft?.action === 'approve') return h(IssueActions, { row, t, draft, disabled, setDraft: discard, submit: () => submit(draft) })
-      const action = draft?.action ?? saved?.action, editing = action === 'continue' || action === 'retry'
-      const retry = row.phase === 'failed', canApprove = !retry && (row.canApprove || row.canRemote), canComment = !remoteOnly && row.canContinue
-      const inline = retry ? row.canRetry && action === 'retry' : canApprove || canComment
-      const mode = retry ? 'retry' : 'continue', note = draft?.note ?? saved?.note ?? ''
-      const approval = !retry && isApprovalText(note, row.target)
-      const canSend = !disabled && (approval ? canApprove : retry || (canComment && !!note.trim()))
-      const hint = approval ? (canApprove ? 'approvalHint' : 'noCommit') : canComment ? 'noMergeHint' : 'commandHint'
-      const label = approval || (!retry && !canComment) ? 'sendApproval' : retry ? 'confirmRetry' : 'continueIssue'
-      return h('div', { className: 'dc-stack' }, inline && h('form', { className: 'dc-decision', onSubmit: e => { e.preventDefault(); if (canSend) submit({ action: approval ? 'text-approve' : mode, row, note }) } },
-        h('label', null, t(retry ? 'retryNote' : 'decisionNote'), h('textarea', { ref: input, rows: 2, maxLength: 2000, required: !retry, value: note, disabled,
-          autoFocus: row.phase !== 'needs-decision' && !!draft, placeholder: t(!canApprove ? 'feedbackHint' : canComment ? 'decisionHint' : 'commandHint'), onChange: e => change(mode, row, e.target.value) })),
-        saved && h('small', { role: saved.remoteConflict ? 'alert' : undefined }, t(saved.remoteConflict ? mode === 'continue' ? 'remoteFeedbackConflict' : 'remoteActionConflict' : 'restored')),
-        h('div', { className: 'dc-controls' }, h(Button, { primary: true, type: 'submit', disabled: !canSend }, t(label)),
-          editing && h(Button, { className: 'dc-quiet', disabled, onClick: discard }, t('cancel')), !retry && h('small', null, t(hint, { target: row.target })))),
-        !editing && h('div', { className: 'dc-controls' },
-          !remoteOnly && row.canApprove && h(Button, { primary: row.phase === 'awaiting-approval', disabled, onClick: () => select('approve', row) }, t('approve')),
-          canComment && row.phase === 'awaiting-approval' && h(Button, { disabled, onClick: () => { select('continue', row); input.current?.focus() } }, t('changeRequest')),
-          !inline && row.phase === 'failed' && row.canRetry && h(Button, { disabled, onClick: () => select('retry', row) }, t('rerun'))))
-    }
-
     const cardKey = row => `${row.repo}#${row.number}`
-    const issueRow = (rec, repo) => ({ ...rec.review, repo: rec.repo ?? repo, number: rec.number, revision: rec.revision, canRetry: rec.canRetry, phase: rec.review?.phase ?? rec.phase })
+    const issueRow = (rec, repo) => ({ ...rec.review, repo: rec.repo ?? repo, number: rec.number, revision: rec.revision, phase: rec.review?.phase ?? rec.phase })
     function reconcileRemote(current, records, repo) {
       if (!current) return null
       const rec = records.find(r => (r.repo ?? repo) === current.row.repo && r.number === current.row.number)
-      if (!rec?.review?.canRemote) return null
-      const row = issueRow(rec, repo)
-      if (['revision', 'headSha', 'target', 'phase', 'canContinue', 'remoteCandidate', 'mergeMode'].some(k => row[k] !== current.row[k])) return { row, error: 'remoteChanged' }
+      if (!rec) return null
+      const row = issueRow(rec, repo), previous = current.preview ?? current.previous
+      if (!row.canRemote && !previous) return null
+      if (!row.canRemote || ['revision', 'headSha', 'target', 'phase', 'canInstruct', 'remoteCandidate', 'mergeMode'].some(k => row[k] !== current.row[k])) return { row, previous, error: 'remoteChanged' }
       return current
     }
 
-    // Only the current read may publish a preview. Confirmations are consumed, never saved or replayed.
+    // A collapsed preview still binds the pair the owner saw. A stale or failed
+    // read must not silently turn a pinned instruction into an unpinned one.
     function createRemoteReview(service, onChange) {
-      let current = null, read = null
-      const update = next => { current = next; onChange(next) }
-      const reset = next => { read?.abort(); read = null; update(next) }
+      let views = {}; const reads = new Map()
+      const put = (key, view) => { views = { ...views }; if (view) views[key] = view; else delete views[key]; onChange(views) }
+      const stop = key => { reads.get(key)?.abort(); reads.delete(key) }
       return {
         async open(row) {
           if (!row.canRemote) return
-          const previous = current?.row && cardKey(current.row) === cardKey(row) && current.preview
-          reset({ row, loading: true }); const ctl = new AbortController(); read = ctl
+          const key = cardKey(row), previous = views[key]?.preview ?? views[key]?.previous
+          stop(key); const ctl = new AbortController(); reads.set(key, ctl); put(key, { row, previous, loading: true })
           try {
             const preview = await service.remoteDiff(row, ctl.signal)
-            if (!ctl.signal.aborted) update({ row, preview, ...(previous && (previous.headSha !== preview.headSha || previous.baseSha !== preview.baseSha) && { notice: 'remoteChanged' }) })
+            if (!ctl.signal.aborted) put(key, { row, preview, ...(previous && (previous.headSha !== preview.headSha || previous.baseSha !== preview.baseSha) && { notice: 'remoteChanged' }) })
           } catch (err) {
-            if (!ctl.signal.aborted) update({ row, error: err.feedbackKey ?? (err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : 'remoteReadFailed') })
-          } finally { if (read === ctl) read = null }
+            if (!ctl.signal.aborted) put(key, { row, previous, error: err.feedbackKey ?? (err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : 'remoteReadFailed') })
+          } finally { if (reads.get(key) === ctl) reads.delete(key) }
         },
-        refresh(records, repo) { const next = reconcileRemote(current, records, repo); if (next !== current) reset(next) },
-        choose(view, action) {
-          if (view !== current || !view?.preview || ![null, 'remote-approve', 'remote-continue'].includes(action) || (action === 'remote-continue' && !view.row.canContinue)) return
-          update({ ...view, choice: action })
+        refresh(records, repo) {
+          for (const [key, current] of Object.entries(views)) {
+            // Pagination alone does not invalidate an issue's preview.
+            if (!records.some(r => cardKey({ ...r, repo: r.repo ?? repo }) === key)) continue
+            const next = reconcileRemote(current, records, repo)
+            if (next !== current) { stop(key); put(key, next) }
+          }
         },
-        take(view, note) {
-          if (view !== current || !view?.preview || !view.choice || (view.choice === 'remote-continue' && !note?.trim())) return null
-          reset(null); return { action: view.choice, row: view.row, preview: view.preview, note }
+        collapse(row) { const key = cardKey(row), view = views[key]; if (view?.preview) put(key, { ...view, collapsed: true }) },
+        returnLocal(row, view) {
+          if (views[cardKey(row)] === view && view?.error === 'remoteEmpty' && !view.previous && !row.remoteCandidate) put(cardKey(row), null)
         },
-        invalidate: row => reset({ row }), close: () => reset(null), dispose() { read?.abort(); read = null; current = null },
+        matches(row, view) { return views[cardKey(row)] === view && (!view || !!view.preview) },
+        invalidate(row) { const key = cardKey(row); stop(key); put(key, { row, previous: views[key]?.preview ?? views[key]?.previous, error: 'remoteChanged' }) },
+        clear(row) { const key = cardKey(row); stop(key); put(key, null) },
+        dispose() { for (const ctl of reads.values()) ctl.abort(); reads.clear(); views = {} },
       }
     }
 
-    function RemoteReview({ view, row, note, t, disabled, open, close, choose, change, confirm }) {
-      const p = view?.preview, choice = view?.choice
+    function RemoteReview({ view, row, t, disabled, open, collapse, returnLocal }) {
+      const p = !view?.collapsed && view?.preview
       return h('section', { className: 'dc-stack', 'aria-label': t('remoteTitle') },
-        h('div', { className: 'dc-controls' }, h(Button, { disabled: disabled || view?.loading, 'aria-expanded': !!view, onClick: () => open(row) }, t(view?.loading ? 'remoteLoading' : view ? 'remoteReload' : 'remoteView')),
-          view && h(Button, { disabled, onClick: close }, t('remoteClose'))),
+        h('div', { className: 'dc-controls' }, h(Button, { disabled: disabled || view?.loading, 'aria-expanded': !!p, onClick: () => open(row) }, t(view?.loading ? 'remoteLoading' : view ? 'remoteReload' : 'remoteView')),
+          p && h(Button, { disabled, onClick: () => collapse(row) }, t('remoteClose')),
+          view?.error === 'remoteEmpty' && !view.previous && !row.remoteCandidate && h(Button, { disabled, onClick: () => returnLocal(row, view) }, t('returnLocal'))),
         (view?.error || view?.notice) && h('p', { className: 'dc-alert', role: 'alert' }, t(view.error || view.notice)),
         p && h('div', { className: 'dc-stack' }, h('h3', null, t('remoteTitle')), h('dl', null,
           ...[['remoteHead', p.branch, p.headSha], ['remoteBase', p.baseBranch, p.baseSha], ['remoteAhead', p.commitsAhead]].map(([label, value, sha]) =>
             h('div', { key: label }, h('dt', null, t(label)), h('dd', null, value, sha && h('code', null, ' · ', sha))))),
           h('p', { className: 'dc-caption' }, t('remoteUnchecked')),
           h('pre', { className: 'dc-remote-diff', tabIndex: 0 }, p.text || t('noDiff')), p.truncated && h('small', null, t('partialDiff')),
-          !choice ? h('div', { className: 'dc-controls' },
-            h(Button, { disabled, onClick: () => choose(view, 'remote-approve') }, t('remoteApprove', { target: p.baseBranch })),
-            row.canContinue && h(Button, { disabled, onClick: () => choose(view, 'remote-continue') }, t('remoteContinue')))
-            : h('div', { className: 'dc-decision' }, h('p', null, t(choice === 'remote-approve' ? 'remoteApproveQuestion' : 'remoteContinueQuestion', { sha: p.headSha, target: p.baseBranch, base: p.baseSha })),
-              choice === 'remote-approve' && row.mergeMode && h('p', { className: 'dc-caption' }, t(row.mergeMode === 'pr' ? 'remotePrLimit' : 'remoteFastForward')),
-              choice === 'remote-continue' && h('label', null, t('decisionNote'), h('textarea', { rows: 2, maxLength: 2000, value: note, disabled, autoFocus: true, required: true, placeholder: t('feedbackHint'), onChange: e => change(row, e.target.value) })),
-              h('div', { className: 'dc-controls' }, h(Button, { disabled, onClick: () => choose(view, null) }, t('cancel')),
-                h(Button, { primary: true, disabled: disabled || (choice === 'remote-continue' && !note.trim()), onClick: () => confirm(view, note) }, t(choice === 'remote-approve' ? 'confirmApprove' : 'sendInstructions'))))))
+          h('small', null, t('pinnedPreview'))))
     }
 
     function IssueRecords({ records, repo, t, repositories, openSession, filtered, ...controls }) {
@@ -599,10 +542,10 @@ window.__ModuleLoader__.load({
       return h('ul', { className: 'dc-list' }, records.map(rec => {
         const r = rec.review, row = issueRow(rec, repo), selected = controls.draft?.row
         const draft = selected?.repo === row.repo && selected.number === row.number && selected.revision === row.revision ? controls.draft : null
-        const saved = controls.recoveredFeedback(controls.saved[cardKey(row)], row)
-        const remote = controls.remote?.row.repo === row.repo && controls.remote.row.number === row.number && controls.remote.row.revision === row.revision ? controls.remote : null
+        const saved = controls.saved[cardKey(row)]
+        const remote = controls.remote[cardKey(row)]
         const disabled = controls.disabled || (!!selected && !draft)
-        const remoteOnly = remote || (r?.canRemote && saved?.remoteConflict) || r?.remoteCandidate === true
+        const remoteOnly = remote || r?.remoteCandidate === true
         const reason = r?.reasons[0] || rec.reason, primaryReason = ['needs-decision', 'failed'].includes(row.phase) ? reason : ''
         return h('li', { key: `${row.repo}#${row.number}:${row.revision}:${row.headSha ?? ''}`, className: 'dc-card dc-issue-card' },
           h('div', { className: 'dc-identity' }, h('span', null, `${row.repo} · #${row.number}`),
@@ -610,11 +553,15 @@ window.__ModuleLoader__.load({
           h('h2', null, rec.title || t('untitled')),
           row.phase === 'needs-decision' ? h(DecisionReason, { reason: primaryReason, t }) : row.phase === 'failed' && primaryReason ? h('p', { className: 'dc-alert' }, primaryReason)
             : !r && rec.reason && h('p', { className: 'dc-caption' }, rec.reason),
-          ['needs-decision', 'awaiting-approval'].includes(row.phase) && !r?.canContinue && !r?.canApprove && !r?.canRemote && h('p', { className: 'dc-caption' }, t('readOnlyDecision')),
+          ['needs-decision', 'awaiting-approval', 'failed'].includes(row.phase) && !r?.canInstruct && h('p', { className: 'dc-caption' }, t('readOnlyDecision')),
           !remoteOnly && r?.canDiff && h(DiffPreview, { row, t, repositories, disabled }),
-          r?.canRemote && h(RemoteReview, { row, t, view: remote, note: saved?.note ?? '', disabled: disabled || controls.blocked,
-            open: controls.openRemote, close: controls.closeRemote, choose: controls.chooseRemote, change: controls.remoteNote, confirm: controls.confirmRemote }),
-          !remote && (r || row.canRetry) && h(CardActions, { ...controls, row, t, draft, saved, remoteOnly, discard: () => controls.discard(row), disabled: disabled || controls.blocked }),
+          r?.canRemote && h(RemoteReview, { row, t, view: remote, disabled: disabled || controls.blocked,
+            open: controls.openRemote, collapse: controls.collapse, returnLocal: controls.returnLocal }),
+          !r?.canRemote && remote?.error && h('p', { className: 'dc-alert', role: 'alert' }, t(remote.error)),
+          row.phase === 'reconciling' && h('p', { role: 'status' }, t('mergeHeld')),
+          r?.canInstruct && h(InstructionForm, { t, note: draft?.note ?? saved, disabled: disabled || controls.blocked,
+            canSend: !remote || !!remote.preview, change: note => controls.change(row, note), discard: () => controls.discard(row),
+            submit: note => controls.submit(row, note, remote) }),
           rec.merge && h('p', null, `${t('merged')} · ${t(rec.merge.trigger)} · ${rec.merge.target} · ${rec.merge.sha}`),
           h('div', { className: 'dc-support' },
             !remoteOnly && r?.summary && h(Report, { review: r, t }), !remoteOnly && r && h(ReviewChecks, { row, t, reasons: r.reasons.filter(s => s !== primaryReason) }),
@@ -625,19 +572,17 @@ window.__ModuleLoader__.load({
       }))
     }
 
-    // Only restore text. Keep a definitive refusal attached to that exact review, not to a later attempt.
-    function recoveredFeedback(saved, row) {
-      if (!saved || saved.repo !== row.repo || saved.number !== row.number || !saved.note) return null
-      if (saved.action === 'continue' && row.canContinue && ['needs-decision', 'awaiting-approval'].includes(row.phase)
-        || saved.action === 'retry' && row.canRetry && row.phase === 'failed') return { action: saved.action, note: saved.note,
-          ...(saved.conflictAt === row.revision && row.revision && { remoteConflict: true }) }
-      return null
+    // If the live card is gone or read-only after refresh, keep the owner's
+    // draft available to copy without restoring any authority to submit it.
+    function UnsentNotes({ notes, editable, t }) {
+      return Object.entries(notes).filter(([key]) => !editable.has(key)).map(([key, note]) =>
+        h('label', { key, className: 'dc-decision' }, `${key} — ${t('savedForCopy')}`, h('textarea', { readOnly: true, value: note })))
     }
 
-    function IssueHistory({ repo, group, repositories, t, openSession, back, recoveredFeedback }) {
+    function IssueHistory({ repo, group, repositories, t, openSession, back }) {
       const [data, setData] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(true)
       const [draft, setDraft] = useState(null), [sending, setSending] = useState(false), [feedback, setFeedback] = useState(''), [blocked, setBlocked] = useState(false)
-      const [saved, setSaved] = useState({}), [remote, setRemote] = useState(null)
+      const [saved, setSaved] = useState({}), [remote, setRemote] = useState({})
       const [remoteReview] = useState(() => createRemoteReview(repositories, setRemote))
       const heading = useRef(null), pending = useRef(null), intent = useRef(null), page = useRef(1)
       const load = useCallback(async (number, silent = false) => {
@@ -671,59 +616,42 @@ window.__ModuleLoader__.load({
           document.removeEventListener('visibilitychange', refresh)
         }
       }, [load, data, busy, error, draft, sending, blocked])
-      const saveNote = (row, action, note, conflict = false) => setSaved(prev => ({ ...prev,
-        [cardKey(row)]: { ...prev[cardKey(row)], action, repo: row.repo, number: row.number, note, ...(conflict && { conflictAt: row.revision }) } }))
+      const saveNote = (row, note) => setSaved(prev => ({ ...prev, [cardKey(row)]: note }))
       const clearSaved = row => setSaved(prev => { const next = { ...prev }; delete next[cardKey(row)]; return next })
-      const select = (action, row, note = '') => {
+      const change = (row, note) => {
         if (intent.current || blocked) return
-        pending.current?.abort(); pending.current = null; remoteReview.close()
-        setFeedback(''); setDraft({ action, row, note })
+        pending.current?.abort(); pending.current = null
+        setFeedback(''); setDraft(note ? { row, note } : null); clearSaved(row)
       }
       const discard = row => { setDraft(null); clearSaved(row) }
-      const openRemote = row => {
-        if (intent.current || busy || blocked) return
-        if (draft && draft.action !== 'approve') saveNote(draft.row, draft.action, draft.note)
-        setDraft(null); setFeedback(''); void remoteReview.open(row)
-      }
-      const submit = async ({ action, row, note, preview }) => {
-        if (intent.current || blocked || busy || (['continue', 'remote-continue'].includes(action) && !note?.trim())) return
+      const submit = async (row, note, view) => {
+        if (intent.current || blocked || busy || !row.canInstruct || !note?.trim() || !remoteReview.matches(row, view)) return
         pending.current?.abort(); pending.current = null
         const ctl = new AbortController(); intent.current = ctl; setSending(true); setFeedback('')
         try {
-          const result = preview ? await repositories.remoteAct(action, row, preview, note, ctl.signal) : await repositories.act(action, row, note, ctl.signal)
+          await repositories.instruct(row, note, ctl.signal, view?.preview)
           if (!ctl.signal.aborted) {
-            setDraft(null); clearSaved(row)
-            const key = { 'text-approve': 'textMerged', 'remote-approve': 'remoteApproved', 'remote-continue': 'remoteContinued', continue: 'continued' }[action] ?? 'submitted'
-            setFeedback({ row, key, ...(action === 'text-approve' && { args: { target: result.target, sha: result.sha } }) }); await load(page.current)
+            setDraft(null); clearSaved(row); remoteReview.clear(row); setFeedback({ row, key: 'submitted' }); await load(page.current)
           }
         } catch (err) {
           if (!ctl.signal.aborted) {
-            const key = err.feedbackKey ?? (err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : action === 'text-approve' ? 'approvalUncertain' : err.status === 409 ? 'reviewStale' : 'reviewUncertain')
-            const conflict = ['remoteFeedbackConflict', 'remoteActionConflict'].includes(key)
-            if (action === 'text-approve') clearSaved(row)
-            else if (!preview && (note || conflict)) saveNote(row, action === 'retry' ? 'retry' : 'continue', note || '', conflict)
-            if (row.canRemote && (preview || conflict)) remoteReview.invalidate(row)
-            setDraft(null); setFeedback({ row, key })
-            // A known refusal before any write is recoverable in the same card. For
-            // stale or ambiguous writes, only a fresh issue snapshot unlocks a new decision.
-            if (!(row.canRemote && conflict)) { setBlocked(true); if (preview) await load(page.current) }
+            saveNote(row, note); setDraft(null); setBlocked(true)
+            if (row.canRemote && (view || ['remoteFeedbackConflict', 'remoteChanged'].includes(err.feedbackKey))) remoteReview.invalidate(row)
+            setFeedback({ row, key: err.feedbackKey ?? (err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : err.status === 409 ? 'reviewStale' : 'reviewUncertain') })
           }
         } finally { if (intent.current === ctl) { intent.current = null; if (!ctl.signal.aborted) setSending(false) } }
       }
-      const confirmRemote = (view, note) => {
-        if (intent.current || busy || blocked) return
-        const decision = remoteReview.take(view, note); if (decision) void submit(decision)
-      }
       const locked = busy || sending || !!draft
-      const leave = () => { if (!intent.current && (!(draft?.note || Object.values(saved).some(s => s.note)) || window.confirm(t('discardNote')))) back() }
+      const leave = () => { if (!intent.current && (!(draft?.note || Object.keys(saved).length) || window.confirm(t('discardNote')))) back() }
       return h('div', { className: 'dc-issues' },
         h('div', { className: 'dc-trail' }, h(Button, { disabled: sending, onClick: leave }, '← ', t('backToRepos')), h('span', { 'aria-hidden': true }, '/'), repo ?? t('scopeAll')),
         h('div', { className: 'dc-issue-toolbar' }, h('h1', { ref: heading, tabIndex: -1 }, t(group?.label ?? 'issueHistory')),
           h(Button, { disabled: locked, onClick: () => { if (!blocked) setFeedback(''); void load(page.current) } }, t('refresh'))),
         feedback && h('p', { className: blocked ? 'dc-alert' : 'dc-status', role: blocked ? 'alert' : 'status' }, `${feedback.row.repo} · #${feedback.row.number} — ${t(feedback.key, feedback.args)}`),
         busy && h('p', { role: 'status' }, t('loadingReviews')), error && h('p', { className: 'dc-alert', role: 'alert' }, t(error)),
-        data && h(IssueRecords, { records: data.records, repo, repositories, t, openSession, filtered: !!group, draft, saved, recoveredFeedback, discard, submit, select, change: select, disabled: busy || sending, blocked,
-          remote, openRemote, closeRemote: remoteReview.close, chooseRemote: remoteReview.choose, remoteNote: (row, note) => saveNote(row, 'continue', note), confirmRemote }),
+        data && h(IssueRecords, { records: data.records, repo, repositories, t, openSession, filtered: !!group, draft, saved, discard, submit, change, disabled: busy || sending, blocked,
+          remote, openRemote: remoteReview.open, collapse: remoteReview.collapse, returnLocal: remoteReview.returnLocal }),
+        h(UnsentNotes, { t, notes: saved, editable: new Set(data?.records.filter(rec => rec.review?.canInstruct).map(rec => cardKey(issueRow(rec, repo)))) }),
         data?.pageCount > 1 && h('div', { className: 'dc-controls dc-pager' },
           h(Button, { disabled: locked || data.page === 1, onClick: () => load(data.page - 1) }, t('previous')),
           h('span', { role: 'status' }, t('pageOf', { page: String(data.page), pages: String(data.pageCount) })),
@@ -826,13 +754,13 @@ window.__ModuleLoader__.load({
           headers: { 'Content-Type': 'application/json', 'x-dk-chronos': '1' }, body: JSON.stringify({ ...action, sessionId }) })
         const data = await res.json().catch(() => null)
         if (!res.ok) throw httpError(action.action, res.status, data)
-        if (action.action === 'list' ? !(typeof data?.tracked === 'boolean' && Array.isArray(data.active) && Array.isArray(data.pending) && Array.isArray(data.merged)) : data?.ok !== true) throw new Error('Invalid review response')
+        if (action.action === 'list' ? !(typeof data?.tracked === 'boolean' && Array.isArray(data.active) && Array.isArray(data.pending) && Array.isArray(data.merged)) : !acceptedInstruction(data, action.number)) throw new Error('Invalid review response')
         return data
       }
-      return { list: signal => post({ action: 'list' }, signal), act: async (action, row, note, signal) => post(reviewIntent(action, row, note), signal) }
+      return { list: signal => post({ action: 'list' }, signal), instruct: async (row, note, signal) => post(instruction(row, note), signal) }
     }
 
-    function ReviewCard({ row, t, disabled, select, draft, setDraft, submit }) {
+    function ReviewCard({ row, t, disabled, note, change, submit }) {
       const value = (label, text) => h('div', null, h('dt', null, t(label)), h('dd', null, text || t('unavailable')))
       const test = status => t(status === 'failed' ? 'testFailed' : status)
       const merge = !!row.trigger
@@ -849,46 +777,57 @@ window.__ModuleLoader__.load({
           merge && value('basis', row.trigger === 'auto' ? [t('trustedFix'), row.author].filter(Boolean).join(' · ') : `${t('approvedBy')} · ${row.source === 'gui' ? t('localOwner') : row.actor || t('unavailable')}`),
           merge && value('finalCommit', row.sha), merge && value('mergeTime', new Date(row.at).toLocaleString())),
         !merge && (row.phase === 'reconciling' || !row.hasCommits) && h('p', { className: 'dc-caption' }, t(row.phase === 'reconciling' ? 'mergeHeld' : 'noCommit')),
-        !merge && h(IssueActions, { row, t, disabled, select, draft, setDraft, submit }))
+        !merge && row.canInstruct === true && h(InstructionForm, { t, disabled, note, change, submit, discard: () => change('') }))
     }
 
     function ReviewPanel({ t, reviews }) {
       const [view, setView] = useState(null), [draft, setDraft] = useState(null), [busy, setBusy] = useState(true)
-      const [feedback, setFeedback] = useState(''), [blocked, setBlocked] = useState(false), [unsent, setUnsent] = useState(null), inflight = useRef(null)
+      const [feedback, setFeedback] = useState(''), [blocked, setBlocked] = useState(false), [unsent, setUnsent] = useState({}), inflight = useRef(null)
+      const forget = row => setUnsent(prev => { const next = { ...prev }; delete next[cardKey(row)]; return next })
       const run = useCallback(async (intent, silent = false) => {
         if (inflight.current) return
         const ctl = new AbortController(); inflight.current = ctl
         if (!silent) { setBusy(true); setFeedback('') }
         let accepted = false
         try {
-          if (intent) { await reviews.act(intent.action, intent.row, intent.note, ctl.signal); accepted = true }
+          if (intent) {
+            await reviews.instruct(intent.row, intent.note, ctl.signal)
+            if (ctl.signal.aborted) return
+            accepted = true; setDraft(null); forget(intent.row)
+          }
           const snapshot = await reviews.list(ctl.signal)
-          if (!ctl.signal.aborted) { setView(snapshot); setDraft(null); setBlocked(false); if (intent) setFeedback(intent.action === 'continue' ? 'continued' : 'submitted'); else if (!silent) setFeedback('') }
+          if (!ctl.signal.aborted) { setView(snapshot); setBlocked(false); if (intent) setFeedback('submitted'); else if (!silent) setFeedback('') }
         } catch (err) {
-          if (!ctl.signal.aborted) { if (!accepted && intent?.note && err.feedbackKey === 'remoteFeedbackConflict') setUnsent({ label: `${intent.row.repo} · #${intent.row.number}`, note: intent.note }); setDraft(null); setBlocked(true); setFeedback(accepted ? 'acceptedNotRefreshed' : err.feedbackKey ?? (err.status === 403 ? 'localOnly' : err.status === 409 ? 'reviewStale' : intent ? 'reviewUncertain' : err.status === 503 ? 'reviewPaused' : 'reviewFailed')) }
+          if (!ctl.signal.aborted) {
+            if (!accepted && intent) { setUnsent(prev => ({ ...prev, [cardKey(intent.row)]: intent.note })); setDraft(null) }
+            setBlocked(true)
+            setFeedback(accepted ? 'acceptedNotRefreshed' : err.feedbackKey ?? (err.status === 403 ? 'localOnly' : err.status === 409 ? 'reviewStale' : intent ? 'reviewUncertain' : err.status === 503 ? 'reviewPaused' : 'reviewFailed'))
+          }
         } finally {
           if (inflight.current === ctl) { inflight.current = null; setBusy(false) }
         }
       }, [reviews])
-      useEffect(() => { setView(null); setDraft(null); setUnsent(null); void run(); return () => { inflight.current?.abort(); inflight.current = null } }, [run])
+      useEffect(() => { setView(null); setDraft(null); setUnsent({}); void run(); return () => { inflight.current?.abort(); inflight.current = null } }, [run])
       useEffect(() => {
         if (busy || draft || blocked) return
         const id = setInterval(() => { if (!document.hidden) void run(null, true) }, 15000)
         return () => clearInterval(id)
       }, [busy, draft, blocked, run])
-      const select = (action, row) => { if (inflight.current) return; setFeedback(''); setDraft({ action, row, note: '' }) }
+      const change = (row, note) => { if (!inflight.current && !blocked) { forget(row); setFeedback(''); setDraft(note ? { row, note } : null) } }
+      const sameIssue = (a, b) => a && a.repo === b.repo && a.number === b.number
       const group = key => h('section', { className: 'dc-stack' }, h('h2', null, `${t(key === 'active' ? 'phaseActive' : key)} · ${view[key].length}`),
         view[key].length ? h('ul', { className: 'dc-list' }, view[key].map(row => h(ReviewCard, { key: `${row.repo}#${row.number}`, row, t,
-          draft: draft?.row === row ? draft : null, setDraft, submit: () => run(draft), select, disabled: busy || blocked || (!!draft && draft.row !== row) })))
+          note: sameIssue(draft?.row, row) ? draft.note : unsent[cardKey(row)] ?? '', change: note => change(row, note),
+          submit: note => run({ row, note }), disabled: busy || blocked || (!!draft && !sameIssue(draft.row, row)) })))
           : h('p', { className: 'dc-caption' }, t(key === 'pending' ? 'noPending' : 'noMerged')))
       return h('section', { className: 'dk-chronos', 'aria-label': t('reviews') }, h('style', null, css), h('div', { className: 'dc-stack', style: { padding: '1rem' } },
         h('div', { className: 'dc-controls' }, h('h1', null, t('reviews')), h(Button, { disabled: busy || !!draft, onClick: () => run() }, t('refresh'))),
         h('p', { className: 'dc-caption' }, t('reviewIntro')), h('p', { role: blocked ? 'alert' : 'status' }, feedback ? t(feedback) : busy && !view ? t('loadingReviews') : ''),
-        unsent && h('label', { className: 'dc-decision' }, `${unsent.label} — ${t('savedForCopy')}`, h('textarea', { readOnly: true, value: unsent.note })),
+        h(UnsentNotes, { t, notes: unsent, editable: new Set(view?.pending.filter(row => row.canInstruct).map(cardKey)) }),
         !view ? null : !view.tracked ? h('p', null, t('untracked')) : h('div', { className: 'dc-stack' }, view.active.length > 0 && group('active'), group('pending'), group('merged'))))
     }
 
-    function Panel({ t, repositories, openSession, recoveredFeedback }) {
+    function Panel({ t, repositories, openSession }) {
       const [snapshot, setSnapshot] = useState(null)
       const [view, setView] = useState(null)
       const [busy, setBusy] = useState('loading')
@@ -977,7 +916,7 @@ window.__ModuleLoader__.load({
           })))
             : h('div', { className: 'dc-card dc-stack' }, h('h3', null, t('empty')), h('p', { className: 'dc-caption' }, t('emptyHint'))))),
         view && (view.action === 'issueHistory'
-          ? h(IssueHistory, { repo: view.row?.repo ?? null, group: view.group, repositories, recoveredFeedback, t, openSession, back: cancel })
+          ? h(IssueHistory, { repo: view.row?.repo ?? null, group: view.group, repositories, t, openSession, back: cancel })
           : h(Editor, { view, t, repositories, busy: !!busy, blocked: !!error?.reload, feedback, cancel, submit: (action, fields) => run(action, fields, snapshot.revision) }))))
     }
 
@@ -992,7 +931,7 @@ window.__ModuleLoader__.load({
         // the link is simply not offered.
         const panelProps = () => {
           const workspace = ctx.get('uiWorkspace')
-          return { repositories, summarizeIssues, recoveredFeedback, reconcileRemote, createRemoteReview, openSession: workspace?.openSession?.bind(workspace) }
+          return { repositories, summarizeIssues, openSession: workspace?.openSession?.bind(workspace) }
         }
         ctx.inject(['sidebarRightTabs'], right => {
           const id = `${ID}.reviews`, title = () => t('reviews')
@@ -1007,65 +946,56 @@ window.__ModuleLoader__.load({
   },
 })
 
-// Internal to this browser bundle. The Host must separately admit the local owner
-// browser and re-resolve this session/issue/revision; no event flag is sent as proof.
+function acceptedInstruction(data, number) {
+  return data?.ok === true && data.action === 'instruction' && data.number === number
+}
+
+// The owner must explicitly choose the instruction action on this exact binding.
+// Never subscribe to ordinary sends, interpret transcript text or post on draft changes.
 function createChatApprovalInput(sessionId, post, publish) {
   const lifetime = new AbortController()
-  let binding = null, typed = null, reading = null, submitting = false, spent = null
+  let binding = null, reading = null, submitting = false, spent = null
   const valid = b => typeof b?.repo === 'string' && b.repo.length > 0 && Number.isSafeInteger(b.number) && b.number > 0
     && typeof b.revision === 'string' && b.revision.length > 0 && typeof b.target === 'string' && b.target.length > 0
   const same = (a, b) => a && b && ['repo', 'number', 'revision', 'target'].every(k => a[k] === b[k])
-  const clear = () => { binding = typed = null }
-  async function send() {
-    const { repo, number, revision, target } = spent = binding
-    submitting = true; reading?.abort(); clear(); publish({ binding, note: 'sending' })
-    try {
-      const res = await post({ action: 'approve', sessionId, repo, number, revision, text: '批准' }, lifetime.signal)
-      const confirmed = res?.ok === true && res.target === target && typeof res.sha === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(res.sha)
-      if (!lifetime.signal.aborted) publish({ binding, note: confirmed ? 'merged' : 'unknown', sha: confirmed ? res.sha : '' })
-    } catch (err) {
-      const note = err?.code === 'REMOTE_MERGE_UNCONFIRMED' ? 'unknown' : err?.code === 'REMOTE_CHECK_FAILED' ? 'checks'
-        : err?.status === 403 ? 'denied' : err?.status === 503 ? 'unavailable' : [404, 409].includes(err?.status) ? 'changed' : 'unknown'
-      if (!lifetime.signal.aborted) publish({ binding, note })
-    } finally { submitting = false }
-  }
   return {
-    dispose() { lifetime.abort(); reading?.abort(); clear() },
+    dispose() { lifetime.abort(); reading?.abort(); binding = null },
     async refresh() {
       if (lifetime.signal.aborted || reading || submitting) return
       const check = reading = new AbortController()
       try {
         const next = (await post({ action: 'context', sessionId }, check.signal))?.binding
-        if (check.signal.aborted || same(binding, next) || same(spent, next)) return
-        if (!valid(next)) {
-          if (binding) { clear(); publish({ binding, note: 'changed' }) }
+        if (check.signal.aborted || same(binding, next)) return
+        if (!valid(next) || same(spent, next)) {
+          if (binding) { binding = null; publish({ binding, note: 'changed' }) }
           return
         }
-        typed = null; binding = next
-        publish({ binding, note: '' })
+        binding = next; publish({ binding, note: '' })
       } catch {
-        if (!check.signal.aborted && binding) { clear(); publish({ binding, note: 'unavailable' }) }
+        if (!check.signal.aborted && binding) { binding = null; publish({ binding, note: 'unavailable' }) }
       } finally { if (reading === check) reading = null }
     },
-    edit(shown, e) {
-      const native = e.nativeEvent
-      typed = binding && shown === binding && native?.isTrusted === true && native.type === 'input'
-        && native.target === e.currentTarget && e.currentTarget.value === '批准' ? e.currentTarget : null
-    },
-    async key(shown, e) {
-      const native = e.nativeEvent
-      if (!binding || shown !== binding || !typed || typed !== e.currentTarget || typed.value !== '批准'
-        || native?.target !== typed || native.isTrusted !== true || native.type !== 'keydown' || native.key !== 'Enter'
-        || native.isComposing || native.keyCode === 229 || native.repeat || native.altKey || native.ctrlKey || native.metaKey || native.shiftKey) return
-      e.preventDefault(); e.stopPropagation()
-      return send()
-    },
-    click(shown, e, consume) {
+    async click(shown, e, draftForClick) {
       const native = e.nativeEvent
       if (!binding || shown !== binding || native?.isTrusted !== true || native.type !== 'click' || native.target !== e.currentTarget
-        || native.button !== 0 || native.shiftKey || native.ctrlKey || native.altKey || native.metaKey || !consume()) return
+        || native.button !== 0 || native.shiftKey || native.ctrlKey || native.altKey || native.metaKey) return
+      const draft = draftForClick()
+      if (!draft) return
       e.preventDefault(); e.stopPropagation()
-      return send()
+      const { repo, number, revision } = spent = binding
+      submitting = true; reading?.abort(); binding = null; publish({ binding, note: 'sending' })
+      try {
+        const res = await post({ action: 'instruction', sessionId, repo, number, revision, text: draft.text }, lifetime.signal)
+        if (!lifetime.signal.aborted) {
+          const accepted = acceptedInstruction(res, number)
+          if (accepted) draft.clearIfUnchanged()
+          publish({ binding, note: accepted ? 'accepted' : 'unknown' })
+        }
+      } catch (err) {
+        const note = err?.status === 409 && err.code === 'REMOTE_FIX_CONFLICT' ? 'remoteConflict'
+          : err?.status === 403 ? 'denied' : err?.status === 503 ? 'unavailable' : [404, 409].includes(err?.status) ? 'changed' : 'unknown'
+        if (!lifetime.signal.aborted) publish({ binding, note })
+      } finally { submitting = false }
     },
   }
 }
@@ -1073,16 +1003,13 @@ function createChatApprovalInput(sessionId, post, publish) {
 function registerChatApprovalDock(ctx, { createElement: h, useEffect, useRef, useState }) {
   const slot = 'conversation.input.dock', id = 'dk-dsh-chronos-chat-approval'
   const messages = {
-    en: { label: 'Approve merge: {issue} → {target}', hint: 'Type 批准 here and press Enter, or type it in chat and choose Send approval. Normal chat Send does not approve.',
-      send: 'Send approval → {target}',
-      sending: 'Submitting your approval…', merged: 'Merge confirmed:', changed: 'The review changed. Check the current issue before approving.',
-      unknown: 'Merge outcome unknown. Check the issue before taking another action.', denied: 'Approval requires the local owner window.',
-      checks: 'Checks did not pass for this commit. Review the issue in Chronos.', unavailable: 'Approval is unavailable. Check the issue in Chronos.' },
-    zh: { label: '批准合并：{issue} → {target}', hint: '在此输入「批准」按回车，或在聊天框输入「批准」后选择「发送批准」。普通聊天发送不会批准。',
-      send: '发送批准 → {target}',
-      sending: '正在提交批准…', merged: '已确认合并：', changed: '此审查已变化，请查看当前议题后再决定。',
-      unknown: '合并结果未确认。请先查看议题，不要重复批准。', denied: '仅本地所有者窗口可批准。',
-      checks: '当前提交未通过检查，请在 Chronos 查看议题。', unavailable: '当前无法批准，请在 Chronos 查看议题。' },
+    en: { label: 'Review instructions: {issue} → {target}', hint: 'Write your full instructions in the chat box (plain text, up to 2000 characters). Only Send instructions submits them for review. Normal chat does not.',
+      send: 'Send instructions', sending: 'Sending instructions…', accepted: 'Instructions accepted. Check the issue for the outcome.',
+      changed: 'The review changed. Check the issue before sending again.', remoteConflict: 'Open this issue in Chronos and view the remote changes before sending your instructions.', unknown: 'Receipt not confirmed. Check the issue; do not submit again.',
+      denied: 'Use the local owner window to submit instructions.', unavailable: 'Review instructions are unavailable. Check the issue in Chronos.' },
+    zh: { label: '审批要求：{issue} → {target}', hint: '请在聊天框写下完整要求（纯文本，最多 2000 字）。只有「发送审批要求」会提交审批；普通聊天不会。',
+      send: '发送审批要求', sending: '正在发送审批要求…', accepted: '审批要求已受理，请查看议题进展。', changed: '审核记录已变化，请核对议题后再发送。',
+      remoteConflict: '请在 Chronos 打开此议题，查看远端改动后再发送审批要求。', unknown: '未能确认是否受理，请查看议题，不要重复发送。', denied: '仅本机所有者窗口可提交审批要求。', unavailable: '暂不能提交审批要求，请在 Chronos 查看议题。' },
   }
   ctx.effect(() => ctx.locale.register(id, messages), `${id}: dictionaries`)
   async function post(payload, signal) {
@@ -1092,28 +1019,30 @@ function registerChatApprovalDock(ctx, { createElement: h, useEffect, useRef, us
     })
     if (!res.ok) {
       const detail = res.status === 409 ? await res.json().catch(() => null) : null
-      throw Object.assign(new Error('Approval request refused.'), { status: res.status, code: detail?.code })
+      throw Object.assign(new Error('Review request refused.'), { status: res.status, code: detail?.code })
     }
     return res.json()
   }
   // SDK InputState.draft is the clipboard projection; quotes include their Markdown prefix.
-  const plainApproval = s => s?.phase === 'plain' && s.draft === '批准' && !s.claim
+  const plain = s => s?.phase === 'plain' && typeof s.draft === 'string' && s.draft.trim() && s.draft.length <= 2000 && !s.claim
     && Array.isArray(s.occurrences) && s.occurrences.length === 0 && Array.isArray(s.attachmentIds) && s.attachmentIds.length === 0
-  function consume(sessionId, displayed) {
-    try {
+  function draftForClick(sessionId, displayed) {
+    // A draftRev alone misses attachment/claim changes. Verify scope and the full
+    // live snapshot at the actual click, and again before clearing after admission.
+    function current() {
       const session = ctx.get('sessions')?.binding(sessionId)
-      if (session?.sessionId !== sessionId) return false
+      if (session?.sessionId !== sessionId) return null
       const facade = ctx.get('conversation')?.input.for(session.ctx)
-      const live = facade?.state.getSnapshot()
-      // useInput observes this exact store. Even attachment-only changes (no draftRev bump)
-      // must invalidate the rendered candidate. Never clear the editor asynchronously.
-      if (live !== displayed || !plainApproval(live)) return false
-      facade.setDraft(''); return true
-    } catch { return false } // Session generation or optional service has gone away.
+      return facade?.state.getSnapshot() === displayed ? facade : null
+    }
+    try {
+      if (!plain(displayed) || !current()) return null
+      return { text: displayed.draft, clearIfUnchanged() { try { current()?.setDraft('') } catch { /* disposed session */ } } }
+    } catch { return null }
   }
   function Input({ sessionId, t, useInput }) {
     const [view, setView] = useState(null), interaction = useRef(null)
-    const draft = useInput(s => plainApproval(s) ? s : null)
+    const draft = useInput(s => plain(s) ? s : null)
     useEffect(() => {
       const current = interaction.current = createChatApprovalInput(sessionId, post, setView)
       void current.refresh()
@@ -1125,15 +1054,10 @@ function registerChatApprovalDock(ctx, { createElement: h, useEffect, useRef, us
     const b = view.binding
     return h('div', { style: { marginBlockEnd: '.4rem', padding: '.5rem .75rem', borderRadius: 'var(--dsw-radius-sm)',
       background: 'var(--dsw-alias-settings-card-fill)', color: 'var(--dsw-alias-label-primary)', overflowWrap: 'anywhere', fontSize: '13px' } },
-      b && h('label', { style: { display: 'grid', gap: '.25rem' } },
-        t('label', { issue: `${b.repo}#${b.number}`, target: b.target }), h('small', null, t('hint')),
-        h('input', { key: JSON.stringify([b.repo, b.number, b.revision, b.target]), type: 'text', autoComplete: 'off', enterKeyHint: 'done', spellCheck: false,
-          style: { minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '.35em .55em', color: 'inherit', background: 'var(--dsw-alias-bg-base)',
-            border: '1px solid var(--dsw-alias-border-l4)', borderRadius: 'var(--dsw-radius-sm)', font: 'inherit' },
-          onInput: e => interaction.current?.edit(b, e), onKeyDown: e => { void interaction.current?.key(b, e) } })),
-      b && draft && h('button', { type: 'button', onClick: e => { void interaction.current?.click(b, e, () => consume(sessionId, draft)) } },
-        t('send', { target: b.target })),
-      view.note && h('span', { role: 'status' }, t(view.note), view.sha ? ` ${view.sha}` : ''))
+      b && h('div', null, t('label', { issue: `${b.repo}#${b.number}`, target: b.target })),
+      b && h('small', null, t('hint')),
+      b && h('button', { type: 'button', disabled: !draft, onClick: e => { void interaction.current?.click(b, e, () => draftForClick(sessionId, draft)) } }, t('send')),
+      view.note && h('span', { role: 'status' }, t(view.note)))
   }
   // Use only this slot's Session, never the active main Session, URL or log.
   function Dock({ sessionId, t, useInput }) { return sessionId ? h(Input, { key: sessionId, sessionId, t, useInput }) : null }

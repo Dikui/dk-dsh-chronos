@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Chronos",
-    "description": "Manage watched repositories, give issue feedback, review the changes and approve a merge from the Chronos page."
+    "description": "Manage watched repositories, review changes and tell the original issue agent what to do next."
   }
 }

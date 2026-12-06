@@ -9,47 +9,45 @@ import { join } from 'node:path'
 import { registerReviews } from '../lib/reviews.js'
 import { StateStore } from '../lib/state.js'
 
-test('actions cannot cross a workspace, bypass owner admission, replay an old card or approve an empty change', async t => {
-  const f = fixture(t); f.add(1, {}); f.add(2, { review: { commitsAhead: 0 } }); f.add(3, { mergeIntent: {} })
-  const act = { sessionId: 'ordinary', repo: 'team/app', action: 'approve', revision: 'attempt-a', number: 1 }
-  for (const [extra, status] of [[{ number: 2 }, 409], [{ number: 3, action: 'retry' }, 409], [{ sessionId: 'other' }, 404], [{ revision: 'yesterday' }, 409], [{ actor: 'owner' }, 400]]) {
-    assert.equal((await f.post({ ...act, ...extra })).status, status)
+const revision = '11111111-1111-4111-8111-111111111111'
+const note = '  暂不合入。\n补齐测试通过后再处理。  '
+const act = { sessionId: 'ordinary', repo: 'team/app', action: 'instruction', revision, number: 1, note }
+
+test('workspace instructions cannot cross workspaces, bypass owner admission, or replay another revision', async t => {
+  const f = fixture(t); f.add(1, {}); f.add(2, { mergeIntent: {} })
+  for (const [extra, status] of [[{ number: 2 },409],[{ sessionId:'other' },404],[{ revision:'21111111-1111-4111-8111-111111111111' },409],[{ actor:'owner' },400]]) {
+    assert.equal((await f.post({ ...act, ...extra })).status,status)
   }
-  assert.equal((await f.post(act, { origin: 'http://foreign.invalid' })).status, 403)
-  assert.equal(f.calls.length, 0); assert.equal((await f.post(act)).status, 200)
-  assert.deepEqual(f.calls, [['team/app', { number: 1, action: 'approve', revision: 'attempt-a' }, 'local']])
-  f.offline(); const { data } = await f.post({ sessionId: act.sessionId, action: 'list' })
-  assert.equal(data.pending.length, 3); assert.ok(data.pending.every(r => !r.canApprove && !r.canRetry))
-  assert.equal((await f.post(act)).status, 503)
+  assert.equal((await f.post(act, { origin:'http://foreign.invalid' })).status,403)
+  assert.equal(f.calls.length,0); assert.deepEqual(await f.post(act),{ status:200,data:{ok:true,action:'instruction',number:1} })
+  assert.deepEqual(f.calls, [['team/app',{ number:1,action:'instruction',revision,note },'local']])
+  f.offline(); const { data } = await f.post({ sessionId:act.sessionId,action:'list' })
+  assert.equal(data.pending.length,2); assert.ok(data.pending.every(r => r.canInstruct === false))
+  assert.equal((await f.post(act)).status,503)
 })
 
-test('a workspace decision requires instructions and a resumable issue session, separately from approval', async t => {
-  const f = fixture(t), dir = join(f.repo.path, 'team__app', 'issue-1'), number = 1, branch = 'fix/issue-1'
-  mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, '.git'), 'fixture')
-  const rec = { revision: '11111111-1111-4111-8111-111111111111', sessionBackend: 'cli', worktree: dir, branch,
-    sessionId: 'session-11111111-2222-3333-4444-555555555555', reviewTarget: { repo: f.repo.repo, number, dir, branch }, result: { decisionReason: 'Keep the old API?' } }
-  f.add(number, rec)
-  const act = { sessionId: 'ordinary', action: 'continue', repo: f.repo.repo, number, revision: rec.revision, note: '  Keep it  ' }
-  const { data: { pending: [row] } } = await f.post({ action: 'list', sessionId: 'ordinary' })
-  assert.equal(row.canContinue, true); assert.ok(row.reasons.includes('Keep the old API?'))
-  for (const action of ['continue', 'retry']) assert.equal((await f.post({ ...act, action, note: '  ' })).status, 400)
-  assert.equal((await f.post(act)).status, 200)
-  assert.deepEqual(f.calls, [[f.repo.repo, { action: 'retry', number, revision: rec.revision, note: 'Keep it' }, 'local']])
-  f.add(number, { ...rec, sessionId: '' }); assert.equal((await f.post(act)).status, 409)
+test('pending and failed workspace cards admit whole instructions only for resumable review sessions', async t => {
+  const f = fixture(t)
+  for (const phase of ['failed','awaiting-approval','needs-decision']) {
+    f.add(1,{ phase,result:{decisionReason:'Keep the old API?'} })
+    const {data:{pending:[row]}} = await f.post({ action:'list',sessionId:'ordinary' })
+    assert.equal(row.canInstruct,true); assert.ok(row.reasons.includes('Keep the old API?'))
+    for (const invalid of ['', '   ', 'x'.repeat(2001)]) assert.equal((await f.post({...act,note:invalid})).status,400)
+    assert.equal((await f.post(act)).status,200)
+  }
+  assert.equal(f.calls.length,3); f.add(1,{ sessionId:'' }); assert.equal((await f.post(act)).status,409)
 })
 
-// small/regression: legacy workspace approval cannot bypass a pinned remote decision.
-test('remote proposals cannot be approved with the old workspace action', async t => {
-  const f = fixture(t); f.add(1,{review:{remoteCandidate:true,headSha:'a'.repeat(40),commitsAhead:1}})
-  const list = await f.post({sessionId:'ordinary',action:'list'}), [row] = list.data.pending
-  assert.equal(row.remoteCandidate,true);assert.equal(row.canApprove,false);assert.equal(row.canRetry,false)
-  assert.equal((await f.post({sessionId:'ordinary', action:'approve',repo:f.repo.repo,number:1,revision:'attempt-a'})).status,409);assert.equal(f.calls.length,0)
+test('removed workspace commands cannot bypass the single instruction action', async t => {
+  const f = fixture(t); f.add(1,{})
+  for (const action of ['approve','retry','continue','remote-approve','remote-continue']) assert.equal((await f.post({...act,action})).status,400)
+  assert.equal(f.calls.length,0)
 })
 
 // small/regression: a pre-admission ref conflict is public, not the underlying command or diagnostics.
 test('only the known remote mismatch is exposed by the workspace owner route', async t => {
   const f = fixture(t); f.add(1,{})
-  const request = { sessionId:'ordinary',repo:'team/app',action:'approve',number:1,revision:'attempt-a' }
+  const request = act
   for (const [status,code,expected] of [[409,'REMOTE_FIX_CONFLICT','REMOTE_FIX_CONFLICT'],[409,'private-detail',undefined],[503,'REMOTE_FIX_CONFLICT',undefined]]) {
     f.engine.reviewAction = async () => { throw Object.assign(new Error('private diagnostic'),{status,code}) }
     const res = await f.post(request); assert.equal(res.status,status); assert.equal(res.data.code,expected)
@@ -77,20 +75,26 @@ function fixture(t) {
     webServer: { host: '127.0.0.1', port: 4500, protocol: 'http:' },
     workspaceRegistry: { list: () => [{ path, sessionIds: ['ordinary', 'issue-session'] }, { path: '/different', sessionIds: ['other'] }] },
     on: (event, fn) => { assert.equal(event, 'connection/request'); handler = fn } }
-  const repo = { repo: 'team/app', owner: 'team', name: 'app', path, enabled: true }, state = new StateStore(path)
+  const repo = { repo: 'team/app', owner: 'team', name: 'app', path, baseBranch:'main', remote:'origin', mergeMode:'direct', enabled: true }, state = new StateStore(path)
   const queue = { active: new Set(), pending: [] }
   const calls = [], engine = { config: { worktreeRoot: path, sessionBackend: 'cli' }, state, queue, reviewAction: async (cfg, body, actor) => { calls.push([cfg.repo, body, actor]); return { ok: true } } }
   let live = engine
-  registerReviews({ inject: (deps, mount) => { assert.ok(deps.every(k => web[k])); mount(web) } }, { repos: [repo], storageDir: path }, () => live)
+  registerReviews({ fiber:{entry:{options:{config:{repos:[repo]}}}}, inject: (deps, mount) => { assert.ok(deps.every(k => web[k])); mount(web) } }, { repos: [repo], storageDir: path }, () => live)
   async function post(body, headers = {}) {
     const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', url: '/api/dk-dsh-chronos/reviews',
       socket: { remoteAddress: '127.0.0.1' }, headers: { host: '127.0.0.1:4500', 'content-type': 'application/json', 'x-dk-chronos': '1', ...headers } })
     const out = {}; await handler(req, { writeHead: status => { out.status = status }, end: body => { out.data = JSON.parse(body) } }, assert.fail)
     return out
   }
-  const add = (number, fields) => state.putIssue(repo.repo, number, { title: `Issue ${number}`, workspacePath: path, phase: 'needs-decision',
-    revision: 'attempt-a', reasons: ['owner decision'], result: { testsPassed: true, summary: 'Repaired parser' },
-    review: { headSha: 'a'.repeat(40), baseBranch: 'main', commitsAhead: 1, verification: { status: 'not-run' } }, ...fields })
+  const add = (number, fields) => {
+    const branch = `fix/issue-${number}`, dir = join(path, 'team__app', `issue-${number}`)
+    mkdirSync(dir, {recursive:true}); writeFileSync(join(dir,'.git'), 'fixture')
+    state.putIssue(repo.repo, number, { title:`Issue ${number}`, workspacePath:path, phase:'needs-decision', revision,
+      sessionBackend:'cli',sessionId:'session-11111111-2222-3333-4444-555555555555',worktree:dir,branch,
+      reviewTarget:{repo:repo.repo,number,dir,checkout:path,branch,baseBranch:repo.baseBranch,remote:repo.remote,mergeMode:repo.mergeMode},
+      reasons:['owner decision'],result:{testsPassed:true, summary:'Repaired parser'},
+      ...fields, review:{repo:repo.repo,branch,baseBranch:'main',headSha:'a'.repeat(40),commitsAhead:1,verification:{status:'not-run'},...fields.review} })
+  }
   return { add, post, peer, calls, repo, queue, engine, offline: () => { live = undefined } }
 }
 
@@ -105,7 +109,7 @@ test('a review being retried stays visible from queue to completion without stal
   for (const phase of ['awaiting-approval', 'working']) {
     f.add(1, { phase }); view = await list()
     assert.deepEqual(view.active.map(r => [r.number, r.phase]), [[1, 'working']]); assert.equal(view.pending.length, 0)
-    for (const action of ['approve', 'retry']) assert.equal((await f.post({ sessionId: 'ordinary', repo: 'team/app', number: 1, revision: 'attempt-a', action })).status, 409)
+    assert.equal((await f.post(act)).status, 409)
   }
   f.queue.active.clear(); f.add(1, { phase: 'needs-decision' }); view = await list()
   assert.equal(view.active.length, 0); assert.equal(view.pending[0].phase, 'needs-decision'); assert.equal(f.calls.length, 0)

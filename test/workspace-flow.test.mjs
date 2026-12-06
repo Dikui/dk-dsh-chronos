@@ -28,7 +28,10 @@ test('two issue worktrees share only the parent workspace panel; an ordinary ses
   const config = normalizeConfig({ storageDir: join(root, 'store'), startFrom: 'all-open', dshCommand: fileURLToPath(new URL('./fixtures/fake-dsh.mjs', import.meta.url)), repos: [{ repo: 'me/proj', path, mergeMode: 'direct', modelSelection: { provider: 'fixture', model: 'fixture-chat' } }] })
   const gh = new FakeGitHub(); gh.getRepo = async () => ({ owner: gh.owner, clone_url: remote })
   const state = new StateStore(config.storageDir)
-  const c = new Chronos({ config, state, github: gh, git: new Git(), queue: new JobQueue(), runSession, runTests })
+  const resumed = [], note = '这次只把 parser 的修复合入；renderer 留给我再看。'
+  const c = new Chronos({ config, state, github: gh, git: new Git(), queue: new JobQueue(), runTests,
+    runSession: opts => runSession({ ...opts, env: { ...process.env, FAKE_DSH_OWNER_INSTRUCTION: note },
+      preflightResume: (id, cwd) => { const rec = state.getIssue('me/proj', 2); assert.equal(id, rec.sessionId); assert.equal(cwd, rec.worktree); resumed.push(id) } }) })
   gh.openIssue(2, { title: '[fix] parser', author: 'contributor' }); gh.openIssue(3, { title: '[fix] renderer', author: 'contributor' }); await c.pollAll(); await c.queue.onIdle()
   const a = state.getIssue('me/proj', 2), b = state.getIssue('me/proj', 3)
   for (const rec of [a, b]) { assert.equal(rec.workspacePath, path); assert.equal(rec.sessionBackend, 'cli'); assert.equal(rec.phase, 'awaiting-approval'); assert.notEqual(rec.worktree, path) }
@@ -36,7 +39,7 @@ test('two issue worktrees share only the parent workspace panel; an ordinary ses
   const peer = { principal: { kind: 'owner' } }; let route
   const web = { connection: { browserPeer: peer, allowsRemoteAuthorities: false, admit: () => ({ peer }) }, webServer: { host: '127.0.0.1', protocol: 'http:', port: 80 },
     workspaceRegistry: { list: () => [{ path, sessionIds: ['normal'] }] }, on: (_, handler) => { route = handler } }
-  registerReviews({ inject: (_, mount) => mount(web) }, config, () => c)
+  registerReviews({ fiber: { entry: { options: { config: { repos: config.repos } } } }, inject: (_, mount) => mount(web) }, config, () => c)
   async function request(body) {
     const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ sessionId: 'normal', ...body }))]), { method: 'POST', url: '/api/dk-dsh-chronos/reviews', socket: { remoteAddress: '127.0.0.1' }, headers: { host: 'localhost', 'content-type': 'application/json', 'x-dk-chronos': '1' } })
     let status, out; await route(req, { writeHead: s => { status = s }, end: buf => { out = JSON.parse(buf) } }, assert.fail); assert.equal(status, 200, JSON.stringify(out)); return out
@@ -47,7 +50,9 @@ test('two issue worktrees share only the parent workspace panel; an ordinary ses
     assert.deepEqual(row.requestedModel, config.repos[0].modelSelection)
     assert.deepEqual(row.confirmedModel, row.requestedModel)
   }
-  const { number, repo, revision } = initial.pending[1]; await request({ action: 'approve', number, repo, revision }); await c.queue.onIdle()
+  const { number, repo, revision } = initial.pending[1]; assert.equal(initial.pending[1].canInstruct, true)
+  assert.deepEqual(await request({ action: 'instruction', number, repo, revision, note }), {ok:true, action:'instruction', number})
+  await c.queue.onIdle(); assert.deepEqual(resumed, [a.sessionId])
   const after = await request({ action: 'list' }); assert.deepEqual(after.pending.map(r => r.number), [3]); assert.equal(after.merged.length, 1)
   assert.equal(after.merged[0].sha, git(remote, 'rev-parse', 'main')); assert.equal(after.merged[0].trigger, 'manual'); assert.equal(after.merged[0].actor, 'local'); assert.equal(git(path, 'diff'), pendingDiff)
 })
