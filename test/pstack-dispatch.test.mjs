@@ -1,0 +1,132 @@
+// issue-solver/v1 §§3–7 [medium/spec]. Real linked worktree and fake remote; the only simulated worker boundary is invoke().
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Chronos } from '../lib/chronos.js'
+import { normalizeConfig } from '../lib/config.js'
+import { Git } from '../lib/git.js'
+import { JobQueue } from '../lib/queue.js'
+import { StateStore } from '../lib/state.js'
+import { FakeGitHub } from './fixtures/fake-github.mjs'
+const repo = 'team/proj', model = {provider:'test',model:'small'}, protocol='issue-solver/v1'
+const git = (cwd,...args) => execFileSync('git',['-c','user.name=fixture','-c','user.email=fixture@invalid',...args],{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim()
+function setup(t, overrides={}) {
+  const root=realpathSync(mkdtempSync(join(tmpdir(),'dispatch-'))); t.after(()=>rmSync(root,{recursive:true,force:true}))
+  const path=join(root,'checkout'),remote=join(root,'remote'),stateDir=join(root,'ledger'),solverConfigFile=join(root,'endpoint.json'); mkdirSync(stateDir)
+  writeFileSync(solverConfigFile,JSON.stringify({providerId:'fixture', controlKey:'ab'.repeat(32),stateDir}),{mode:0o600})
+  git(root,'init','--bare','-b','main',remote); git(root,'clone',remote,path); writeFileSync(join(path,'note'),'hello'); git(path,'add','note'); git(path,'commit','-m','baseline'); git(path,'push','origin','main')
+  const gh=new FakeGitHub(); gh.getRepo=async()=>({ owner:gh.owner,clone_url:remote }); gh.openIssue(1,{title:'Parser output',body:'## Plan\nAdd an empty-input regression\n## Acceptance\n- Empty input yields no rows'})
+  const config=normalizeConfig({storageDir:join(root,'chronos'), startFrom:'all-open', repos:[{repo,path,modelSelection:model,solver:'pstack',solverCommand:process.execPath,solverConfigFile,...overrides}]})
+  const calls=[], observed=[],errors=[]; let request, response
+  const snapshot=(state='accepted',revision=0,result)=>({protocol,kind:'snapshot',runId:request.runId,state,revision,baseSha:request.task.target.baseSha,startHeadSha:request.task.target.startHeadSha,execution:state==='accepted'?null:{sessionRef:'test-session',confirmedModel:model},...(result&&{result})})
+  function engine() {
+    const state=new StateStore(config.storageDir),queue=new JobQueue({onError:e=>errors.push(e.message)})
+    const c=new Chronos({config,state,queue,git:new Git(),github:gh,logger:{warn(){},error(){},info(){}},now:()=>new Date(gh.clock),runSession:async()=>{errors.push('unexpected legacy CLI');throw Error()},invokeSolver:async req=>{
+      calls.push(req); if(req.op==='start'){request=req; observed.push({saved:structuredClone(state.getIssue(repo,1)), comments:gh.botComments(1).map(c=>c.body)})}
+      return response?response(req):snapshot()
+    } }); c.pollSolverDeliveries=async()=>{}; c.deliverSolver=async()=>{errors.push('unexpected delivery')}; return c
+  }
+  const c=engine(); return {c,config,gh,engine,calls,observed,errors,snapshot,change:f=>{response=f},get request(){return request},rec:(e=c)=>e.state.getIssue(repo,1),cycle:async(e=c)=>{await e.pollAll();await e.queue.onIdle()}}
+}
+test('new pstack work writes the exact plan to the Issue and persists a frozen start before invoking Helm',async t=>{
+  const s=setup(t,{testCommand:'legacy shell only',solverChecks:[{id:'unit',argv:['node','--test']} ]}); await s.cycle()
+  assert.deepEqual(s.errors,[]); assert.deepEqual(s.calls.map(x=>x.op),['start']); const [{saved,comments}]=s.observed
+  assert.deepEqual(saved.solverTask,s.request); assert.equal(saved.solver,'pstack'); assert.equal(saved.phase,'working')
+  assert.match(comments.join('\n'),/Add an empty-input regression/); assert.match(comments.join('\n'),/Empty input yields no rows/)
+  assert.deepEqual(s.request.task.acceptance,['Empty input yields no rows']); assert.deepEqual(s.request.task.checks,[{id:'unit',argv:['node','--test']}]);assert.deepEqual(s.rec().solverSnapshot,s.snapshot())
+})
+
+test('an unknown start is recovered with get; only authoritative never-accepted not_found replays the identical request',async t=>{
+  const s=setup(t); s.change(()=>{throw Error('disconnected')}); await s.cycle()
+  assert.equal(s.rec().phase,'working');assert.equal(s.rec().solverSnapshot,null)
+  const fresh=s.engine(); s.change(req=>req.op==='get'?{protocol,kind:'error',runId:req.runId,code:'not_found',message:'absent'}:s.snapshot())
+  await s.cycle(fresh);assert.deepEqual(s.calls.map(x=>x.op),['start','get','start']);assert.deepEqual(s.calls[2],s.calls[0]);assert.equal(s.rec(fresh).solverSnapshot.state,'accepted')
+  await s.cycle(fresh);assert.deepEqual(s.calls.map(x=>x.op),['start','get','start','get']); assert.equal(s.rec(fresh).phase,'needs-decision');assert.equal(s.rec(fresh).solverQuarantined,true)
+})
+
+test('only a trusted exact-run cancel can fence an in-flight start; not_found never releases the fence',async t=>{
+  const s=setup(t); let entered,release; const sent=new Promise(r=>entered=r),hold=new Promise(r=>release=r)
+  s.change(async req=>{if(req.op==='start'){entered();await hold;throw Error('lost reply')}return {protocol,kind:'error',runId:req.runId,code:'not_found',message:'absent'}})
+  await s.c.pollAll();await sent
+  const id=s.request.runId, poll=()=>s.c.pollComments(s.config.repos[0]); s.gh.userComment(1,'outsider',`/cancel ${id}`);s.gh.userComment(1,'me','/cancel wrong');await poll();assert.equal(s.rec().solverCancel,false)
+  s.gh.userComment(1,'me',`/cancel ${id}`);await poll();assert.equal(s.rec().solverCancel,true);release();await s.c.queue.onIdle();await s.cycle();await s.cycle()
+  assert.equal(s.calls.filter(x=>x.op==='start').length,1);assert.ok(s.calls.some(x=>x.op==='cancel'));assert.equal(s.rec().phase,'working');assert.equal(s.rec().solverCancel,true)
+})
+
+for(const [result,phase] of [
+  [{status:'no_change',reason:'cannot_reproduce',summary:'Private note',evidence:'test parser'},'needs-decision'],
+  [{status:'needs_input',summary:'Private note',question:'Should whitespace count?'},'needs-decision'],
+  [{status:'failed',code:'worker_lost',summary:'Private note',retryable:true},'failed'],
+])test(`finished/${result.status} keeps evidence locally and does not publish, approve or retry`,async t=>{
+  const s=setup(t);await s.cycle();s.change(()=>s.snapshot('finished',3,result));await s.cycle();await s.cycle()
+  const rec=s.rec();assert.equal(rec.phase,phase);assert.equal(rec.solverSnapshot.result.status,result.status);assert.equal(rec.review,null);assert.equal(s.gh.pulls.length,0);assert.deepEqual(s.errors,[]);assert.deepEqual(s.calls.map(x=>x.op),['start','get']);assert.ok(!s.gh.botComments(1).some(c=>c.body.includes('Private note')))
+})
+
+function candidate(s){
+  const {worktree,baseSha}=s.request.task.target;writeFileSync(join(worktree,'note'),'changed');git(worktree,'add','note');git(worktree,'commit','-m','repair');const headSha=git(worktree,'rev-parse','HEAD')
+  return {status:'candidate_ready',headSha,summary:'parser',classification:'bug',publicApiChanged:false,reproduction:{status:'reproduced',detail:'parser'},acceptanceEvidence:['empty input regression'],checks:[],review:{status:'passed',reviewerRef:'independent',baseSha,headSha,detail:'reviewed'}}
+}
+test('CI repair binds a fresh round to the explicit terminal parent, exact tips and one repair slot',async t=>{
+  const s=setup(t); await s.cycle();const parent=s.request,result=candidate(s),row=s.config.repos[0];let gate
+  s.c.deliverSolver=async(r,n,input)=>{gate=input;s.c.state.putIssue(repo,n,{phase:'awaiting-ci'})};s.change(()=>s.snapshot('finished',3,result));await s.cycle();assert.deepEqual(gate.task,parent.task)
+  const opts={source:'ci',parentRunId:parent.runId,baseSha:parent.task.target.baseSha,headSha:result.headSha,note:'unit failed'}
+  for (const wrong of [{parentRunId:'old'},{headSha:undefined},{baseSha:'f'.repeat(40)}]){s.c.enqueueProcess(row,1,{...opts,...wrong});await s.c.queue.onIdle()}
+  assert.equal(s.rec().solverRepairCount??0,0);s.change(()=>s.snapshot());s.c.enqueueProcess(row,1,opts);await s.c.queue.onIdle()
+  assert.notEqual(s.request.runId,parent.runId);assert.deepEqual(s.request.task.followUp,{parentRunId:parent.runId,source:'ci',note:'unit failed'});assert.equal(s.request.task.target.startHeadSha,result.headSha);assert.equal(s.rec().solverRepairCount,1);assert.equal(s.rec().solverHistory.at(-1).snapshot.result.headSha,result.headSha)
+})
+
+test('maintainer retry starts a bound fresh round without inheriting an approval session',async t=>{
+  const s=setup(t);await s.cycle();const parent=s.request;s.change(()=>s.snapshot('finished',2,{status:'needs_input',question:'Use blanks?',summary:'choose'}));await s.cycle()
+  s.gh.userComment(1,'outsider','/retry allow blanks');await s.cycle();assert.equal(s.request.runId,parent.runId)
+  s.change(()=>s.snapshot());s.gh.userComment(1,'me','/retry allow blanks');await s.cycle();assert.notEqual(s.request.runId,parent.runId);assert.equal(s.request.task.followUp.parentRunId,parent.runId);assert.equal(s.rec().reviewRequested,true);assert.equal(s.rec().sessionId,'')
+})
+
+test('a lost/active writer still consumes a concurrency slot, queued issues resume only after a sealed terminal',async t=>{
+  const s=setup(t);s.gh.openIssue(2,{title:'Second parser',body:'## Acceptance criteria\n- Ignore spaces'});await s.cycle()
+  assert.deepEqual(s.calls.filter(x=>x.op==='start').map(x=>x.task.issue.number),[1]);assert.equal(s.c.state.getIssue(repo,2).phase,'queued')
+  s.change(req=>req.op==='get'?s.snapshot('finished',1,{status:'failed',code:'internal',summary:'failed',retryable:false}):s.snapshot());await s.cycle();await s.cycle()
+  assert.deepEqual(s.calls.filter(x=>x.op==='start').map(x=>x.task.issue.number),[1,2])
+})
+
+test('out-of-order snapshots cannot rewrite state, and a same-revision fork is quarantined',async t=>{
+  const s=setup(t);await s.cycle();s.change(()=>s.snapshot('running',2));await s.cycle();s.change(()=>s.snapshot('accepted',0));await s.cycle();assert.equal(s.rec().solverSnapshot.state,'running')
+  s.change(()=>({...s.snapshot('running',2),execution:{sessionRef:'new-session',confirmedModel:model}}));await s.cycle();assert.equal(s.rec().solverQuarantined,true);assert.equal(s.rec().solverSnapshot.execution.sessionRef,'test-session')
+})
+test('an endpoint change after acceptance is isolated, never routed to a replacement provider or legacy CLI',async t=>{
+  const s=setup(t);await s.cycle();s.config.repos[0].solverCommand='/nonexistent/provider';await s.cycle();assert.deepEqual(s.calls.map(c=>c.op),['start']);assert.deepEqual(s.errors,[]);assert.equal(s.rec().solverQuarantined,true)
+})
+test('no_change with an untracked edit and a mismatched confirmed model are both ineligible',async t=>{
+  for(const fault of ['dirty','model']) {const s=setup(t);await s.cycle();if(fault==='dirty')writeFileSync(join(s.request.task.target.worktree,'local'),'x');const terminal=s.snapshot('finished',2,{status:'no_change',reason:'already_satisfied',summary:'done',evidence:'unit tests'});if(fault==='model')terminal.execution.confirmedModel={...model,model:'other'};s.change(()=>terminal);await s.cycle();assert.equal(s.rec().solverQuarantined,true);assert.deepEqual(s.errors,[])}
+})
+test('records queued before opt-in keep their legacy executor on restart',async t=>{
+  const s=setup(t);s.c.state.putIssue(repo,1,{phase:'queued'});await s.c.start();await s.c.queue.onIdle();await s.c.stop();assert.deepEqual(s.calls,[]);assert.deepEqual(s.errors,['unexpected legacy CLI'])
+})
+test('an issue missing acceptance asks for a decision; a trusted retry can supply updated issue evidence',async t=>{
+  const s=setup(t);s.gh.issues.get(1).body='needs a product decision';await s.cycle();assert.equal(s.rec().phase,'needs-decision');assert.deepEqual(s.calls,[])
+  s.gh.issues.get(1).body='## Acceptance\n- Ignore leading spaces';s.gh.userComment(1,'me','/retry implement');await s.cycle();assert.equal(s.calls[0]?.op,'start');assert.equal(s.rec().reviewRequested,true)
+})
+
+test('pinned solver approval rejects missing, displaced or wrong-stage pins inside the issue queue',async t=>{
+  const s=setup(t);await s.cycle();const result=candidate(s),r=s.config.repos[0],baseSha=s.request.task.target.baseSha,headSha=result.headSha
+  s.c.deliverSolver=async(_,n)=>s.c.state.putIssue(repo,n,{phase:'awaiting-approval',review:{headSha,baseSha},solverPublishHold:s.request.runId});let approved;s.c.approveSolver=async(_,__,input)=>{approved=input}
+  s.change(()=>s.snapshot('finished',2,result));await s.cycle();const input={number:1,revision:s.request.runId,action:'approve',headSha,baseSha,stage:'publish'}
+  for(const patch of [{stage:'merge'},{headSha:null},{baseSha:'f'.repeat(40)}])await assert.rejects(s.c.reviewAction(r,{...input,...patch},'local'))
+  await s.c.reviewAction(r,input,'local');assert.deepEqual(approved,{headSha,baseSha,stage:'publish',source:'gui',actor:'local',revision:input.revision,commentId:null})
+})
+test('restart after deadline queries cancellation on the original run and never replays its start',async t=>{
+  const s=setup(t,{solverDeadlineSec:1});s.change(()=>{throw Error('unknown')});await s.cycle();s.gh.clock+=60000;const fresh=s.engine();s.change(()=>s.snapshot('finished',2,{status:'failed',code:'deadline',summary:'deadline',retryable:false}));await s.cycle(fresh)
+  assert.deepEqual(s.calls.map(x=>x.op),['start','cancel']);assert.equal(s.rec(fresh).solverSnapshot.result.code,'deadline')
+})
+test('a working record with lost durable request cannot create a replacement writer',async t=>{
+  const s=setup(t);await s.cycle();s.c.state.putIssue(repo,1,{solverTask:null});await s.cycle();assert.equal(s.calls.length,1);assert.equal(s.rec().solverQuarantined,true)
+})
+
+test('a fresh writer cannot reuse its parent’s model-session identity',async t=>{
+  const s=setup(t);await s.cycle();s.change(()=>s.snapshot('finished',3,{status:'needs_input',question:'Use blanks?',summary:'choose'}));await s.cycle();s.change(()=>s.snapshot());s.gh.userComment(1,'me','/retry allow blanks');await s.cycle();s.change(()=>s.snapshot('running',1));await s.cycle();assert.equal(s.rec().solverQuarantined,true)
+})
+test('a stale response cannot overwrite a newer issue revision even on transport failure',async t=>{
+  const s=setup(t);await s.cycle();s.change(()=>{s.c.state.putIssue(repo,1,{revision:'another-revision',phase:'awaiting-approval'});return {...s.snapshot('running',1),runId:'another-run'}});await s.cycle();assert.equal(s.rec().revision,'another-revision');assert.equal(s.rec().phase,'awaiting-approval');assert.equal(s.rec().solverSnapshot.state,'accepted')
+})
