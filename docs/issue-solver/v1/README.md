@@ -1,6 +1,6 @@
 # Chronos ↔ Helm：Issue Solver 调用协议 v1
 
-**状态：接口设计，尚未接入任何插件。** 面向 Chronos 和 Helm `issue-solver` 的实现者。双方共享[消息 Schema](./wire.schema.json)和[联调向量](./vectors.json)。Schema 规定单条消息的形状；本文规定跨消息、Git、权限和恢复约束。两者都通过才叫兼容。
+**实现：Chronos 仓库级可选 adapter + Helm Pstack 本地后台执行器。** 安装、支持范围与恢复步骤见[运维手册](./operator.md)。 面向 Chronos 和 Helm `issue-solver` 的实现者。双方共享[消息 Schema](./wire.schema.json)和[联调向量](./vectors.json)。Schema 规定单条消息的形状；本文规定跨消息、Git、权限和恢复约束。两者都通过才叫兼容。
 
 **一句话：Chronos 委托一次有明确验收条件的本地工作；Helm 交还一个可复核的候选提交，或一个不能交付的明确理由。合入和发版不是执行结果。** 文中“必须 / 不得”是 v1 验收要求，“建议”是可调的运维默认值。
 
@@ -111,4 +111,4 @@ v1 的交付目标是**同机的受信后台接口**。Helm 提供 `invoke(reque
 | 无权调用、损坏/超大 JSON、未来版本、额外 `mergeRequest` | 不能造成写入或权限升级；无法认证的回复不当作业务终态。 |
 | CI 反馈轮、迟到报文、人工审批中的重试 | 反馈新 run 绑定当前起点；旧轮不覆盖新轮，不因修复成功跳过人工审批或发版。 |
 
-**迁移界线。** 旧会话的 `fixed/testsPassed` 和工作树结果文件仍属于旧流程，不可直接翻译成合规 v1 快照。启用时按仓库显式选 adapter；在途任务固定原 provider/协议直至处理完毕。同一 Issue 不双跑。接入本协议、改造旧审批链、发布 Helm 包及部署均非本文已完成之事。
+**迁移界线。** 旧会话的 `fixed/testsPassed` 和工作树结果文件仍属于旧流程，不可直接翻译成合规 v1 快照。启用时按仓库显式选 adapter；在途任务固定原 provider/协议直至处理完毕。同一 Issue 不双跑。发布插件、在真实仓库启用或对生产分支授权均不是本协议的副作用。
