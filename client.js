@@ -8,6 +8,11 @@ window.__ModuleLoader__.load({
     const messages = {
       en: {
         reviews: 'Chronos issues', reviewIntro: 'View work in progress, review fixes and see confirmed merges for this workspace.', pending: 'Needs attention', merged: 'Merged', noPending: 'No issues need a decision.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'Action not accepted. Refresh to check the current commit and waiting reason.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Instructions accepted. Check the issue for the outcome.', reviewPaused: 'The watcher is not active.', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Commit for review', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Trusted author; automatic fix checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', noCommit: 'No reviewed changes to merge.', mergeHeld: 'The remote outcome is unknown. Instructions are locked to avoid a duplicate merge.', unavailable: 'Not recorded',
+        'awaiting-ci': 'Waiting for CI', 'needs-input': 'Backend needs input',
+        approvePublish: 'Approve push to fix branch only', approveMerge: 'Approve merge into target branch',
+        publishHint: 'This sensitive change can trigger CI. Approval pushes only the displayed fix branch; merging requires a separate decision.',
+        mergeHint: 'Approve merging the displayed candidate into the displayed base. Chronos will recheck both commits and required checks.',
+        approvalSent: 'Decision submitted. Check the refreshed status for its outcome.', baseCommit: 'Base commit',
         remoteFeedbackConflict: 'Feedback was not delivered. The remote fix branch differs from this review. Select “View remote changes” on this issue in Chronos.', acceptedNotRefreshed: 'Action accepted, but the list could not be refreshed. Refresh to check progress; do not submit again.',
         returnLocal: 'Return to recorded changes', pinnedPreview: 'Sending instructions will reference these two commits, even if the preview is hidden.', remoteView: 'View remote changes', remoteReload: 'Reload remote changes', remoteLoading: 'Reading remote changes…', remoteTitle: 'Remote changes', remoteHead: 'Fix branch and commit', remoteBase: 'Base branch and commit', remoteAhead: 'Commits ahead', remoteUnchecked: 'This remote commit has not been verified in this review. Earlier test results do not apply.',
         sendInstructions: 'Send instructions', remoteClose: 'Hide remote changes', savedForCopy: 'Unsent feedback (copy it to the Chronos issue card)',
@@ -45,6 +50,11 @@ window.__ModuleLoader__.load({
       },
       zh: {
         reviews: 'Chronos 议题', reviewIntro: '查看当前工作区进行中的议题、待处理的修复和已确认的合入记录。', pending: '待处理', merged: '已合入', noPending: '没有需要决定的议题。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '审批要求已受理，请查看议题进展。', reviewPaused: '监听器当前未运行。', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '本次提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '可信作者，修复满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '本轮没有可供核对的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受审批要求。', unavailable: '未记录',
+        'awaiting-ci': '等待 CI', 'needs-input': '后台需要输入',
+        approvePublish: '仅准许推送修复分支', approveMerge: '准许合入目标分支',
+        publishHint: '此敏感改动的推送可能触发 CI。本次只准许推送所示修复分支，不准许合入；合入需要另行决定。',
+        mergeHint: '本次准许将所示候选合入所示基线。Chronos 仍会核对两端提交和必需检查。',
+        approvalSent: '决定已提交，请查看刷新后的状态，确认处理结果。', baseCommit: '基线提交',
         remoteFeedbackConflict: '本次意见未送入会话。远端修复分支与审核记录不一致，请在 Chronos 议题页点「查看远端改动」。', acceptedNotRefreshed: '操作已受理，但列表未能更新。请刷新查看进度，不要重复提交。',
         returnLocal: '返回本轮审核', pinnedPreview: '发送审批要求时将附上这两个提交；收起预览不影响关联。', remoteView: '查看远端改动', remoteReload: '重新查看远端改动', remoteLoading: '正在读取远端改动…', remoteTitle: '远端改动', remoteHead: '修复分支与提交', remoteBase: '基线分支与提交', remoteAhead: '领先基线的提交数', remoteUnchecked: '此远端提交未经本轮验证，不沿用先前的测试结果。',
         sendInstructions: '发送审批要求', remoteClose: '收起远端改动', savedForCopy: '未发送的意见（可复制到 Chronos 议题卡）',
@@ -221,6 +231,8 @@ window.__ModuleLoader__.load({
     const watchPhases = ['starting', 'running', 'error', 'stopped']
     const phaseKey = phase => phase === 'queued' ? 'phaseQueued' : phase === 'working' ? 'phaseWorking'
       : phase === 'done' ? 'phaseDone' : phase === 'failed' ? 'failedIssue' : phase
+
+    const issuePhaseKey = (phase, wait) => ['awaiting-ci', 'needs-input'].includes(wait) ? wait : phaseKey(phase)
 
     // A malformed status must never take the settings list offline: drop it and
     // keep the repository rows.
@@ -549,7 +561,7 @@ window.__ModuleLoader__.load({
         const reason = r?.reasons[0] || rec.reason, primaryReason = ['needs-decision', 'failed'].includes(row.phase) ? reason : ''
         return h('li', { key: `${row.repo}#${row.number}:${row.revision}:${row.headSha ?? ''}`, className: 'dc-card dc-issue-card' },
           h('div', { className: 'dc-identity' }, h('span', null, `${row.repo} · #${row.number}`),
-            h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(phaseKey(row.phase)))),
+            h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(issuePhaseKey(row.phase, rec.solverWait)))),
           h('h2', null, rec.title || t('untitled')),
           row.phase === 'needs-decision' ? h(DecisionReason, { reason: primaryReason, t }) : row.phase === 'failed' && primaryReason ? h('p', { className: 'dc-alert' }, primaryReason)
             : !r && rec.reason && h('p', { className: 'dc-caption' }, rec.reason),
@@ -748,24 +760,37 @@ window.__ModuleLoader__.load({
         h(Button, { type: 'submit', primary: action !== 'remove', danger: action === 'remove', disabled: busy || blocked || !valid }, t(action === 'edit' ? 'save' : action))))
     }
 
+    function approvableCandidate(row) {
+      return row?.phase === 'awaiting-approval' && ['publish', 'merge'].includes(row.approvalStage) && row.canInstruct === false
+        && !row.remoteCandidate && row.hasCommits === true && fullSha(row.baseSha) && fullSha(row.headSha)
+        && row.verification === 'passed' && row.verificationSha === row.headSha && !!row.branch && !!row.target
+        && typeof row.revision === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(row.revision)
+    }
+
     function sessionReviews(sessionId) {
       async function post(action, signal) {
         const res = await fetch('/api/dk-dsh-chronos/reviews', { method: 'POST', credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', signal,
           headers: { 'Content-Type': 'application/json', 'x-dk-chronos': '1' }, body: JSON.stringify({ ...action, sessionId }) })
         const data = await res.json().catch(() => null)
         if (!res.ok) throw httpError(action.action, res.status, data)
-        if (action.action === 'list' ? !(typeof data?.tracked === 'boolean' && Array.isArray(data.active) && Array.isArray(data.pending) && Array.isArray(data.merged)) : !acceptedInstruction(data, action.number)) throw new Error('Invalid review response')
+        if (action.action === 'list' ? !(typeof data?.tracked === 'boolean' && Array.isArray(data.active) && Array.isArray(data.pending) && Array.isArray(data.merged))
+          : !(data?.ok === true && data.number === action.number && data.action === action.action)) throw new Error('Invalid review response')
         return data
       }
-      return { list: signal => post({ action: 'list' }, signal), instruct: async (row, note, signal) => post(instruction(row, note), signal) }
+      return { list: signal => post({ action: 'list' }, signal), instruct: (row, note, signal) => post(instruction(row, note), signal),
+        approve: async (row, signal) => {
+          if (!approvableCandidate(row)) throw new Error('Invalid candidate decision')
+          const { repo, number, revision, headSha, baseSha, approvalStage } = row
+          return post({ action: `approve-${approvalStage}`, repo, number, revision, headSha, baseSha }, signal)
+        } }
     }
 
-    function ReviewCard({ row, t, disabled, note, change, submit }) {
+    function ReviewCard({ row, t, disabled, note, change, submit, approve }) {
       const value = (label, text) => h('div', null, h('dt', null, t(label)), h('dd', null, text || t('unavailable')))
       const test = status => t(status === 'failed' ? 'testFailed' : status)
       const merge = !!row.trigger
       const header = h('div', { className: 'dc-controls' }, h('h3', null, `${row.repo} #${row.number} · ${row.title}`),
-        h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(merge ? row.trigger : phaseKey(row.phase))))
+        h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(merge ? row.trigger : issuePhaseKey(row.phase, row.solverWait))))
       if (row.phase === 'queued' || row.phase === 'working') return h('li', { className: 'dc-card' }, header)
       return h('li', { className: 'dc-card' }, header,
         row.summary && h('p', null, row.summary), row.reasons?.length > 0 && h('ul', null, row.reasons.map((s, i) => h('li', { key: i }, s))),
@@ -773,11 +798,13 @@ window.__ModuleLoader__.load({
           value('verification', [test(row.verification), row.testCommand, row.verification !== 'not-run' && row.verificationSha].filter(Boolean).join(' · ')),
           row.requestedModel && value('requestedModel', modelLabel(row.requestedModel)),
           row.requestedModel && value('confirmedModel', row.confirmedModel ? modelLabel(row.confirmedModel) : t('unconfirmed')),
-          value('reviewed', row.headSha), row.prNumber && h('div', null, h('dt', null, 'PR'), h('dd', null, row.prUrl ? h('a', { href: row.prUrl, target: '_blank', rel: 'noopener noreferrer' }, `#${row.prNumber}`) : `#${row.prNumber}`)),
+          row.baseSha && value('baseCommit', row.baseSha), value('reviewed', row.headSha), row.prNumber && h('div', null, h('dt', null, 'PR'), h('dd', null, row.prUrl ? h('a', { href: row.prUrl, target: '_blank', rel: 'noopener noreferrer' }, `#${row.prNumber}`) : `#${row.prNumber}`)),
           merge && value('basis', row.trigger === 'auto' ? [t('trustedFix'), row.author].filter(Boolean).join(' · ') : `${t('approvedBy')} · ${row.source === 'gui' ? t('localOwner') : row.actor || t('unavailable')}`),
           merge && value('finalCommit', row.sha), merge && value('mergeTime', new Date(row.at).toLocaleString())),
         !merge && (row.phase === 'reconciling' || !row.hasCommits) && h('p', { className: 'dc-caption' }, t(row.phase === 'reconciling' ? 'mergeHeld' : 'noCommit')),
-        !merge && row.canInstruct === true && h(InstructionForm, { t, disabled, note, change, submit, discard: () => change('') }))
+        !merge && approvableCandidate(row) && h('div', { className: 'dc-stack' }, h('p', null, t(row.approvalStage === 'publish' ? 'publishHint' : 'mergeHint')),
+          h(Button, { disabled, primary: true, onClick: e => { if (!disabled && e?.nativeEvent?.isTrusted === true) approve() } }, t(row.approvalStage === 'publish' ? 'approvePublish' : 'approveMerge'))),
+        !merge && row.canInstruct === true && !row.approvalStage && h(InstructionForm, { t, disabled, note, change, submit, discard: () => change('') }))
     }
 
     function ReviewPanel({ t, reviews }) {
@@ -791,15 +818,16 @@ window.__ModuleLoader__.load({
         let accepted = false
         try {
           if (intent) {
-            await reviews.instruct(intent.row, intent.note, ctl.signal)
+            if (intent.approve) await reviews.approve(intent.row, ctl.signal)
+            else await reviews.instruct(intent.row, intent.note, ctl.signal)
             if (ctl.signal.aborted) return
             accepted = true; setDraft(null); forget(intent.row)
           }
           const snapshot = await reviews.list(ctl.signal)
-          if (!ctl.signal.aborted) { setView(snapshot); setBlocked(false); if (intent) setFeedback('submitted'); else if (!silent) setFeedback('') }
+          if (!ctl.signal.aborted) { setView(snapshot); setBlocked(false); if (intent) setFeedback(intent.approve ? 'approvalSent' : 'submitted'); else if (!silent) setFeedback('') }
         } catch (err) {
           if (!ctl.signal.aborted) {
-            if (!accepted && intent) { setUnsent(prev => ({ ...prev, [cardKey(intent.row)]: intent.note })); setDraft(null) }
+            if (!accepted && intent && !intent.approve) { setUnsent(prev => ({ ...prev, [cardKey(intent.row)]: intent.note })); setDraft(null) }
             setBlocked(true)
             setFeedback(accepted ? 'acceptedNotRefreshed' : err.feedbackKey ?? (err.status === 403 ? 'localOnly' : err.status === 409 ? 'reviewStale' : intent ? 'reviewUncertain' : err.status === 503 ? 'reviewPaused' : 'reviewFailed'))
           }
@@ -818,7 +846,7 @@ window.__ModuleLoader__.load({
       const group = key => h('section', { className: 'dc-stack' }, h('h2', null, `${t(key === 'active' ? 'phaseActive' : key)} · ${view[key].length}`),
         view[key].length ? h('ul', { className: 'dc-list' }, view[key].map(row => h(ReviewCard, { key: `${row.repo}#${row.number}`, row, t,
           note: sameIssue(draft?.row, row) ? draft.note : unsent[cardKey(row)] ?? '', change: note => change(row, note),
-          submit: note => run({ row, note }), disabled: busy || blocked || (!!draft && !sameIssue(draft.row, row)) })))
+          approve: () => run({ row, approve: true }), submit: note => run({ row, note }), disabled: busy || blocked || (!!draft && !sameIssue(draft.row, row)) })))
           : h('p', { className: 'dc-caption' }, t(key === 'pending' ? 'noPending' : 'noMerged')))
       return h('section', { className: 'dk-chronos', 'aria-label': t('reviews') }, h('style', null, css), h('div', { className: 'dc-stack', style: { padding: '1rem' } },
         h('div', { className: 'dc-controls' }, h('h1', null, t('reviews')), h(Button, { disabled: busy || !!draft, onClick: () => run() }, t('refresh'))),

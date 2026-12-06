@@ -200,6 +200,38 @@ test('the native right tab scopes requests to its own session and displayed revi
   assert.deepEqual(requests, [{ sessionId: 'session-two', action: 'list' }, { sessionId: 'session-two', repo: 'owner/app', number: 17, revision: 'review-4', action: 'instruction', note: 'add a test' }])
 })
 
+// small/spec — issue-solver/v1 §6: the sidebar has a decision, not an instruction session.
+test('a sensitive candidate asks separately to push for CI and to merge the displayed commits', async () => {
+  const ui = componentHost(), sessionId = 'workspace-session', scope = { repo:entry.repo, number:3, revision:'11111111-1111-4111-8111-111111111111', ...pins }
+  let stage = 'publish'
+  const row = { ...scope, phase:'awaiting-approval', branch:'fix/issue-3', target:'main', agentTest:'passed', verification:'passed', verificationSha:pins.headSha, hasCommits:true, canInstruct:false }
+  const m = mount(p => {
+    if (p.action === 'list') return { json: { tracked:true, active:[], pending:stage ? [{ ...row, approvalStage:stage }] : [], merged:[] } }
+    stage = stage === 'publish' ? 'merge' : null; return accepted(p)
+  }, true, ui.react)
+  const slot = 'sidebar.right.pane.tab', { reviews } = m.slots.get(slot).inject(sessionId), t = k => m.messages.en[k]
+  const render = () => ui.render(m.components.get(slot), { reviews,t })
+  let nodes = await render()
+  for (const [action, label] of [['approve-publish', 'Approve push to fix branch only'], ['approve-merge', 'Approve merge into target branch']]) {
+    assert.ok(!nodes.some(n => n.type === 'textarea')); assert.ok([scope.baseSha, scope.headSha].every(v => nodes.some(n => n.props.children.flat(Infinity).includes(v))))
+    const button = nodes.find(n => n.type === 'button' && n.props.children.flat(Infinity).includes(label)); assert.ok(button && !button.props.disabled, label)
+    button.props.onClick({ nativeEvent:{ isTrusted:false } }); assert.equal(m.requests.at(-1).action, 'list')
+    const click = { nativeEvent:{ isTrusted:true } }; button.props.onClick(click); button.props.onClick(click); nodes = await render()
+    assert.deepEqual(m.requests.at(-2), { ...scope, sessionId, action }); assert.equal(m.requests.at(-1).action, 'list')
+  }
+  assert.deepEqual(m.requests.map(p => p.action), ['list','approve-publish','list','approve-merge','list'])
+})
+
+test('read-only waiting cards name pending CI and the backend input still needed', async () => {
+  const ui = componentHost(), waiting = { repo:entry.repo, number:3, phase:'working', solverWait:'awaiting-ci', title:'Fix' }
+  const row = { ...waiting, number:4, phase:'needs-decision', solverWait:'needs-input', reasons:['Which format?'], agentTest:'unknown', verification:'not-run' }
+  const m = mount(() => ({ json:{ tracked:true, active:[waiting], pending:[row], merged:[] } }), true, ui.react)
+  const slot = 'sidebar.right.pane.tab', { reviews } = m.slots.get(slot).inject('ordinary'), t = k => m.messages.en[k]
+  const nodes = await ui.render(m.components.get(slot), { reviews,t }), text = nodes.flatMap(n => n.props.children.flat(Infinity))
+  for (const label of ['Waiting for CI', 'Backend needs input', 'Which format?']) assert.ok(text.includes(label), label)
+  assert.deepEqual(m.requests.map(r => r.action), ['list']); assert.ok(!nodes.some(n => n.type === 'textarea'))
+})
+
 test('the workspace review form keeps an unconfirmed draft, then shows only acceptance when explicitly resubmitted', async () => {
   const ui = componentHost(), sessionId = 'session-two', scope = {repo:entry.repo,number:3,revision:'attempt'}
   const row = {...scope,phase:'needs-decision',canInstruct:true,agentTest:'unknown',verification:'not-run',target:'main',title:'Review'}

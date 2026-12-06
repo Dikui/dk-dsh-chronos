@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { registerReviews } from '../lib/reviews.js'
@@ -26,6 +26,59 @@ test('workspace instructions cannot cross workspaces, bypass owner admission, or
   assert.equal((await f.post(act)).status,503)
 })
 
+// small/spec — issue-solver/v1 §6. Wire examples stand in for the finished backend run.
+const vectors = JSON.parse(readFileSync(new URL('../docs/issue-solver/v1/vectors.json', import.meta.url))).cases
+const headSha = 'b'.repeat(40), baseSha = 'a'.repeat(40)
+function candidate(f, stage) {
+  const { repo, path: checkout, baseBranch } = f.repo, number = 1, branch = 'fix/issue-1'
+  const solverTask = structuredClone(vectors.find(c => c.name === '01-start').message)
+  const solverSnapshot = structuredClone(vectors.find(c => c.name === '05-candidate').message)
+  solverTask.runId = solverSnapshot.runId = revision
+  Object.assign(solverTask.task.issue, { repo, number })
+  Object.assign(solverTask.task.target, { checkout, worktree: join(checkout, 'team__app', 'issue-1'), baseBranch, branch })
+  const publishedSha = stage === 'publish' ? '' : headSha
+  return { solver: 'pstack', sessionBackend: 'pstack', sessionId: '', mergeIntent: null, mergeReceipt: null, solverCancel: false,
+    solverPublishing: null, solverQuarantined: false, phase: 'awaiting-approval', solverTask, solverSnapshot,
+    solverPublishHold: stage === 'publish' ? revision : null, solverPublishGrant: stage === 'merge' ? revision : null, publishedSha,
+    review: { baseSha, headSha, publishedSha, verification: { status: 'passed', headSha, command: f.repo.testCommand } } }
+}
+
+test('a workspace owner can approve publication and landing only as distinct pinned decisions', async t => {
+  const f = fixture(t); Object.assign(f.repo, { solver: 'pstack', testCommand: 'npm test' }); f.engine.supportsPinnedSolverApproval = true
+  for (const stage of ['publish', 'merge']) {
+    f.add(1, candidate(f, stage))
+    const { data: { pending: [row] } } = await f.post({ action: 'list', sessionId: 'ordinary' })
+    assert.equal(row.approvalStage, stage); assert.equal(row.baseSha, baseSha); assert.equal(row.headSha, headSha); assert.equal(row.canInstruct, false)
+    const body = { repo: f.repo.repo, number: 1, sessionId: 'ordinary', revision, headSha, baseSha, action: `approve-${stage}` }
+    assert.equal((await f.post({ ...body, action: stage === 'publish' ? 'approve-merge' : 'approve-publish' })).status, 409)
+    assert.deepEqual(await f.post(body), { status: 200, data: { ok: true, action: `approve-${stage}`, number: 1 } })
+    assert.deepEqual(f.calls.at(-1), [f.repo.repo, { action: 'approve', number: 1, revision, headSha, baseSha, stage }, 'local'])
+  }
+  assert.equal(f.calls.length, 2)
+})
+
+test('a stale or uncertain Pstack decision cannot acquire merge, chat, or remote authority', async t => {
+  const f = fixture(t); Object.assign(f.repo, { solver: 'pstack', testCommand: 'npm test', solverRequiredChecks: ['42:test'] }); f.engine.supportsPinnedSolverApproval = true
+  const good = candidate(f, 'merge'), ci = { runId: revision, baseSha, headSha, status: 'passed' }
+  const req = { action: 'approve-merge', repo: f.repo.repo, number: 1, sessionId: 'ordinary', revision, headSha, baseSha }
+  f.add(1, { ...good, solverCi: ci })
+  for (const [patch, status] of [[{ sessionId: 'other' }, 404], [{ headSha: baseSha }, 409], [{ baseSha: headSha }, 409], [{ revision: '21111111-1111-4111-8111-111111111111' }, 409],
+    [{ headSha: undefined }, 400], [{ baseSha: undefined }, 400], [{ headSha: 'HEAD' }, 400], [{ actor: 'local' }, 400], [{ note: 'approve' }, 400]]) {
+    assert.equal((await f.post({ ...req, ...patch })).status, status)
+  }
+  assert.equal((await f.post(req, { 'x-forwarded-for': '127.0.0.1' })).status, 403)
+  for (const patch of [{ solver: 'cli' }, { solverSnapshot: { ...good.solverSnapshot, runId: 'retired' } }, { review: { ...good.review, headSha: baseSha } },
+    { solverCi: undefined }, { solverCi: { ...ci, status: 'pending' } }, { solverCi: { ...ci, headSha: baseSha } }, { solverCi: { ...ci, baseSha: headSha } },
+    { solverCi: { ...ci, runId: 'retired' } }, { mergeIntent: {} }, { mergeReceipt: {} }, { phase: 'needs-decision' }, { solverCancel: true }, { solverQuarantined: true }, { solverPublishing: headSha }]) {
+    f.add(1, { ...good, solverCi: ci, ...patch }); assert.equal((await f.post(req)).status, 409, JSON.stringify(patch))
+  }
+  f.add(1, { ...good, sessionBackend: 'cli', sessionId: 'session-11111111-2222-3333-4444-555555555555' })
+  assert.equal((await f.post(act)).status, 409, 'a stale CLI identity must not turn a solver run into a resumable chat')
+  f.add(1, { ...good, solverCi: ci }); f.engine.supportsPinnedSolverApproval = false
+  assert.equal((await f.post(req)).status, 409, 'an older engine cannot fall back to its generic approval path')
+  assert.equal(f.calls.length, 0)
+})
+
 test('pending and failed workspace cards admit whole instructions only for resumable review sessions', async t => {
   const f = fixture(t)
   for (const phase of ['failed','awaiting-approval','needs-decision']) {
@@ -36,6 +89,19 @@ test('pending and failed workspace cards admit whole instructions only for resum
     assert.equal((await f.post(act)).status,200)
   }
   assert.equal(f.calls.length,3); f.add(1,{ sessionId:'' }); assert.equal((await f.post(act)).status,409)
+})
+
+test('workspace cards distinguish waiting for CI from a backend question without exposing a solver session', async t => {
+  const f = fixture(t); Object.assign(f.repo, { solver: 'pstack', testCommand: 'npm test' })
+  const c = candidate(f, 'merge'), result = { status:'needs_input', summary:'Decision needed', question:'Which date format should be retained?' }
+  f.add(1, { ...c, phase:'awaiting-ci' })
+  f.add(2, { solver:'pstack', sessionBackend:'pstack', phase:'needs-decision', solverTask:{ runId: revision },
+    solverSnapshot:{ ...c.solverSnapshot, result }, result:{ summary:'Decision needed' } })
+  const { data: { active: [ci], pending: [waiting] } } = await f.post({ action:'list', sessionId:'ordinary' })
+  assert.equal(ci.solverWait, 'awaiting-ci'); assert.equal(ci.approvalStage, undefined)
+  assert.equal(waiting.solverWait, 'needs-input'); assert.equal(waiting.reasons[0], result.question)
+  assert.equal(waiting.canInstruct, false); assert.equal(waiting.approvalStage, undefined)
+  assert.doesNotMatch(JSON.stringify([ci, waiting]), /session-author-1|solverSnapshot/)
 })
 
 test('removed workspace commands cannot bypass the single instruction action', async t => {
