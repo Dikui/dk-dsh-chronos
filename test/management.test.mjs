@@ -99,6 +99,22 @@ test('only freeform owner instructions can write; all text and optional preview 
   assert.deepEqual(calls, valid)
 })
 
+// small/spec — issue-solver/v1 §6. The unscoped repository manager observes waits; it cannot grant solver authority.
+test('repository issue history identifies the current backend wait without exposing chat or workspace approval', async () => {
+  const repo = 'team/app', revision = '11111111-1111-4111-8111-111111111111', question = 'Keep the original date format?'
+  const base = { solver:'pstack', revision, solverTask:{ runId:revision }, sessionId:`session-${revision}` }
+  const records = [ { ...base, number:1, phase:'awaiting-ci' }, { ...base, number:2, phase:'needs-decision',
+    solverSnapshot:{ state:'finished', runId:revision, result:{ status:'needs_input', question } } } ]
+  const cfg = { repo, ...settings }, source = { config:{ repos:[cfg] }, watcher:{ engine:{ state:{ records: () => records } } } }
+  const host = fixture({ repos:[cfg] }, { apply:ctx => registerManagement(ctx, null, (...args) => buildIssuePage(source, ...args), assert.fail) })
+  const { records:[ci, input] } = await ok(host, { action:'issues', repo, page:1 })
+  assert.deepEqual([ci.phase, ci.solverWait, ci.sessionId], ['working','awaiting-ci',''])
+  assert.deepEqual([input.phase, input.solverWait, input.reason, input.sessionId], ['needs-decision','needs-input',question,''])
+  for (const action of ['approve-publish','approve-merge']) {
+    assert.equal((await host.post({ action, repo, number:1, revision, baseSha:'b'.repeat(40), headSha:'c'.repeat(40) })).status, 400)
+  }
+})
+
 test('remote errors expose only recognized conflict codes, not runner diagnostics', async () => {
   const diff = { action: 'remote-diff', repo: 'team/app', number: 3, revision: '11111111-1111-4111-8111-111111111111' }
   let code, status = 409
