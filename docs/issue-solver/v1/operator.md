@@ -1,8 +1,22 @@
 # 接入与值守：Chronos → Helm Pstack
 
-这是**按仓库启用**的后台执行路径。旧仓库无需修改，不会因为桌面选了 Pstack 就切换。先在临时仓库验收；不要把首次启用和对生产分支的自动合入放在同一步。
+## 一处选择，应用到新 Issue
 
-## 一次性准备
+在 **Chronos 设置首页 → 任务执行模式** 查看检测结果。选择 **Pstack** 并保存后，所有已启用仓库后续新派的 Issue 使用 Pstack；选择 **标准** 则使用原来的 DSH 执行流程。已入队、正在运行、等 CI 或待批准的 Issue 不改执行器。仓库的模型、独立验证命令、敏感路径和合入审批仍是原设置。功能不启用仓库、不安装插件，也不需要逐仓填写命令和控制文件。
+
+**首次准备（每个后台部署一次）：** 安装兼容的 Helm Pstack 包，让运行 Chronos 的 profile 能从已安装的包定位 `pstack-issue-solver`，或让管理员在 Chronos 的全局配置中指定绝对路径 `pstackCommand`。如果模型尚未就绪，管理员可在 Chronos 的 `storageDir` 放置仅本机运行账号可读写的 `pstack-runner.json`（权限 `0600`），或用全局 `pstackRunnerConfigFile` 指向这样的文件。其内容是 runner 设置本身（不是逐仓控制文件），例如：
+
+```json
+{ "dshCommand": "/absolute/path/to/dsh", "adapterModule": "/secure/runtime/company-model-adapter.mjs" }
+```
+
+仅使用管理员信任的适配器。若用内置 `deepseek-official`，可在同一私有文件内显式提供 `modelEnv.DEEPSEEK_API_KEY`；不要提交密钥，也不要在管理页、Issue 或日志中填写它。受支持的桌面安装可以省略 `dshCommand`，使用随宿主安装的 headless 启动器。
+
+点击重新检测不创建账本。显式保存 Pstack 时才准备所需的私有端点并验证协议。之后新启用的仓库沿用同一部署。若安装、私有配置、路径或已建账本不符合要求，界面不保存 Pstack；已选择 Pstack 后发生故障也不自动退回标准模式。**就绪不是一次线上模型请求成功**，不验证生产账号余额、GitHub 权限或仓库测试是否能通过。可先在测试仓库启用，验收后再采用自动合入。
+
+**兼容旧设置：** 从未保存全局选择时，已有的显式逐仓 Pstack 配置继续有效。全局模式不是迁移旧账本的工具。依赖原端点的在途任务需要原部署保持可访问，不能用同名新账本顶替。
+
+## 兼容方式：由管理员预先提供独立仓库端点
 
 1. 准备匹配的 Chronos 和 Helm Pstack 包、Node **22.13+** 以及已验证的 DSH headless **0.2.2-rc.5**。从 Pstack 包安装/定位 `pstack-issue-solver`；它的 `invoke` 是短命请求进程，后台 worker 持久化进度。桌面上的 Mode 选择不是后台依赖。两端可独立安装，不需要安装 Boost/Teamwork/Swarm。
 2. 用专用 OS 账号运行控制面。**主仓库及其 Git 配置、插件程序、模型适配器和本地配置必须是受信部署输入**。主检出、worktree 根和账本目录互不包含。控制文件、可执行文件和适配器不得位于任务能修改的任何仓库/工作树下。使用物理绝对路径；不要共用可写的系统临时目录作为账本父目录。预建 worktree 根、权限 `0700` 的控制目录；`stateDir` 本身须不存在，由 `init` 排他创建。

@@ -63,6 +63,35 @@ async function ok(host, action, opts) {
   assert.equal(status, 200, JSON.stringify(body)); return body
 }
 
+// Global mode, small/spec: use the real local-owner route and editor transaction;
+// substitute only the trusted provider readiness probe. No user profile is modified.
+function modeFixture(raw, probe, extra={}) {
+  return fixture(raw,{ ...extra, apply:ctx=>registerManagement(ctx,null,null,null,probe) })
+}
+test('saving the global mode never rewrites repositories and stale tabs cannot switch it back', async()=>{
+  const raw={repos:[addValue], privateSetting:'not public'}, calls=[]
+  const f=modeFixture(raw,async (_cfg,{prepare})=>{calls.push(prepare);return {available:true,reason:'ready',secret:'not public'}})
+  const list=await ok(f,{action:'list'})
+  assert.deepEqual(list.executionMode,{selected:'legacy',explicit:false,available:true,reason:'ready'})
+  assert.deepEqual(calls,[false]);assert.doesNotMatch(JSON.stringify(list),/not public/)
+  const next=await ok(f,{action:'set-mode',mode:'pstack',revision:list.revision})
+  assert.deepEqual(next.executionMode,{selected:'pstack',explicit:true,available:true,reason:'ready'})
+  assert.deepEqual(f.entry.options.config,{...raw,executionMode:'pstack'});assert.notEqual(next.revision,list.revision)
+  assert.equal((await f.post({action:'set-mode',mode:'legacy',revision:list.revision})).status,409)
+  assert.equal((await f.post({action:'set-mode',mode:'pstack',revision:next.revision,command:'/anywhere'})).status,400)
+})
+test('unavailable Pstack blocks activation but never prevents switching back to standard',async()=>{
+  const f=modeFixture({executionMode:'pstack',repos:[]},async()=>{throw Error('SECRET diagnostic')})
+  const first=await ok(f,{action:'list'});assert.equal(first.executionMode.available,false)
+  const saved=await ok(f,{action:'set-mode',mode:'legacy',revision:first.revision});assert.equal(saved.executionMode.selected,'legacy')
+  const denied=await f.post({action:'set-mode',mode:'pstack',revision:saved.revision});assert.equal(denied.status,409);assert.doesNotMatch(JSON.stringify(denied.body),/SECRET/)
+  assert.equal(f.entry.options.config.executionMode,'legacy')
+})
+test('changed backend settings during preparation prevent a stale mode save',async()=>{
+  const f=modeFixture({repos:[],pstackCommand:'/admin/one'},async()=>({available:true,reason:'ready'}),{beforeEdit:raw=>{raw.pstackCommand='/admin/two'}})
+  const list=await ok(f,{action:'list'});assert.equal((await f.post({action:'set-mode',mode:'pstack',revision:list.revision})).status,409);assert.equal(f.entry.options.config.executionMode,undefined)
+})
+
 // issue-solver/v1 §6: the ordinary management form is not the admin control plane.
 test('pstack administrator rows are read-only in the ordinary repository editor', async () => {
   const row = { ...addValue, solver:'pstack', solverConfigFile:'/private/fixture/control.json' }

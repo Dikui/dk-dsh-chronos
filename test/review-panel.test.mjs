@@ -43,6 +43,18 @@ function candidate(f, stage) {
     review: { baseSha, headSha, publishedSha, verification: { status: 'passed', headSha, command: f.repo.testCommand } } }
 }
 
+// Global execution mode, small/regression. Neither changing the global default nor
+// editing a different repository grants a new approval path for a sealed candidate.
+test('managed Pstack candidate remains reviewable without a per-repository solver setting',async t=>{
+  const f=fixture(t); Object.assign(f.repo,{testCommand:'npm test'}); f.engine.supportsPinnedSolverApproval=true
+  f.add(1,{...candidate(f,'merge'),solverRoute:'managed'})
+  const req={...act,action:'approve-merge',baseSha,headSha}; delete req.note
+  const {data:{pending:[row]}}=await f.post({action:'list',sessionId:'ordinary'})
+  assert.equal(row.approvalStage,'merge'); assert.equal((await f.post(req)).status,200)
+  // A retired administrator endpoint cannot become a managed endpoint implicitly.
+  f.add(1,{...candidate(f,'merge'),solverRoute:'repository'}); assert.equal((await f.post(req)).status,409)
+})
+
 test('a workspace owner can approve publication and landing only as distinct pinned decisions', async t => {
   const f = fixture(t); Object.assign(f.repo, { solver: 'pstack', testCommand: 'npm test' }); f.engine.supportsPinnedSolverApproval = true
   for (const stage of ['publish', 'merge']) {

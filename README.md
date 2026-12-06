@@ -2,7 +2,7 @@
 
 DeepSeek Harness 插件：监控 GitHub 仓库的 issue。新 issue 出现时，在对应的本地仓库里开一个独立 worktree，拉起 dsh 会话分诊、复现、修复和验证，再按规则自动合入，或者等待你处理。
 
-> **Pstack 后台求解（按仓库启用）**：见[部署、示例配置与恢复](./docs/issue-solver/v1/operator.md)和 [Issue Solver v1 协议](./docs/issue-solver/v1/README.md)。Pstack 只产生本地候选，Chronos 独立复验、等待配置的 CI 并控制交付。不启用 `solver: pstack` 时继续使用下述原有流程。
+> **选择后台执行模式**：在 Chronos 设置首页（仓库列表上方）的「任务执行模式」选 **标准** 或 **Pstack**，保存一次即可用于所有已启用仓库的新 Issue，不必逐仓选择。页面会检测后台是否可用；桌面会话选了 Pstack 并不等于后台就绪。切换不会改变已入队任务、待审批候选或仓库的合入策略。未保存过全局选择时保留旧仓库设置，新安装默认标准模式。参见[一次性准备与故障排查](./docs/issue-solver/v1/operator.md)和 [Issue Solver v1 协议](./docs/issue-solver/v1/README.md)。
 
 ## 处理流程
 
