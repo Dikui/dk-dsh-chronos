@@ -63,6 +63,17 @@ async function ok(host, action, opts) {
   assert.equal(status, 200, JSON.stringify(body)); return body
 }
 
+// issue-solver/v1 §6: the ordinary management form is not the admin control plane.
+test('pstack administrator rows are read-only in the ordinary repository editor', async () => {
+  const row = { ...addValue, solver:'pstack', solverConfigFile:'/private/fixture/control.json' }
+  const host = fixture({ repos:[row] }), {revision,repos} = await ok(host,{ action:'list' })
+  assert.equal(Object.hasOwn(repos[0], 'solverConfigFile'), false)
+  for (const action of [{ action:'edit',value:settings }, { action:'remove' }, { action:'toggle',enabled:false }]) {
+    assert.equal((await host.post({ ...action,repo:row.repo,revision })).status, 403)
+  }
+  assert.deepEqual(host.entry.options.config.repos, [row])
+})
+
 test('the list carries watcher summaries while settings mutations return settings only', async () => {
   const status = { enabled: true, phase: 'running', error: '', startedAt: '2026-12-05T00:00:00.000Z', lastPollAt: null, intervalSec: 120,
     repos: { 'team/app': { paused: false, counts: { queued: 0, working: 1, 'awaiting-approval': 0, 'needs-decision': 0, done: 0, failed: 1 },
