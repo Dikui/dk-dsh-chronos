@@ -232,7 +232,11 @@ test('panel changes only managed fields and never returns unrelated raw config',
   const host = fixture({ ...globals, repos: [first] })
   const list = await ok(host, { action: 'list' })
   const original = { repo: first.repo, path: first.path, baseBranch: 'main', mergeMode: 'direct', enabled: true }
-  assert.deepEqual(list, { repos: [original], revision: list.revision }); assert.equal(typeof list.revision, 'string')
+  assert.deepEqual(list, {
+    repos: [original], revision: list.revision,
+    executionMode: { selected: 'legacy', explicit: false, available: false, reason: 'probe_failed' },
+  })
+  assert.equal(typeof list.revision, 'string')
   // Preserve non-panel edits made after list but before this editor transaction.
   host.entry.options.config.repos[0].testCommand = 'new check'
   host.entry.options.config.pollIntervalSec = 30
@@ -242,7 +246,10 @@ test('panel changes only managed fields and never returns unrelated raw config',
   const toggled = await ok(host, { action: 'toggle', repo: addValue.repo, enabled: true, revision: edited.revision })
   assert.deepEqual(toggled.repos, [{ ...original, ...settings }, { ...addValue, enabled: true }])
   const removed = await ok(host, { action: 'remove', repo: addValue.repo, revision: toggled.revision })
-  assert.deepEqual(removed.repos, [{ ...original, ...settings }]); assert.deepEqual(removed, await ok(host, { action: 'list' }))
+  assert.deepEqual(removed.repos, [{ ...original, ...settings }])
+  const { executionMode, ...current } = await ok(host, { action: 'list' })
+  assert.equal(executionMode.selected, 'legacy')
+  assert.deepEqual(removed, current)
   assert.deepEqual(host.entry.options.config, { ...globals, pollIntervalSec: 30, repos: [{ ...first, ...settings, testCommand: 'new check' }] })
 })
 
