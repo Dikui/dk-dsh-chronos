@@ -34,7 +34,7 @@
 
 ## Chronos 仓库配置
 
-示意：先 `mergeMode: branch` 试用；验证完整后才显式选择 `pr` 或 `direct`。字段是管理员配置，不来自 Issue，也不通过普通仓库编辑表单修改。
+示意为 PR 交付配置。首次试用建议把 `mergeMode` 设为 `branch`；验证完整后才显式选择 `pr` 或 `direct`。字段是管理员配置，不来自 Issue，也不通过普通仓库编辑表单修改。
 
 ```yaml
 worktreeRoot: /srv/chronos-trees
@@ -54,6 +54,7 @@ repos:
     mergeMode: pr
     solverRequiredChecks: ['15368:unit']
     solverMaxRepairs: 3
+    solverSensitivePaths: ['scripts/custom-release', 'platform/iam'] # 额外保护的文件或目录前缀
 ```
 
 示例检查只演示最小 fixture，实际使用必须换成项目的验收测试。必需 CI 每项是 `GitHub App 的数值 ID:精确 check-run 名称`；不是 PR 名或任意同名 commit status。GitHub token 由 Chronos 管理，需要原有 Issue/PR/Contents 权限，以及读取 Checks 的权限；不要给执行器这枚 token。建议同时开启远端分支保护和必需检查：GitHub merge 接口原子绑定 head，但不能在同次 PUT 原子绑定 base，Chronos 会在前后核对基线与实际合并提交。没有配置 check-run 的 PR **不能**通过人工批准绕过 CI。
