@@ -60,6 +60,8 @@ window.__ModuleLoader__.load({
         pollEvery: 'Every {seconds}s', lastPoll: 'Last poll {time}', notPolled: 'Not polled yet',
         phaseQueued: 'Queued', phaseWorking: 'Processing', phaseDone: 'Done', phaseActive: 'In progress', phasePending: 'Needs attention', allRepos: 'All repositories', issueCounts: 'Issues by status', countsUnavailable: 'Issue counts unavailable.',
         issueHistory: 'Issue history', noActivity: 'Chronos has not received any issues for this repository yet.', viewIssue: 'Open GitHub issue', openSession: 'Open session', untitled: 'Untitled',
+        watcherHandover: 'Waiting for the previous watcher to finish its work. You can send instructions here once Chronos is ready and the record is eligible.',
+        openingSession: 'Opening session…', openSessionFailed: 'Could not open the original session. Try again, or use the GitHub issue to review the record.',
         sessions: 'Issues', scopeAll: 'All repositories', sessionListTitle: '{scope} · {status} · Issues', noMatchingIssues: 'No issues with this status in the selected repositories.', noSession: 'No linked session.', cannotOpenSession: 'Session navigation is unavailable in this window.',
         repoGone: 'This repository is no longer configured.', previous: 'Previous', next: 'Next', pageOf: 'Page {page} of {pages}',
       },
@@ -117,6 +119,8 @@ window.__ModuleLoader__.load({
         pollEvery: '每 {seconds} 秒轮询', lastPoll: '上次轮询 {time}', notPolled: '尚未轮询',
         phaseQueued: '排队中', phaseWorking: '处理中', phaseDone: '已完成', phaseActive: '进行中', phasePending: '待处理', allRepos: '全部仓库合计', issueCounts: '各状态议题数', countsUnavailable: '议题统计暂不可用。',
         issueHistory: '议题处理记录', noActivity: 'Chronos 尚未收到此仓库的议题。', viewIssue: '打开 GitHub 议题', openSession: '打开会话', untitled: '未命名',
+        watcherHandover: '正在等待上一轮监听器收尾。Chronos 就绪后，可继续处理的议题会恢复意见输入。',
+        openingSession: '正在打开会话…', openSessionFailed: '无法打开原会话。请重试，或打开 GitHub 议题查看记录。',
         sessions: '议题列表', scopeAll: '全部仓库', sessionListTitle: '{scope} · {status} · 议题列表', noMatchingIssues: '所选范围内暂无此状态的议题。', noSession: '尚未关联会话。', cannotOpenSession: '当前窗口不支持打开会话。',
         repoGone: '此仓库已不在配置列表中。', previous: '上一页', next: '下一页', pageOf: '第 {page} 页，共 {pages} 页',
       },
@@ -596,7 +600,7 @@ window.__ModuleLoader__.load({
           h('small', null, t('pinnedPreview'))))
     }
 
-    function IssueRecords({ records, repo, t, repositories, openSession, filtered, ...controls }) {
+    function IssueRecords({ records, repo, t, repositories, openSession, sessionOpening, sessionError, watcherHandover, filtered, ...controls }) {
       if (!records.length) return h('p', { className: 'dc-caption', role: 'status' }, t(filtered ? 'noMatchingIssues' : 'noActivity'))
       return h('ul', { className: 'dc-list' }, records.map(rec => {
         const r = rec.review, row = issueRow(rec, repo), selected = controls.draft?.row
@@ -612,7 +616,7 @@ window.__ModuleLoader__.load({
           h('h2', null, rec.title || t('untitled')),
           row.phase === 'needs-decision' ? h(DecisionReason, { reason: primaryReason, t }) : row.phase === 'failed' && primaryReason ? h('p', { className: 'dc-alert' }, primaryReason)
             : !r && rec.reason && h('p', { className: 'dc-caption' }, rec.reason),
-          ['needs-decision', 'awaiting-approval', 'failed'].includes(row.phase) && !r?.canInstruct && h('p', { className: 'dc-caption' }, t('readOnlyDecision')),
+          ['needs-decision', 'awaiting-approval', 'failed'].includes(row.phase) && !r?.canInstruct && !watcherHandover && h('p', { className: 'dc-caption' }, t('readOnlyDecision')),
           !remoteOnly && r?.canDiff && h(DiffPreview, { row, t, repositories, disabled }),
           r?.canRemote && h(RemoteReview, { row, t, view: remote, disabled: disabled || controls.blocked,
             open: controls.openRemote, collapse: controls.collapse, returnLocal: controls.returnLocal }),
@@ -624,7 +628,9 @@ window.__ModuleLoader__.load({
           rec.merge && h('p', null, `${t('merged')} · ${t(rec.merge.trigger)} · ${rec.merge.target} · ${rec.merge.sha}`),
           h('div', { className: 'dc-support' },
             !remoteOnly && r?.summary && h(Report, { review: r, t }), !remoteOnly && r && h(ReviewChecks, { row, t, reasons: r.reasons.filter(s => s !== primaryReason) }),
-            rec.sessionId && openSession && h(Button, { className: 'dc-quiet', onClick: () => openSession(rec.sessionId) }, t('openSession'), ' ↗'),
+            rec.sessionId && openSession && h(Button, { className: 'dc-quiet', disabled: !!sessionOpening,
+              onClick: () => openSession(rec.sessionId) }, t(sessionOpening === rec.sessionId ? 'openingSession' : 'openSession'), ' ↗'),
+            sessionError && sessionError === rec.sessionId && h('p', { className: 'dc-alert', role: 'alert' }, t('openSessionFailed')),
             filtered && (!rec.sessionId || !openSession) && h('span', null, t(rec.sessionId ? 'cannotOpenSession' : 'noSession')),
             rec.issueUrl && h('a', { className: 'dc-link', href: rec.issueUrl, target: '_blank', rel: 'noopener noreferrer' }, t('viewIssue'), ' ↗'),
             rec.updatedAt && h('time', { dateTime: rec.updatedAt }, new Date(rec.updatedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })), rec.author && h('span', null, rec.author)))
@@ -638,8 +644,26 @@ window.__ModuleLoader__.load({
         h('label', { key, className: 'dc-decision' }, `${key} — ${t('savedForCopy')}`, h('textarea', { readOnly: true, value: note })))
     }
 
-    function IssueHistory({ repo, group, repositories, t, openSession, back }) {
+    function IssueHistory({ repo, group, repositories, t, openSession, refreshSessions, back }) {
       const [data, setData] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(true)
+      const [sessionOpening, setSessionOpening] = useState(''), [sessionError, setSessionError] = useState('')
+      const navigation = useRef(null)
+      const openOriginalSession = async id => {
+        if (navigation.current) return
+        const attempt = new AbortController(); navigation.current = attempt
+        setSessionOpening(id); setSessionError('')
+        try {
+          try { openSession(id) } catch (err) {
+            if (!refreshSessions || err?.message !== `sessions.retain: unknown session ${id}`) throw err
+            await refreshSessions()
+            if (!attempt.signal.aborted) openSession(id)
+          }
+        } catch {
+          if (!attempt.signal.aborted) setSessionError(id)
+        } finally {
+          if (navigation.current === attempt) { navigation.current = null; setSessionOpening('') }
+        }
+      }
       const [draft, setDraft] = useState(null), [sending, setSending] = useState(false), [feedback, setFeedback] = useState(''), [blocked, setBlocked] = useState(false)
       const [saved, setSaved] = useState({}), [remote, setRemote] = useState({})
       const [remoteReview] = useState(() => createRemoteReview(repositories, setRemote))
@@ -660,7 +684,7 @@ window.__ModuleLoader__.load({
       }, [repositories, repo, group, remoteReview])
       useEffect(() => {
         void load(1)
-        return () => { pending.current?.abort(); pending.current = null; intent.current?.abort(); remoteReview.dispose() }
+        return () => { pending.current?.abort(); pending.current = null; intent.current?.abort(); navigation.current?.abort(); navigation.current = null; remoteReview.dispose() }
       }, [load])
       useEffect(() => { heading.current?.focus() }, [repo, data?.page ?? 1])
       useEffect(() => {
@@ -708,7 +732,9 @@ window.__ModuleLoader__.load({
           h(Button, { disabled: locked, onClick: () => { if (!blocked) setFeedback(''); void load(page.current) } }, t('refresh'))),
         feedback && h('p', { className: blocked ? 'dc-alert' : 'dc-status', role: blocked ? 'alert' : 'status' }, `${feedback.row.repo} · #${feedback.row.number} — ${t(feedback.key, feedback.args)}`),
         busy && h('p', { role: 'status' }, t('loadingReviews')), error && h('p', { className: 'dc-alert', role: 'alert' }, t(error)),
-        data && h(IssueRecords, { records: data.records, repo, repositories, t, openSession, filtered: !!group, draft, saved, discard, submit, change, disabled: busy || sending, blocked,
+        data?.watcherWaitingForPrevious === true && h('p', { className: 'dc-status', role: 'status' }, t('watcherHandover')),
+        data && h(IssueRecords, { records: data.records, repo, repositories, t, openSession: openSession && openOriginalSession,
+           sessionOpening, sessionError, watcherHandover: data.watcherWaitingForPrevious === true, filtered: !!group, draft, saved, discard, submit, change, disabled: busy || sending, blocked,
           remote, openRemote: remoteReview.open, collapse: remoteReview.collapse, returnLocal: remoteReview.returnLocal }),
         h(UnsentNotes, { t, notes: saved, editable: new Set(data?.records.filter(rec => rec.review?.canInstruct).map(rec => cardKey(issueRow(rec, repo)))) }),
         data?.pageCount > 1 && h('div', { className: 'dc-controls dc-pager' },
@@ -931,7 +957,7 @@ window.__ModuleLoader__.load({
         !view ? null : !view.tracked ? h('p', null, t('untracked')) : h('div', { className: 'dc-stack' }, view.active.length > 0 && group('active'), group('pending'), group('merged'))))
     }
 
-    function Panel({ t, repositories, openSession }) {
+    function Panel({ t, repositories, openSession, refreshSessions }) {
       const [snapshot, setSnapshot] = useState(null)
       const [view, setView] = useState(null)
       const [busy, setBusy] = useState('loading')
@@ -1034,7 +1060,7 @@ window.__ModuleLoader__.load({
           })))
             : h('div', { className: 'dc-card dc-stack' }, h('h3', null, t('empty')), h('p', { className: 'dc-caption' }, t('emptyHint'))))),
         view && (view.action === 'issueHistory'
-          ? h(IssueHistory, { repo: view.row?.repo ?? null, group: view.group, repositories, t, openSession, back: cancel })
+          ? h(IssueHistory, { repo: view.row?.repo ?? null, group: view.group, repositories, t, openSession, refreshSessions, back: cancel })
           : h(Editor, { view, t, repositories, busy: !!busy, blocked: !!error?.reload, feedback, cancel, submit: (action, fields) => run(action, fields, snapshot.revision) }))))
     }
 
@@ -1048,8 +1074,8 @@ window.__ModuleLoader__.load({
         // The workspace service owns session navigation; when it is not mounted
         // the link is simply not offered.
         const panelProps = () => {
-          const workspace = ctx.get('uiWorkspace')
-          return { repositories, summarizeIssues, openSession: workspace?.openSession?.bind(workspace) }
+          const workspace = ctx.get('uiWorkspace'), sessions = ctx.get('sessions')
+          return { repositories, summarizeIssues, openSession: workspace?.openSession?.bind(workspace), refreshSessions: sessions?.refresh?.bind(sessions) }
         }
         ctx.inject(['sidebarRightTabs'], right => {
           const id = `${ID}.reviews`, title = () => t('reviews')

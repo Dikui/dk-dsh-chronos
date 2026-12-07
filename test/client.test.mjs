@@ -12,12 +12,13 @@ const snapshot = { repos: [{ ...entry, enabled: false }], revision: 'abc' }
 
 // Stand-ins for the installed loader, slot registry, locale and HTTP service.
 // This exercises registration and the main slot's injected API; it does not render a page.
-function mount(respond = () => { throw new Error('Registration must not access configuration') }, workspace = true, react = {}) {
-  const slots = new Map(), components = new Map(), requests = [], opened = []
+function mount(respond = () => { throw new Error('Registration must not access configuration') }, workspace = true, react = {}, services = {}) {
+  const slots = new Map(), components = new Map(), requests = [], opened = [], timers = new Map()
+  let timer = 0
   let module, messages, reviewTab, language = 'en'
   vm.runInNewContext(client, {
     URL, AbortController,
-    setInterval: () => 1, clearInterval() {}, document: { addEventListener() {}, removeEventListener() {} },
+    setInterval: fn => { timers.set(++timer, fn); return timer }, clearInterval: id => timers.delete(id), document: { addEventListener() {}, removeEventListener() {} },
     window: { addEventListener() {}, removeEventListener() {}, __ModuleLoader__: { load: value => { module = value } } },
     fetch: async (url, options) => {
       assert.equal(url, JSON.parse(options.body).sessionId ? '/api/dk-dsh-chronos/reviews' : '/api/dk-dsh-chronos/repos')
@@ -33,7 +34,7 @@ function mount(respond = () => { throw new Error('Registration must not access c
   const plugin = module.factory(name => { assert.equal(name, 'react'); return react })
   plugin.apply({
     effect: callback => callback(),
-    get: name => workspace && name === 'uiWorkspace' ? { openSession: sessionId => opened.push(sessionId) } : undefined,
+    get: name => services[name] ?? (workspace && name === 'uiWorkspace' ? { openSession: sessionId => opened.push(sessionId) } : undefined),
     inject: (deps, fn) => { assert.deepEqual([...deps], ['sidebarRightTabs']); fn({ sidebarRightTabs: { register: tab => { reviewTab = tab } }, effect: f => f(), slots: { inject: (_slot, f) => f(), register: (options, body) => { slots.set(options.name, options); components.set(options.name, body) } } }) },
     locale: {
       register(ns, value) { assert.ok([id, `${id}-chat-approval`].includes(ns)); if (ns === id) messages = value },
@@ -44,7 +45,7 @@ function mount(respond = () => { throw new Error('Registration must not access c
       register(options, component) { slots.set(options.name, options); components.set(options.name, component); assert.equal(typeof component, 'function') },
     },
   })
-  return { reviewTab, slots, components, messages, requests, opened, setLanguage: value => { language = value }, api: slots.get('main').inject().repositories }
+  return { reviewTab, slots, components, messages, requests, opened, tick: () => [...timers.values()].forEach(fn => fn()), setLanguage: value => { language = value }, api: slots.get('main').inject().repositories }
 }
 
 // Nonvisual component contract: evaluate function components + their hooks, with no DOM or host.
@@ -76,12 +77,12 @@ function componentHost() {
 }
 
 // Drive the main slot, the card’s controlled textarea and its actual form without a DOM.
-async function issueCard(overrides = {}, reply = () => ({})) {
+async function issueCard(overrides = {}, reply = () => ({}), services = {}, issuePage = {}) {
   const ui = componentHost(), scope = { repo:entry.repo, number:3, revision:'11111111-1111-4111-8111-111111111111' }
   const review = { phase:'needs-decision', summary:'', reasons:[], target:'main', headSha:'a'.repeat(40), hasCommits:true,
     canRemote:true, canInstruct:true, canDiff:true, agentTest:'unknown', verification:'not-run', verificationSha:'', ...overrides }
   const record = { ...scope, review, phase:review.phase, title:'Example', author:'', reason:'', sessionId:`session-${scope.revision}`, issueUrl:'', updatedAt:null }
-  const m = mount(p => p.action === 'list' ? {json:snapshot} : p.action === 'issues' ? {json:{repo:entry.repo,page:1,pageCount:1,records:[record]}} : reply(p), true, ui.react)
+  const m = mount(p => p.action === 'list' ? {json:snapshot} : p.action === 'issues' ? {json:{repo:entry.repo,page:1,pageCount:1,records:[record],...issuePage}} : reply(p), true, ui.react, services)
   const t = (key, args = {}) => m.messages.en[key].replace(/\{(\w+)\}/g, (_, name) => args[name])
   let nodes
   const render = async () => { nodes = await ui.render(m.components.get('main'), { ...m.slots.get('main').inject(), t }) }
@@ -89,7 +90,7 @@ async function issueCard(overrides = {}, reply = () => ({})) {
   const click = async label => { const b = button(label); assert.ok(b && !b.disabled, label); b.onClick({}); await render() }
   const field = () => nodes.find(n => n.type === 'textarea')?.props
   await render(); await click(t('issueHistory'))
-  return { scope, record, click, button, t, field, requests:m.requests,
+  return { scope, record, click, button, t, field, requests:m.requests, async tick() { m.tick(); await render() },
     async type(note) { assert.ok(field() && !field().disabled, 'issue card must offer a writable input'); field().onChange({ target:{value:note} }); await render() },
     submitButton: () => nodes.find(n => n.type === 'button' && n.props.type === 'submit')?.props,
     async send(repeat = false) { const form = nodes.find(n => n.type === 'form').props; form.onSubmit({preventDefault(){}}); if (repeat) form.onSubmit({preventDefault(){}}); await render() },
@@ -116,6 +117,33 @@ test('one Send forwards the entire instruction once; acceptance is not a merge r
 test('an issue without instruction capability remains read-only even when a preview is available', async () => {
   const card = await issueCard({canInstruct:false}, accepted)
   assert.ok(card.button(card.t('remoteView'))); assert.equal(card.field(),undefined); assert.equal(card.submitButton(),undefined)
+})
+
+// small / regression — switching modes must explain the previous watcher's drain without granting a write.
+test('a waiting issue page explains handover and silently restores the original editor when eligible', async () => {
+  const page = { watcherWaitingForPrevious: true }
+  const card = await issueCard({ canInstruct:false, canDiff:false, canRemote:false, agentTest:'failed' }, undefined, {}, page)
+  assert.match(card.message('status'), /Waiting for the previous watcher/)
+  assert.equal(card.field(), undefined)
+  delete page.watcherWaitingForPrevious
+  card.record.review.canInstruct = true
+  await card.tick()
+  assert.doesNotMatch(card.message('status'), /Waiting for the previous watcher/)
+  assert.equal(card.field()?.disabled, false)
+  assert.deepEqual(card.requests.map(p => p.action), ['list', 'issues', 'issues'])
+})
+
+// small / regression — CLI-created sessions may be missing from the Client's cached list.
+for (const found of [true, false]) test(`Open session refreshes an unknown ID once; ${found ? 'opens the original session' : 'shows an error if still missing'}`, async () => {
+  const attempts = []; let refreshes = 0
+  const card = await issueCard({}, undefined, {
+    uiWorkspace: { openSession(id) { attempts.push(id); if (!found || !refreshes) throw new Error(`sessions.retain: unknown session ${id}`) } },
+    sessions: { async refresh() { refreshes++ } },
+  })
+  await card.click(card.t('openSession'))
+  assert.deepEqual(attempts, [card.record.sessionId, card.record.sessionId]); assert.equal(refreshes, 1)
+  assert.equal(card.message('alert').includes('Could not open the original session'), !found)
+  assert.deepEqual(card.requests.map(p => p.action), ['list', 'issues'])
 })
 
 test('viewing or collapsing a remote diff never submits; Send pins the pair the owner saw', async () => {
