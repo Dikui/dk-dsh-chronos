@@ -25,31 +25,42 @@ async function until(check, turns = 20) {
 }
 
 // Fake Cordis effect scope and watcher; no network or profile writes.
-test('[small/spec] config reload waits for the previous watcher to drain, skipping superseded configs', async () => {
-  const finished = gate(), active = []
+test('[small/spec] config reload reports handover until the previous watcher drains, skipping superseded configs', async () => {
+  const finished = gate(), startLast = gate(), active = []
   const c = config('/fake/store')
   function install(name) {
     let dispose
     const status = registerWatcher({ effect: fn => { dispose = fn() } }, c, logger, async () => {
       active.push(name)
-      return { start() {}, stop: () => finished.promise }
+      return { start: () => name === 'last' ? startLast.promise : undefined, stop: () => finished.promise }
     })
     return { dispose, status }
   }
+  function expectStatus(watcher, phase, waitingForPrevious) {
+    const snapshot = watcher.status()
+    assert.deepEqual([snapshot.phase, snapshot.waitingForPrevious === true], [phase, waitingForPrevious])
+  }
   const first = install('first')
+  expectStatus(first, 'starting', false)
   await nextTurn()
   first.dispose()
-  install('superseded').dispose()
+  const superseded = install('superseded')
+  expectStatus(superseded, 'starting', true)
+  superseded.dispose()
+  expectStatus(superseded, 'stopped', false)
   const last = install('last')
   await nextTurn(); await nextTurn()
   assert.deepEqual(active, ['first'])
-  assert.equal(last.status().phase, 'starting')
+  expectStatus(last, 'starting', true)
   finished.resolve()
   await until(() => active.length === 2)
-  assert.equal(last.status().phase, 'running')
+  expectStatus(last, 'starting', false)
   assert.deepEqual(active, ['first', 'last'])
+  startLast.resolve()
+  await until(() => last.status().phase === 'running')
+  expectStatus(last, 'running', false)
   last.dispose()
-  assert.equal(last.status().phase, 'stopped')
+  expectStatus(last, 'stopped', false)
 })
 
 test('[small/spec] an explicitly requested unsupported host backend fails before reading credentials', async t => {

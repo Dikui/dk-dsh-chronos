@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { test } from 'node:test'
+import { setImmediate as nextTurn } from 'node:timers/promises'
 import { PanelError, registerManagement } from '../lib/management.js'
 import { buildIssuePage } from '../lib/status.js'
 const route = '/api/dk-dsh-chronos/repos'
@@ -533,6 +534,59 @@ test('repository issue pages read all records in update order without exposing r
   assert.deepEqual(host.entry.options.config, raw); assert.equal(readFileSync(path, 'utf8'), saved)
   host.entry.options.config.repos = [] // The watcher still has the old configuration during a reload.
   assert.equal((await host.post(query(repo, 1))).status, 404)
+})
+
+// Chronos watcher handover (small/regression): delay only the fake GitHub response; use the real host and issue routes.
+test('issue pages identify the watcher handover without enabling legacy issue instructions early', async t => {
+  const { apply } = await loadHost()
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'chronos-handover-page-')))
+  const { repo, baseBranch, mergeMode } = addValue
+  const number = 2, branch = 'fix/issue-2', revision = '11111111-1111-4111-8111-111111111111'
+  const worktree = join(dir, 'worktrees', 'team__app', 'issue-2')
+  const raw = { githubToken: 'offline', storageDir: dir, repos: [{ ...addValue, path: dir }] }
+  const issue = { number, revision, phase: 'needs-decision', branch, worktree, workspacePath: dir,
+    sessionId: `session-${revision}`, sessionBackend: 'cli',
+    reviewTarget: { repo, number, dir: worktree, checkout: dir, branch, baseBranch, remote: 'origin', mergeMode } }
+  let drainPrevious, finishStartup
+  const lookups = [new Promise(resolve => { drainPrevious = resolve }), new Promise(resolve => { finishStartup = resolve })]
+  const disposers = new Set()
+  t.after(async () => {
+    for (const dispose of disposers) dispose()
+    drainPrevious(); finishStartup()
+    await nextTurn()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  mkdirSync(worktree, { recursive: true }); writeFileSync(join(worktree, '.git'), 'gitdir: fixture')
+  writeFileSync(join(dir, 'state.json'), JSON.stringify({ repos: { [repo]: { issues: { [number]: issue } } } }))
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (new URL(url).pathname !== `/repos/${repo}`) return Response.json([])
+    await lookups.shift()
+    return Response.json({ owner: { login: 'team', type: 'User' } })
+  })
+  const install = () => fixture(raw, { apply, effect: fn => disposers.add(fn()) })
+  const query = { action: 'issues', repo, page: 1 }
+  async function expectPage(host, waiting, canInstruct) {
+    for (const fields of [{}, { phases: ['needs-decision'] }, { repo: null, phases: ['needs-decision'] }]) {
+      const page = await ok(host, { ...query, ...fields })
+      assert.equal(Object.hasOwn(page, 'watcherWaitingForPrevious'), waiting)
+      if (waiting) assert.equal(page.watcherWaitingForPrevious, true)
+      const [row] = page.records
+      assert.deepEqual([row.number, row.phase, row.review.canInstruct], [number, 'needs-decision', canInstruct])
+    }
+  }
+  const first = install()
+  await nextTurn()
+  await expectPage(first, false, false)
+  const [disposeFirst] = disposers
+  disposeFirst(); disposers.delete(disposeFirst)
+  const replacement = install()
+  await expectPage(replacement, true, false)
+  const instruction = { action: 'instruction', repo, number, revision, note: 'Explain the failure' }
+  assert.equal((await replacement.post(instruction)).status, 503)
+  drainPrevious(); await nextTurn()
+  await expectPage(replacement, false, false)
+  finishStartup(); await nextTurn()
+  await expectPage(replacement, false, true)
 })
 
 // Issue review in the repository list (small/spec); no workspace session is open.
