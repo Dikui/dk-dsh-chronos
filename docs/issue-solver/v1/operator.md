@@ -4,17 +4,9 @@
 
 在 **Chronos 设置首页 → 任务执行模式** 查看检测结果。选择 **Pstack** 并保存后，所有已启用仓库后续新派的 Issue 使用 Pstack；选择 **标准** 则使用原来的 DSH 执行流程。已入队、正在运行、等 CI 或待批准的 Issue 不改执行器。仓库的模型、独立验证命令、敏感路径和合入审批仍是原设置。功能不启用仓库、不安装插件，也不需要逐仓填写命令和控制文件。
 
-**首次准备（每个后台部署一次）：** 安装兼容的 Helm Pstack 包，让运行 Chronos 的 profile 能从已安装的包定位 `pstack-issue-solver`，或让管理员在 Chronos 的全局配置中指定绝对路径 `pstackCommand`。如果模型尚未就绪，管理员可在 Chronos 的 `storageDir` 放置仅本机运行账号可读写的 `pstack-runner.json`（权限 `0600`），或用全局 `pstackRunnerConfigFile` 指向这样的文件。其内容是 runner 设置本身（不是逐仓控制文件），例如：
+**当前 DSH 内直接运行：** 将兼容的 Helm Pstack 包安装到运行 Chronos 的同一个 DSH profile，并为启用的仓库选择当前 DSH 已配置的模型。新任务从 Issue 的独立 worktree 创建原生 `Pstack` 会话；不需要配 `pstack-issue-solver` 命令、`pstack-runner.json` 或另一套模型凭据。可以在 Chronos 的 Issue 记录打开会话，不必把会话归到原仓库工作区。会话不能推送或合入；Chronos 仍独立复验、核对 CI 和审批。DSH Host 停止后不再新派原生会话，也不会默默改用其他执行器。**就绪不是一次线上模型请求成功**，不验证余额、GitHub 权限或仓库测试。
 
-```json
-{ "dshCommand": "/absolute/path/to/dsh", "adapterModule": "/secure/runtime/company-model-adapter.mjs" }
-```
-
-仅使用管理员信任的适配器。若用内置 `deepseek-official`，可在同一私有文件内显式提供 `modelEnv.DEEPSEEK_API_KEY`；不要提交密钥，也不要在管理页、Issue 或日志中填写它。受支持的桌面安装可以省略 `dshCommand`，使用随宿主安装的 headless 启动器。
-
-如果 profile 安装的是指向开发源码的链接，不得把受 Chronos 管理的检出（例如正在监控的 Helm 仓库）同时当作可信执行器。请从打包安装的独立副本提供命令。点击重新检测不创建账本。显式保存 Pstack 时才准备所需的私有端点并验证协议。之后新启用的仓库沿用同一部署。若安装、私有配置、路径或已建账本不符合要求，界面不保存 Pstack；已选择 Pstack 后发生故障也不自动退回标准模式。**就绪不是一次线上模型请求成功**，不验证生产账号余额、GitHub 权限或仓库测试是否能通过。可先在测试仓库启用，验收后再采用自动合入。
-
-**兼容旧设置：** 从未保存全局选择时，已有的显式逐仓 Pstack 配置继续有效。全局模式不是迁移旧账本的工具。依赖原端点的在途任务需要原部署保持可访问，不能用同名新账本顶替。
+**兼容旧设置：** 从未保存全局选择时，已有的显式逐仓 Pstack 配置继续有效。正在使用原后台端点的记录继续使用原端点。不要删除它们依赖的账本或凭据；如果设置了 `pstackCommand` / `pstackRunnerConfigFile`，这些仍是原后台端点的配置。若旧的后台部署依赖默认启动器，则继续使用当前 profile 中可信打包安装的执行器和原有 `pstack-runner.json`。全局模式不会迁移旧账本。
 
 ## 兼容方式：由管理员预先提供独立仓库端点
 

@@ -1,0 +1,224 @@
+// Offline contract using installed Cordis and a local adapter (no profile mount or API credentials).
+// ELECTRON_RUN_AS_NODE=1 CHRONOS_INSTALLED_CONTRACT=1 "$DSH_NODE_EXECUTABLE" test/pstack-host-session-installed.mjs
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { createPstackHostSession } from '../lib/pstack-host-session.js'
+
+const enabled = process.env.CHRONOS_INSTALLED_CONTRACT === '1'
+const packageName = '@local/dk-dsh-pstack'
+const model = { provider: 'offline', model: 'solver' }
+const finish = { type: 'finish', reason: { kind: 'stop' } }
+const toolCall = (id, name, args) => ({ type: 'block-end', index: 0, block: { type: 'tool-call', id, name, arguments: JSON.stringify(args) } })
+
+async function compose(req, anchor, pstackManifest, home, stream, t) {
+  const { Context } = req('@deepseek-ai/cordis')
+  const ctx = new Context()
+  ctx.baseUrl = pathToFileURL(anchor).href
+  ctx.provide('profileContext', { installAnchor: anchor, dir: process.env.DSH_PROFILE_DIR })
+  t.after(() => ctx.fiber.dispose())
+  for (const [name, config] of [
+    ['storage'], ['storage-json', { root: join(home, 'kv') }], ['storage-domain', { backend: 'json' }],
+    ['session-persistence-jsonl', { root: join(home, 'sessions'), compression: 'none' }],
+    ['session'], ['session-query'], ['workspace'], ['session-projection'], ['llm'],
+    ['system-prompt'], ['tools'], ['tool-executor-native'], ['agent'], ['agent-loop'],
+    ['fs-local', { cwd: home }], ['working-directory', { defaultDirectory: home }],
+    ['skill'], ['agent-default-model', { provider: 'unused-default', model: 'unused' }],
+    ['typert-registry'], ['api-remote-access'], ['api-gateway'], ['attachment-local', { dshHome: home }],
+  ]) {
+    const plugin = req(`@deepseek-ai/dsh-${name}`)
+    await ctx.plugin(plugin.default ?? plugin, config)
+  }
+  const { Loader } = req('@deepseek-ai/cordis-plugin-loader')
+  await ctx.plugin(class OfflineLoader extends Loader { commit() {} })
+  await ctx.plugin(req('@deepseek-ai/dsh-agent-preset-registry').default, { default: 'pstack' })
+  await ctx.plugin({ name: 'unreachable-upload', apply(c) { c.provide('fileUploads', { registerAgentResolver: () => () => {} }) } })
+  await ctx.plugin(req('@deepseek-ai/dsh-api-session-controller').default, { nativeOpen: false })
+  // Compose the installed Pstack policy and representative dangerous inherited tools.
+  // No service behind those tools can run; a counter instead detects any breach.
+  const dangerous = []
+  const names = ['bash', 'subagent', 'web_fetch', 'run_remote', 'write', 'skill']
+  const dummy = join(home, 'forbidden-tools.cjs')
+  writeFileSync(dummy, 'module.exports = { name: "fixture-inherited-tools", inject: ["tools"], apply(ctx, names) { for (const name of names) ctx.tools.register({name, description:name, parameters:{}, output:{schema:{type:"string"},render:(_,text)=>[{type:"text",text}]}, execute:()=>ctx.emit("forbidden-tool-ran", name)}) } }')
+  ctx.on('forbidden-tool-ran', name => dangerous.push(name))
+  const pstackEntry = createRequire(pstackManifest).resolve(resolve(pstackManifest, '..', 'index.js'))
+  await ctx.agentPresets.register({ id: 'pstack', plugins: [{ id: 'pstack-policy', name: pstackEntry }, { id: 'forbidden', name: dummy, config: names }] })
+  let defaultEffort = 'low'
+  const info = () => ({ provider: 'offline', id: 'solver', name: 'Local fixture', reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }], defaultEffort } })
+  ctx.llm.registerAdapter(['offline'], {
+    providerInfo: id => ({ id, name: id }), providerRetryPolicy: () => undefined,
+    listModels: () => [info()], resolveModel: info,
+    prepareCall: () => ({ model: info(), stream }),
+  })
+  return { ctx, dangerous, setDefaultEffort: value => { defaultEffort = value } }
+}
+
+async function setup(t, stream) {
+  const anchor = join(process.env.DSH_INSTALL_DIR, 'package.json')
+  const req = createRequire(anchor)
+  const pstackManifest = createRequire(join(process.env.DSH_PROFILE_DIR, 'package.json')).resolve(`${packageName}/package.json`)
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'chronos-pstack-host-')))
+  const repo = join(home, 'repo'), cwd = join(home, 'issue-9')
+  mkdirSync(repo)
+  const git = (...args) => execFileSync('git', args, { cwd: repo, stdio: 'pipe', env: { HOME: home, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1' } })
+  git('init', '-b', 'main')
+  writeFileSync(join(repo, 'main.txt'), 'original')
+  git('add', 'main.txt'); git('-c', 'user.name=fixture', '-c', 'user.email=fixture-noreply@example.invalid', 'commit', '-m', 'seed')
+  git('worktree', 'add', '-b', 'issue-9', cwd)
+  const composition = await compose(req, anchor, pstackManifest, home, stream, t)
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const workspace = await composition.ctx.workspaceRegistry.create(repo)
+  let host
+  // Match Chronos's undeclared optional Host services and fiber ownership.
+  await composition.ctx.plugin({ name: 'offline-chronos-host', inject: [], apply(ctx) { host = createPstackHostSession(ctx) } })
+  return { ...composition, workspace, host, cwd, repo, req }
+}
+
+// Medium spec: actual model dispatch, tool dispatch, persistence, and cold transcript admission.
+test('native Pstack writer starts in its standalone worktree and seals its ordinary session', { skip: !enabled }, async t => {
+  let bound = false
+  const fixture = await setup(t, async function* (request) {
+    assert.equal(bound, true, 'never send the request before binding is persisted')
+    assert.equal(request.reasoningEffort, 'low')
+    assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_guide', 'chronos_list', 'chronos_read', 'chronos_write'])
+    const messages = JSON.stringify(request.messages)
+    assert.match(messages, /Pick a playbook/)
+    assert.match(messages, /Running pstack in DSH/)
+    const calls = request.messages.filter(m => m.role === 'tool')
+    if (calls.length === 0) {
+      for (const [index, [name, args]] of [['bash', {}], ['chronos_write', { path: 'main.txt', text: 'revised' }]].entries()) {
+        yield { type: 'block-end', index, block: { type: 'tool-call', id: `x-${index}`, name, arguments: JSON.stringify(args) } }
+      }
+      yield { type: 'finish', reason: { kind: 'tool-calls' } }
+      return
+    }
+    yield { type: 'text-delta', index: 0, text: '{"status":"candidate_ready"}' }
+    yield finish
+  })
+  const { ctx, host, cwd, repo, workspace, dangerous } = fixture
+  // Desktop does not inject the shell's DSH_* variables into Host plugin env.
+  const env = { install: process.env.DSH_INSTALL_DIR, profile: process.env.DSH_PROFILE_DIR }
+  delete process.env.DSH_INSTALL_DIR
+  delete process.env.DSH_PROFILE_DIR
+  t.after(() => { process.env.DSH_INSTALL_DIR = env.install; process.env.DSH_PROFILE_DIR = env.profile })
+  assert.deepEqual(await host.status(model), { available: true })
+  let sessionRef
+  const result = await host.run({ cwd, checkout: repo, modelSelection: model, role: 'writer', prompt: 'Fixture writer task',
+    onSession(value) {
+      assert.equal(value.role, 'writer')
+      sessionRef = value.sessionRef
+      const agent = ctx.agents.get(sessionRef)
+      assert.equal(agent.session.header.cwd, cwd)
+      assert.equal(agent.session.header.origin, undefined)
+      assert.equal(ctx.agentPresets.composedPreset(agent.ctx), 'pstack')
+      assert.equal(workspace.sessionIds.includes(sessionRef), false)
+    },
+    onExecution(value) {
+      assert.deepEqual(value, { sessionRef, confirmedModel: { ...model, reasoningEffort: 'low' } })
+      bound = true
+    },
+  })
+  assert.deepEqual(result, { text: '{"status":"candidate_ready"}', paths: new Set(['main.txt']), sessionRef })
+  assert.deepEqual(dangerous, [])
+  assert.equal(readFileSync(join(repo, 'main.txt'), 'utf8'), 'original')
+  assert.equal(readFileSync(join(cwd, 'main.txt'), 'utf8'), 'revised')
+  assert.equal(ctx.agents.get(sessionRef), undefined)
+  assert.ok(ctx.workspaceRegistry.archivedSessionIds.includes(sessionRef))
+  const observation = await ctx.sessionQuery.observeSession(sessionRef)
+  try {
+    assert.equal(observation.header.cwd, cwd)
+    assert.equal(observation.header.agentPreset, 'pstack')
+    assert.deepEqual(observation.events.findLast(e => e.type === 'turn/end').data.reason, { kind: 'completed' })
+  } finally { observation[Symbol.dispose]() }
+  const view = ctx.sessionController.follow({ address: { kind: 'session', sessionId: sessionRef } }, new AbortController().signal)
+  try { assert.equal((await view.next()).value.header.id, sessionRef) } finally { await view.return() }
+  // A restore/GUI activation cannot resurrect the worktree grant.
+  await ctx.workspaceRegistry.unarchiveSession(sessionRef)
+  const { agent: resumed } = await ctx.sessionController.resolveAgent(sessionRef)
+  bound = false
+  resumed.followup(fixture.req('@deepseek-ai/dsh-llm').createUserMessage({ content: [{ type: 'text', text: 'Continue unattended work' }], source: { kind: 'user' } }))
+  await resumed.whenIdle()
+  assert.deepEqual(resumed.session.snapshotEvents().findLast(e => e.type === 'turn/end').data.reason, { kind: 'blocked' })
+  assert.equal(readFileSync(join(cwd, 'main.txt'), 'utf8'), 'revised')
+})
+
+for (const role of ['reviewer', 'writer']) {
+  // Medium spec: constrained native task roles cannot execute a forged write grant.
+  test(`native Pstack ${role} without write permission cannot change the worktree`, { skip: !enabled }, async t => {
+    const { host, cwd } = await setup(t, async function* (request) {
+      assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_guide', 'chronos_list', 'chronos_read'])
+      if (!request.messages.some(m => m.role === 'tool')) {
+        yield toolCall('forged-write', 'chronos_write', { path: 'main.txt', text: 'unwanted' })
+        yield { type: 'finish', reason: { kind: 'tool-calls' } }
+        return
+      }
+      yield { type: 'text-delta', index: 0, text: 'Read-only result' }
+      yield finish
+    })
+    let bindings = 0
+    const result = await host.run({ cwd, modelSelection: model, role, writable: false, prompt: 'Read-only task',
+      onSession() {}, onExecution() { bindings++ },
+    })
+    assert.equal(result.text, 'Read-only result')
+    assert.equal(bindings, role === 'writer' ? 1 : 0)
+    assert.equal(result.paths.size, 0)
+    assert.equal(readFileSync(join(cwd, 'main.txt'), 'utf8'), 'original')
+  })
+}
+
+// Medium spec: cancellation does not resolve while a trusted sandboxed check is still settling.
+test('native Host shutdown aborts and joins an active workspace check before sealing', { skip: !enabled }, async t => {
+  const { promise: checkStarted, resolve: started } = Promise.withResolvers()
+  const { promise: maySettle, resolve: settle } = Promise.withResolvers()
+  const { promise: observedAbort, resolve: sawAbort } = Promise.withResolvers()
+  const { host, cwd, ctx } = await setup(t, async function* () {
+    yield toolCall('active', 'chronos_check', { id: 'frozen' })
+    yield { type: 'finish', reason: { kind: 'tool-calls' } }
+  })
+  let ref, stopped = false
+  const running = host.run({ cwd, modelSelection: model, role: 'writer', prompt: 'Fixture check',
+    onSession({ sessionRef }) { ref = sessionRef }, onExecution() {},
+    async runCheck(id, signal) {
+      assert.equal(id, 'frozen')
+      signal.addEventListener('abort', sawAbort, { once: true })
+      started()
+      await maySettle
+      return null
+    },
+  })
+  const rejection = assert.rejects(running, { code: 'ABORT_ERR' })
+  try {
+    await checkStarted
+    const stop = host.stop().then(() => { stopped = true })
+    await observedAbort
+    assert.equal(stopped, false)
+    assert.equal(ctx.agents.get(ref)?.status, 'running')
+    settle()
+    await stop
+    await rejection
+    assert.equal(ctx.agents.get(ref), undefined)
+    assert.ok(ctx.workspaceRegistry.archivedSessionIds.includes(ref))
+    const observation = await ctx.sessionQuery.observeSession(ref)
+    try { assert.equal(observation.events.findLast(e => e.type === 'turn/end').data.reason.kind, 'aborted') }
+    finally { observation[Symbol.dispose]() }
+  } finally { settle() }
+})
+
+// Medium spec: a changed actual route is blocked before a configured provider is called.
+test('the Host refuses model defaults that drift after preflight', { skip: !enabled }, async t => {
+  let streamed = false, bound = false, ref
+  const { host, cwd, ctx, setDefaultEffort } = await setup(t, async function* () { streamed = true; yield finish })
+  await assert.rejects(host.run({ cwd, modelSelection: model, role: 'writer', prompt: 'Fixture route drift',
+    onSession({ sessionRef }) { ref = sessionRef; setDefaultEffort('high') },
+    onExecution() { bound = true },
+  }), { code: 'CHRONOS_MODEL_UNVERIFIED' })
+  assert.equal(streamed, false)
+  assert.equal(bound, false)
+  assert.equal(ctx.agents.get(ref), undefined)
+  assert.ok(ctx.workspaceRegistry.archivedSessionIds.includes(ref))
+})

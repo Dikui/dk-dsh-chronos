@@ -39,7 +39,7 @@ function fixture(raw = {}, opts = {}) {
   const webCtx = { fiber: {}, connection, webServer, configEditor,
     get: name => name === 'sessionController' && opts.missing !== name ? { modelCatalog: opts.catalog ?? liveCatalog } : undefined,
     on(event, listener) { assert.equal(event, 'connection/request'); handlers.push(listener) } }
-  const ctx = { fiber: { entry }, get: name => name === 'agents' ? opts.agents : undefined, logger: { info() {}, warn() {}, error() {} }, effect(f) { effects++; opts.effect?.(f) },
+  const ctx = { fiber: { entry }, get: name => ({ agents:opts.agents, profileContext:opts.profileContext })[name], logger: { info() {}, warn() {}, error() {} }, effect(f) { effects++; opts.effect?.(f) },
     inject(names, mount) { if (names.every(n => webCtx[n] && n !== opts.missing)) mount(webCtx) } }
   ;(opts.apply ?? registerManagement)(ctx, raw)
   async function post(body, options = {}) {
@@ -62,6 +62,25 @@ async function ok(host, action, opts) {
   const { status, body } = await host.post(action, opts)
   assert.equal(status, 200, JSON.stringify(body)); return body
 }
+
+// small/regression: Desktop exposes profileContext to the Host, not the shell-only DSH_* variables.
+test('the mode selector discovers the installed Pstack in a Desktop Host without shell metadata', async t => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()),'chronos-mode-profile-'))
+  t.after(() => rmSync(root,{recursive:true,force:true}))
+  for (const key of ['DSH_PROFILE_DIR','DSH_PROFILE','DSH_INSTALL_DIR']) {
+    const old = process.env[key]
+    delete process.env[key]
+    t.after(() => { if (old !== undefined) process.env[key] = old })
+  }
+  const dir = join(root,'profile'), pkg = join(dir,'node_modules','@local','dk-dsh-pstack')
+  mkdirSync(pkg,{recursive:true})
+  writeFileSync(join(pkg,'package.json'),JSON.stringify({name:'@local/dk-dsh-pstack',bin:{'pstack-issue-solver':'./solver.js'}}))
+  // This is only an installed entry marker: with no runner configured, it must not execute.
+  writeFileSync(join(pkg,'solver.js'),'#!/usr/bin/env node\nthrow new Error("solver must not run")\n')
+  const host = fixture({storageDir:join(root,'storage')},{profileContext:{dir}})
+  const {executionMode} = await ok(host,{action:'list'})
+  assert.deepEqual(executionMode,{selected:'legacy',explicit:false,available:false,reason:'model_unavailable'})
+})
 
 // Global mode, small/spec: use the real local-owner route and editor transaction;
 // substitute only the trusted provider readiness probe. No user profile is modified.
@@ -666,6 +685,7 @@ test('idle configuration keeps management available without starting a watcher',
   for (const raw of [{}, { repos: [{ ...addValue, enabled: false }] }]) {
     const host = fixture(raw, { apply }); assert.equal(host.effects, 0); assert.equal(host.mounted, true)
     const list = await ok(host, { action: 'list' }); assert.equal(list.repos.length, raw.repos?.length ?? 0)
+    assert.deepEqual(list.executionMode, { selected:'legacy', explicit:false, available:false, reason:'host_unavailable' })
     assert.equal((await host.post({ action: 'instruction', repo: addValue.repo, number: 3, revision: '11111111-1111-4111-8111-111111111111', note: 'explain' })).status, 503)
   }
   for (const missing of ['connection', 'webServer', 'configEditor']) {

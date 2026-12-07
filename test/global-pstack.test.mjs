@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { Chronos } from '../lib/chronos.js'
 import { normalizeConfig } from '../lib/config.js'
 import { globalPstackStatus, ensureGlobalEndpoint, managedEndpointPaths } from '../lib/global-pstack.js'
 
@@ -50,6 +51,21 @@ test('an empty installation verifies its installed manifest bin and fixed DSH la
   const {config} = fixture(t)
   assert.deepEqual(await globalPstackStatus(config), ready)
   assert.equal(existsSync(config.storageDir), false)
+})
+
+// medium/regression: exercise preparation and resume through the watcher's endpoint,
+// with the launcher's profile metadata and intentionally conflicting shell metadata.
+test('the Desktop watcher can provision and reopen an endpoint using the bundled runner', async t => {
+  const {root,profile,config,cli,launcher,adapter,add} = fixture(t), repo=add('me/desktop')
+  const profileContext = {dir:profile,installAnchor:join(process.env.DSH_INSTALL_DIR,'package.json')}
+  // fixture() restores the environment after the test.
+  process.env.DSH_PROFILE_DIR=join(root,'wrong-profile')
+  process.env.DSH_INSTALL_DIR=join(root,'wrong-install')
+  const watcher = new Chronos({config,profileContext})
+  const paths = managedEndpointPaths(config,repo), readyEndpoint = {solverCommand:cli,solverConfigFile:paths.solverConfigFile}
+  assert.deepEqual(await watcher.ensureGlobalEndpoint(config,repo),readyEndpoint)
+  assert.deepEqual(JSON.parse(readFileSync(paths.solverConfigFile,'utf8')).runner,{adapterModule:adapter,dshCommand:launcher})
+  assert.deepEqual(await new Chronos({config,profileContext}).ensureGlobalEndpoint(config,repo,{existingOnly:true}),readyEndpoint)
 })
 
 test('a profile-installed link can point to a trusted package outside node_modules, never into a monitored checkout', async t => {

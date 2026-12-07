@@ -26,14 +26,15 @@ window.__ModuleLoader__.load({
         modeRefused: 'The mode change was not accepted. Recheck availability and review the current setting before trying again.',
         modeUncertain: 'The saved mode could not be confirmed. Recheck availability before trying again.',
         currentMode: 'Saved mode: {mode}', recheckMode: 'Recheck availability', modeReady: 'Pstack is ready.',
-        modeUnavailable: 'Pstack is not ready. Recheck availability after verifying the background service.',
-        pstack_unavailable: 'Pstack is not ready: no trusted Pstack installation was found.',
+        modeUnavailable: 'Pstack is not ready. Recheck after verifying the DSH setup.',
+        host_unavailable: 'Pstack is not ready: this DSH host cannot start a restricted session.',
+        pstack_unavailable: 'Pstack is not ready: the Pstack mode is not available in this DSH host.',
         runner_unavailable: 'Pstack is not ready: the background DSH launcher or its configuration is unavailable.',
-        model_unavailable: 'Pstack is not ready: the background model or its authorization is unavailable.',
+        model_unavailable: 'Pstack is not ready: a selected repository model is unavailable in this DSH host.',
         unsafe_paths: 'Pstack is not ready: repository and control directories are not safely isolated.',
         endpoint_unavailable: 'Pstack is not ready: the local control endpoint or task ledger is unavailable.',
         probe_failed: 'Pstack is not ready: the background control check did not pass.',
-        modeScope: 'Applies to new issues across all repositories. Existing tasks, approval rules and model selections stay unchanged.',
+        modeScope: 'Pstack opens a DSH session in each new issue’s worktree and uses the model selected for that repository. Existing tasks and approval rules stay unchanged.',
         modeInherited: 'No global mode has been saved. Existing per-repository execution modes still apply.',
         loading: 'Loading repositories…', saving: 'Saving changes…', saved: 'Repository settings saved.', retry: 'Reload list',
         empty: 'No repositories configured', emptyHint: 'Add a repository that already has a local checkout. It will stay paused until you enable it.',
@@ -41,7 +42,7 @@ window.__ModuleLoader__.load({
         pathHint: 'Absolute path to the matching checkout on the DSH host.',
         modelRoute: 'Model route (provider → model)', effort: 'Reasoning effort', noEffort: 'Not specified (model default)', chooseModel: 'Select a model…', chooseEffort: 'Choose an effort or leave it unspecified…',
         nextModel: 'Model requested for the next issue run', missingModel: 'No model set · cannot start work', requestedModel: 'Requested model', confirmedModel: 'Model confirmed by backend', unconfirmed: 'Not confirmed',
-        modelBoundary: 'This is the Web host’s catalog. A listed model is not proof that the background DSH process has access or can run it.',
+        modelBoundary: 'This is the current DSH host’s catalog. Listing a model does not prove a request will succeed or that a separate CLI runner can access it.',
         modelTiming: 'Saving does not switch running sessions or retry an issue.', legacyEnabled: 'This repository is enabled but waiting for a model. Saving a model resumes issue monitoring. Pause first if it should stay idle.',
         loadingModels: 'Reading the Web model catalog…', noModels: 'No selectable models in the Web catalog.', modelsFailed: 'Could not read the Web model catalog.', partialModels: 'Some providers could not be listed.',
         staleModel: 'This selection is no longer in the Web catalog. Edit the model or effort before saving or enabling.', refreshModels: 'Refresh model catalog',
@@ -81,14 +82,15 @@ window.__ModuleLoader__.load({
         modeRefused: '此次模式更改未获受理。请重新检测并核对当前设置后再试。',
         modeUncertain: '无法确认模式是否已保存。请先重新检测，再决定是否重试。',
         currentMode: '已保存的模式：{mode}', recheckMode: '重新检测', modeReady: 'Pstack 已就绪。',
-        modeUnavailable: 'Pstack 未就绪。请检查后台服务后重新检测。',
-        pstack_unavailable: 'Pstack 未就绪：未检测到可信的 Pstack 安装。',
+        modeUnavailable: 'Pstack 未就绪。请检查当前 DSH 后重新检测。',
+        host_unavailable: 'Pstack 未就绪：当前 DSH 无法启动受限会话。',
+        pstack_unavailable: 'Pstack 未就绪：当前 DSH 未提供 Pstack 模式。',
         runner_unavailable: 'Pstack 未就绪：后台 DSH 启动器或其配置不可用。',
-        model_unavailable: 'Pstack 未就绪：后台模型不可用，或尚未获得授权。',
+        model_unavailable: 'Pstack 未就绪：有仓库所选的模型在当前 DSH 不可用。',
         unsafe_paths: 'Pstack 未就绪：仓库目录与控制目录未安全隔离。',
         endpoint_unavailable: 'Pstack 未就绪：本地控制端点或任务记录不可用。',
         probe_failed: 'Pstack 未就绪：后台控制检查未通过。',
-        modeScope: '适用于所有仓库的新议题。现有任务、仓库审批规则和模型选择保持不变。',
+        modeScope: 'Pstack 会在每个新议题的独立工作树里创建 DSH 会话，使用仓库已选模型。现有任务和审批规则不变。',
         modeInherited: '尚未保存全局模式；已有的逐仓执行模式仍然有效。',
         loading: '正在读取仓库…', saving: '正在保存更改…', saved: '仓库配置已保存。', retry: '重新加载列表',
         empty: '尚未配置仓库', emptyHint: '添加一个已检出到本地的仓库。新仓库默认暂停，需手动启用。',
@@ -96,7 +98,7 @@ window.__ModuleLoader__.load({
         pathHint: '填写 DSH 主机上此仓库检出目录的绝对路径。',
         modelRoute: '模型路由（提供商 → 模型）', effort: '推理强度', noEffort: '不指定（模型默认）', chooseModel: '请选择模型…', chooseEffort: '请选择推理强度或明确选择不指定…',
         nextModel: '下次处理议题时请求的模型', missingModel: '未指定模型，无法启动任务', requestedModel: '请求模型', confirmedModel: '后台确认的模型', unconfirmed: '未确认',
-        modelBoundary: '这里显示 Web 主机的模型目录。能看到模型，不代表后台 DSH 进程已获授权或可以调用。',
+        modelBoundary: '这里显示当前 DSH 的模型目录。能看到模型不保证实际请求成功，也不代表独立 CLI 执行器有权调用。',
         modelTiming: '保存不会切换运行中的会话，也不会重试议题。', legacyEnabled: '此仓库已启用，但因未指定模型而暂不监听。保存模型后会恢复监听；若希望保持停用，请先暂停。',
         loadingModels: '正在读取 Web 模型目录…', noModels: 'Web 目录中没有可选模型。', modelsFailed: '无法读取 Web 模型目录。', partialModels: '部分提供商的目录读取失败。',
         staleModel: '此选择已不在 Web 目录中。请在保存或启用前编辑模型或推理强度。', refreshModels: '刷新模型目录',
@@ -704,7 +706,7 @@ window.__ModuleLoader__.load({
     }
 
     // Backend reasons are stable codes, not displayable diagnostics or paths.
-    const modeReasons = new Set(['pstack_unavailable', 'runner_unavailable', 'model_unavailable', 'unsafe_paths', 'endpoint_unavailable', 'probe_failed'])
+    const modeReasons = new Set(['host_unavailable', 'pstack_unavailable', 'runner_unavailable', 'model_unavailable', 'unsafe_paths', 'endpoint_unavailable', 'probe_failed'])
     function ExecutionMode({ mode, revision, t, disabled, busy, submit, recheck }) {
       const [draft, setDraft] = useState(null)
       // Do not silently rebase a choice onto a revision received by polling.

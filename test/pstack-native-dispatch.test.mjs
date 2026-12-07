@@ -1,0 +1,161 @@
+// medium/regression: native Pstack dispatch avoids private background credentials without bypassing delivery gates.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Chronos } from '../lib/chronos.js'
+import { normalizeConfig } from '../lib/config.js'
+import { Git } from '../lib/git.js'
+import { JobQueue } from '../lib/queue.js'
+import { StateStore } from '../lib/state.js'
+import { buildIssuePage } from '../lib/status.js'
+import { FakeGitHub } from './fixtures/fake-github.mjs'
+
+const repo = 'team/project', modelSelection = { provider: 'signed-in', model: 'fixture' }
+const sessionRef = 'session-10000000-0000-4000-8000-000000000001'
+const reviewerRef = 'session-10000000-0000-4000-8000-000000000002'
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=fixture@invalid', ...args], { cwd, encoding:'utf8', stdio:['ignore','pipe','pipe'] }).trim()
+
+function setup(t, run, settings = {}) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'chronos-native-')))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const path = join(root, 'checkout'), remote = join(root, 'remote')
+  git(root, 'init', '--bare', '-b', 'main', remote); git(root, 'clone', remote, path)
+  writeFileSync(join(path, 'source.txt'), 'initial'); git(path, 'add', 'source.txt'); git(path, 'commit', '-m', 'initial'); git(path, 'push', 'origin', 'main')
+  const github = new FakeGitHub(); github.getRepo = async () => ({ owner: github.owner, clone_url: remote }); github.checkRuns = async () => []
+  github.openIssue(1, { title: 'Correct the result', body: '## Plan\nFix the result.\n## Acceptance\n- The result is corrected.' })
+  const config = normalizeConfig({ storageDir: join(root, 'state'), executionMode:'pstack', startFrom:'all-open', repos:[{ repo, path, modelSelection, mergeMode:'branch', testCommand:'test -f source.txt', ...settings }] })
+  const state = new StateStore(config.storageDir), queue = new JobQueue(), calls = []
+  const e = new Chronos({
+    config, github, git:new Git(), state, queue, now:() => new Date(github.clock), logger:{ info(){},warn(){},error(){} },
+    pstackHostSession:{ status:async () => ({ available:true, reason:'ready' }), run:async args => { calls.push(args.role); return run(args) } },
+    invokeSolver:async () => assert.fail('native dispatch must not call a CLI solver'),
+  })
+  e.ensureGlobalEndpoint = async () => assert.fail('native dispatch must not prepare a background endpoint')
+  const cycle = async () => { await e.pollAll(); await queue.onIdle() }
+  const record = () => state.getIssue(repo, 1)
+  return { e, cycle, record, path, remote, github, calls, state }
+}
+
+const candidate = JSON.stringify({ status:'candidate_ready', summary:'Corrected the result', classification:'bug', publicApiChanged:false, reproduction:{status:'reproduced',detail:'Wrong result'}, acceptanceEvidence:['Result fixed'] })
+
+test('Pstack opens native worktree sessions and hands the sealed candidate to independent Chronos verification', async t => {
+  const s = setup(t, async ({ cwd, modelSelection: requested, role, prompt, onSession, onExecution }) => {
+    assert.notEqual(cwd, s.path)
+    assert.equal(realpathSync(cwd), cwd)
+    assert.deepEqual(requested, modelSelection)
+    const ref = role === 'writer' ? sessionRef : reviewerRef
+    await onSession({ sessionRef:ref, role })
+    if (role === 'reviewer') {
+      assert.match(prompt, /\+corrected/)
+      return { sessionRef:ref, text:'{"status":"passed","detail":"Reviewed the change"}' }
+    }
+    await onExecution({ sessionRef:ref, confirmedModel:modelSelection })
+    assert.match(prompt, /The result is corrected/)
+    assert.equal(s.record().sessionId, sessionRef)
+    writeFileSync(join(cwd, 'source.txt'), 'corrected')
+    return { sessionRef:ref, text:candidate, paths:new Set(['source.txt']) }
+  })
+  let verified
+  s.e.verifySolverCommit = async args => { verified = args; return { ok:true, tail:'' } }
+  await s.cycle()
+  // Explicitly drain completion through the same polling boundary used by persisted issue rounds.
+  await s.e.pstackHostBackend?.onIdle()
+  await s.cycle()
+  assert.deepEqual(s.calls, ['writer','reviewer'])
+  const row = s.record()
+  assert.equal(row.solverRoute, 'host')
+  assert.equal(row.sessionId, sessionRef)
+  const page = buildIssuePage({config:s.e.config,watcher:{engine:s.e}},repo,1)
+  assert.equal(page.records[0].sessionId,sessionRef)
+  assert.equal(row.phase, 'awaiting-approval')
+  assert.equal(row.solverSnapshot.result.review.reviewerRef, reviewerRef)
+  assert.equal(verified.headSha, row.solverSnapshot.result.headSha)
+  assert.equal(git(s.remote, 'rev-parse', 'main'), row.solverTask.task.target.baseSha)
+  assert.equal(readFileSync(join(s.path, 'source.txt'), 'utf8'), 'initial')
+})
+
+test('a trusted pinned cancellation stops the native writer and cannot publish its late answer', async t => {
+  let enter
+  const entered = new Promise(resolve => { enter = resolve })
+  const s = setup(t, async ({signal,role,onSession,onExecution}) => {
+    await onSession({sessionRef,role}); await onExecution({sessionRef,confirmedModel:modelSelection})
+    enter()
+    if (!signal.aborted) await new Promise(resolve => signal.addEventListener('abort',resolve,{once:true}))
+    return {sessionRef,text:candidate}
+  })
+  await s.cycle(); await entered
+  const id = s.record().solverTask.runId
+  s.github.userComment(1,'outsider',`/cancel ${id}`)
+  await s.cycle(); assert.equal(s.record().solverCancel,false)
+  s.github.userComment(1,'me',`/cancel ${id}`)
+  await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  assert.equal(s.record().solverSnapshot.result.code,'cancelled')
+  assert.deepEqual(s.calls,['writer'])
+  assert.equal(git(s.remote, 'rev-parse', 'main'), s.record().solverTask.task.target.baseSha)
+})
+
+test('a trusted retry starts from the exact local commit left by a native reviewer decision', async t => {
+  let authors=0
+  const s = setup(t, async ({cwd,role,onSession,onExecution}) => {
+    const ref = role==='reviewer' ? reviewerRef : authors++===0 ? sessionRef : 'session-10000000-0000-4000-8000-000000000003'
+    await onSession({sessionRef:ref,role})
+    if (role==='reviewer') return {sessionRef:ref,text:'{"status":"needs_input","summary":"One case is ambiguous","question":"Which output is expected?"}'}
+    await onExecution({sessionRef:ref,confirmedModel:modelSelection})
+    if (authors===2) return {sessionRef:ref,text:'{"status":"no_change","reason":"already_satisfied","summary":"No second edit","evidence":"The prior fix already resolves it."}',paths:new Set()}
+    writeFileSync(join(cwd,'source.txt'),'corrected')
+    return {sessionRef:ref,text:candidate,paths:new Set(['source.txt'])}
+  })
+  await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  const first=s.record(), localHead=git(first.worktree,'rev-parse','HEAD')
+  assert.equal(first.solverSnapshot.result.status,'needs_input')
+  assert.notEqual(localHead,first.solverTask.task.target.startHeadSha)
+  s.github.userComment(1,'me','/retry keep the corrected output')
+  await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  assert.equal(s.record().solverTask.task.target.startHeadSha,localHead)
+  assert.equal(s.record().solverTask.task.followUp.parentRunId,first.revision)
+  assert.equal(s.record().solverSnapshot.result.status,'no_change')
+})
+
+test('unavailable credentials for a new issue do not block cancelling an existing native run', async t => {
+  let enter
+  const entered = new Promise(resolve => { enter=resolve })
+  const s = setup(t, async ({signal,role,onSession,onExecution}) => {
+    await onSession({sessionRef,role}); await onExecution({sessionRef,confirmedModel:modelSelection}); enter()
+    if (!signal.aborted) await new Promise(resolve => signal.addEventListener('abort',resolve,{once:true}))
+    return {sessionRef,text:candidate}
+  })
+  t.after(() => s.e.stop())
+  await s.cycle(); await entered
+  s.github.openIssue(2,{title:'Next',body:'## Acceptance\n- Next case works.'})
+  s.e.pstackHostSession.status=async () => ({available:false,reason:'model_unavailable'})
+  s.github.userComment(2,'me','/retry take the next case')
+  s.github.userComment(1,'me',`/cancel ${s.record().revision}`)
+  await s.cycle(); assert.equal(s.record().solverCancel,true)
+  assert.equal(s.state.getIssue(repo,2),null)
+  await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  assert.equal(s.record().solverSnapshot.result.code,'cancelled')
+})
+
+test('an accepted native run without its live owner is quarantined rather than replayed', async t => {
+  const s = setup(t, async ({cwd}) => {
+    if (cwd.endsWith('/issue-1')) throw Object.assign(Error('stop unconfirmed'),{stopUnconfirmed:true})
+    // Availability of independent worktrees is separate from a quarantined writer.
+    throw Error('fixture task finished')
+  })
+  await s.cycle(); await s.e.pstackHostBackend.onIdle()
+  const request = s.record().solverTask
+  assert.equal(s.record().solverHostSnapshot.state, 'accepted')
+  const restarted = new Chronos({ ...s.e, queue:new JobQueue(), state:new StateStore(s.e.config.storageDir) })
+  await restarted.pollAll(); await restarted.queue.onIdle()
+  const current = restarted.state.getIssue(repo,1)
+  assert.equal(current.solverQuarantined,true)
+  assert.equal(current.solverTask.runId,request.runId)
+  assert.deepEqual(s.calls,['writer'])
+  s.github.openIssue(2,{title:'Independent issue',body:'## Acceptance\n- The next case passes.'})
+  await restarted.pollAll(); await restarted.queue.onIdle(); await restarted.pstackHostBackend.onIdle()
+  assert.ok(restarted.state.getIssue(repo,2)?.solverHostSnapshot)
+  assert.deepEqual(s.calls,['writer','writer'])
+})
