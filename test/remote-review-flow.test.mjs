@@ -44,16 +44,16 @@ async function fixture(t, mergeMode = 'branch') {
   return {engine,gh,wt,base,head,id,rec,turns,pins,main,act,publish,bare,branch,respond,requestMerge,merge}
 }
 for(const mode of ['branch','direct','pr']) test(`owner instruction merges the independently verified remote candidate (${mode})`,async t=>{
-  const {act,engine,main,wt,head,base,pins,rec,gh,turns,merge}=await fixture(t,mode)
+  const {act,engine,main,wt,head,base,pins,rec,gh,turns,merge,bare}=await fixture(t,mode)
   const prior=structuredClone(rec()), preview=await act('remote-diff')
   assert.equal(preview.headSha,head);assert.equal(preview.baseSha,base);assert.match(preview.text,/\+enabled/)
   assert.deepEqual(rec(),prior);assert.equal(main(),base);assert.equal(gh.pulls.length,0)
   let checked=false;engine.runTests=async({cwd})=>{checked=true;assert.notEqual(cwd,wt);assert.equal(git(cwd,'rev-parse','HEAD'),head);assert.equal(readFileSync(join(cwd,'feature'),'utf8'),'enabled\n');return {ok:true}}
   const res=await merge();assert.equal(res.ok,true);assert.ok(checked)
-  if(mode==='pr') assert.equal(git(wt,'show','-s','--format=%P',main()),`${base} ${head}`); else assert.equal(main(),head)
+  if(mode==='pr') assert.equal(git(bare,'show','-s','--format=%P',main()),`${base} ${head}`); else assert.equal(main(),head)
   assert.equal(rec().phase,'done');assert.equal(rec().mergeReceipt.headSha,head);assert.equal(rec().mergeReceipt.sha,main());assert.equal(rec().mergeReceipt.verification.status,'passed')
   const completed = buildIssuePage({config:engine.config,watcher:{engine}},null,1,['done']);assert.equal(completed.records[0].merge.sha,main())
-  assert.equal(gh.pulls.length,mode==='pr'?1:0);assert.equal(turns.length,2);assert.ok(existsSync(wt));assert.equal(git(wt,'rev-parse','HEAD'),head)
+  assert.equal(gh.pulls.length,mode==='pr'?1:0);assert.equal(turns.length,2);assert.ok(!existsSync(wt),'merged work discards its checkout')
   await assert.rejects(act('instruction',{...pins,note:'合入'}),{status:409})
 })
 

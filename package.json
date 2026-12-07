@@ -1,6 +1,6 @@
 {
   "name": "dk-dsh-chronos",
-  "version": "0.0.21",
+  "version": "0.0.23",
   "description": "DeepSeek Harness plugin: watch GitHub issues, reproduce and fix them in the local checkout, push verified fixes or wait for approval.",
   "license": "MIT",
   "type": "module",
@@ -13,28 +13,56 @@
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml"
   },
-  "files": ["lib/", "client.js", "locale/*.json", "icon.svg", "cordis.patch.yml", "overlay.example.yml", "README.md", "docs/"],
-  "engines": { "node": ">=20" },
+  "files": [
+    "lib/",
+    "client.js",
+    "locale/*.json",
+    "icon.svg",
+    "cordis.patch.yml",
+    "overlay.example.yml",
+    "README.md",
+    "docs/"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "test": "node --test test/*.test.mjs test/host-session-backend.mjs test/host-session-worktree.mjs"
   },
-  "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "github", "issues"],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "github",
+    "issues"
+  ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1",
     "@deepseek-ai/schemastery": "^3.18.4"
   },
   "peerDependenciesMeta": {
-    "@deepseek-ai/cordis": { "optional": true }
+    "@deepseek-ai/cordis": {
+      "optional": true
+    }
   },
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
     "client": {
       "platform": "web",
       "immediately": true,
-      "inject": ["@deepseek-ai/dsh-client-locale", "@deepseek-ai/dsh-client-ui-layout", "@deepseek-ai/dsh-client-ui-sidebar"]
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
     },
     "market": {
-      "name": { "en": "Chronos", "zh": "Chronos 议题自愈" },
+      "name": {
+        "en": "Chronos",
+        "zh": "Chronos 议题自愈"
+      },
       "description": {
         "en": "Watch GitHub issues, reproduce and fix them locally, then push or wait for approval.",
         "zh": "监控 GitHub issue，在本地复现并修复，验证后推送或等待审批。"

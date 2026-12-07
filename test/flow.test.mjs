@@ -403,7 +403,7 @@ test('legacy done is not a receipt; verified legacy GitHub retry starts a fresh 
   assert.equal(legacy.getIssue('me/proj', 25).mergeReceipt, undefined)
 })
 
-test('an externally closed issue leaves the pending list without becoming a merge', async () => {
+test('an externally closed issue discards its checkout without becoming a merge', async () => {
   const { c, gh } = setup(), number = 30
   gh.openIssue(number, { title: '[fix] proposed', author: 'contributor' }); await cycle(c)
   assert.equal(c.state.getIssue('me/proj', number).phase, 'awaiting-approval')
@@ -411,7 +411,8 @@ test('an externally closed issue leaves the pending list without becoming a merg
   await cycle(c)
   const closed = c.state.getIssue('me/proj', number)
   assert.equal(closed.phase, 'done'); assert.equal(closed.mergeReceipt, undefined)
-  assert.ok(existsSync(closed.worktree), 'external close never discards the proposed work')
+  assert.ok(!existsSync(closed.worktree), 'external close discards the clean checkout')
+  assert.equal(git(clone, 'rev-parse', `refs/heads/${closed.branch}`), closed.review.headSha, 'the proposed commits stay recoverable')
 })
 
 test('target edits, dirty tree and displaced published ref cannot be approved', async () => {

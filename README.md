@@ -28,6 +28,8 @@ DeepSeek Harness 插件：监控 GitHub 仓库的 issue。新 issue 出现时，
 | 满足条件，作者可信，`mergeMode` 不是 `branch` | 合入 `baseBranch`，回复 issue，关闭 issue，删除 worktree |
 | 满足条件，作者不可信，或 `mergeMode: branch` | 推送 `fix/issue-N`（`pr` 模式下另开 PR），打 `chronos:awaiting-approval` 标签，等待维护者指示 |
 | 人工审批中 | 原会话按完整指示答复、修改或请求合入。只让它解释或修改，不会因此合入；同一条指示也可以约定满足什么条件后合入 |
+| 已有审核提交并被合入（自动、`/approve` 或按指示合入） | 回复合入结果并删除 worktree；工作区有未提交改动或未跟踪文件时保留并提示 |
+| issue 在外部被关闭（未合入） | 标记 `done`，删除干净的工作树，保留 `fix/issue-N` 分支以便恢复；有未提交改动或未跟踪文件时保留 |
 | 仍有待确认的问题，或修复证据不足 | 有提交时按规则推送 fix 分支；回复本轮的原因和会话结论，等待处理 |
 | 出现异常 | 打 `chronos:failed` 标签，回复错误信息 |
 
