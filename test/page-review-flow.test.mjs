@@ -36,6 +36,7 @@ for (const pass of [true, false]) test(`owner requests a change and conditional 
         opts.onSessionId(sessionId); result = { classification:'feature', needsDecision:true, decisionReason:'是否增加开关？', summary:'等待意见' }
       } else {
         assert.equal(opts.sessionId,sessionId); assert.equal(opts.cwd,turns[0].cwd); assert.ok(opts.prompt.includes(feedback))
+        opts.onSessionOpened(sessionId)
         assert.equal(git(opts.cwd,'diff','--','mode.txt').includes('+pending edit'),true,'pre-existing edits were not reset')
         writeFileSync(join(opts.cwd,'mode.txt'),'enabled by default\n'); git(opts.cwd,'add','mode.txt'); git(opts.cwd,'commit','-m','Default to enabled')
         newHead = git(opts.cwd,'rev-parse','HEAD')

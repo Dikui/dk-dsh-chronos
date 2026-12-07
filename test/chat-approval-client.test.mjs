@@ -68,8 +68,8 @@ test('a missing or mismatched receipt keeps the draft and polling never replays 
   }
 })
 
-test('a verified remote conflict preserves the original chat draft and directs the owner to its remote preview', async () => {
-  for (const [status, code, expected] of [[409,'REMOTE_FIX_CONFLICT','remoteConflict'],[409,'other','changed'],[403,'REMOTE_FIX_CONFLICT','denied']]) {
+test('known conflicts preserve the original chat draft and explain why nothing was sent', async () => {
+  for (const [status, code, expected] of [[409,'REMOTE_FIX_CONFLICT','remoteConflict'],[409,'CHRONOS_SESSION_IN_USE','sessionInUse'],[409,'other','changed'],[403,'REMOTE_FIX_CONFLICT','denied']]) {
     const dock = await composerDock(binding,{status,code}); dock.click(dock.render()); await settle(); dock.render()
     assert.equal(dock.status(),expected); assert.deepEqual(dock.writes,[]); dock.dispose()
   }

@@ -21,10 +21,11 @@ function mount(respond = () => { throw new Error('Registration must not access c
     setInterval: fn => { timers.set(++timer, fn); return timer }, clearInterval: id => timers.delete(id), document: { addEventListener() {}, removeEventListener() {} },
     window: { addEventListener() {}, removeEventListener() {}, __ModuleLoader__: { load: value => { module = value } } },
     fetch: async (url, options) => {
-      assert.equal(url, JSON.parse(options.body).sessionId ? '/api/dk-dsh-chronos/reviews' : '/api/dk-dsh-chronos/repos')
+      const payload = JSON.parse(options.body)
+      assert.equal(url, payload.action === undefined ? '/api/dk-dsh-chronos/issue-session-history'
+        : payload.sessionId ? '/api/dk-dsh-chronos/reviews' : '/api/dk-dsh-chronos/repos')
       assert.equal(options.method, 'POST')
       assert.deepEqual(Object.fromEntries(new Headers(options.headers)), { 'content-type': 'application/json', 'x-dk-chronos': '1' })
-      const payload = JSON.parse(options.body)
       requests.push(payload)
       const { status = 200, json } = respond(payload)
       return { ok: status < 300, status, json: async () => json }
@@ -96,7 +97,7 @@ async function issueCard(overrides = {}, reply = () => ({}), services = {}, issu
     async type(note) { assert.ok(field() && !field().disabled, 'issue card must offer a writable input'); field().onChange({ target:{value:note} }); await render() },
     submitButton: () => nodes.find(n => n.type === 'button' && n.props.type === 'submit')?.props,
     async send(repeat = false) { const form = nodes.find(n => n.type === 'form').props; form.onSubmit({preventDefault(){}}); if (repeat) form.onSubmit({preventDefault(){}}); await render() },
-    message: role => nodes.filter(n => n.props.role === role).flatMap(n => n.props.children).join(' '),
+    message: role => nodes.filter(n => !role || n.props.role === role).flatMap(n => n.props.children.flat(Infinity)).filter(s => typeof s === 'string').join(' '),
   }
 }
 
@@ -138,17 +139,56 @@ test('a waiting issue page explains handover and silently restores the original 
   assert.deepEqual(card.requests.map(p => p.action), ['list', 'issues', 'issues', 'issues'])
 })
 
+// small / spec — viewing the original exchange uses only the owner history read, not native navigation.
+test('opening and reopening the issue session preview never opens or refreshes the native workspace', async () => {
+  const attempts = []; let refreshes = 0, card
+  card = await issueCard({ canInstruct:false }, () => ({ json:{ ...card.scope, sessionId:card.record.sessionId,
+    messages:[{ role:'user', text:'Original question' }, { role:'assistant', text:'Original answer <script>' }], partial:true } }), {
+    uiWorkspace: { openSession(id) { attempts.push(id) } }, sessions: { refresh() { refreshes++ } },
+  })
+  assert.equal(card.button('Open interactive session'), undefined)
+  await card.click('View session history (read-only)')
+  assert.match(card.message(), /Original question.*Original answer <script>/s)
+  assert.match(card.message(), /Showing recent text only/)
+  assert.ok(card.button('Open interactive session'))
+  assert.match(card.message(), /keep write access.*block Chronos/)
+  await card.click('Hide session history'); assert.doesNotMatch(card.message(), /Original answer/)
+  await card.click('View session history (read-only)')
+  assert.deepEqual(card.requests.slice(2), [card.scope, card.scope]); assert.deepEqual(attempts, []); assert.equal(refreshes, 0)
+})
+
+test('opening an interactive session cannot discard an unsent review draft', async () => {
+  const attempts = [], note = 'Keep the draft', card = await issueCard({}, () => ({status:503}), {
+    uiWorkspace: { openSession(id) { attempts.push(id) } },
+  })
+  await card.click(card.t('previewSession')); await card.type(note)
+  assert.equal(card.button(card.t('openSession')).disabled, true)
+  assert.equal(card.field().value, note); assert.deepEqual(attempts, [])
+})
+
+test('a stale history preview shows failure without opening the native session', async () => {
+  const attempts = [], card = await issueCard({}, () => ({status:409}), {
+    uiWorkspace: { openSession(id) { attempts.push(id) } },
+  })
+  await card.click(card.t('previewSession'))
+  assert.match(card.message('alert'), /could not verify the linked session/)
+  assert.equal(card.button(card.t('openSession')), undefined); assert.deepEqual(attempts, [])
+})
+
 // small / regression — CLI-created sessions may be missing from the Client's cached list.
 for (const found of [true, false]) test(`Open session refreshes an unknown ID once; ${found ? 'opens the original session' : 'shows an error if still missing'}`, async () => {
   const attempts = []; let refreshes = 0
-  const card = await issueCard({}, undefined, {
+  const card = await issueCard({}, () => ({status:503}), {
     uiWorkspace: { openSession(id) { attempts.push(id); if (!found || !refreshes) throw new Error('Session unavailable') } },
     sessions: { list: { getSnapshot: () => ({byId:{}}) }, async refresh() { refreshes++ } },
   })
+  await card.click(card.t('previewSession'))
+  assert.match(card.message('alert'), /Could not read the original session history/)
+  assert.deepEqual(attempts, []); assert.equal(refreshes, 0)
   await card.click(card.t('openSession'))
   assert.deepEqual(attempts, [card.record.sessionId, card.record.sessionId]); assert.equal(refreshes, 1)
   assert.equal(card.message('alert').includes('Could not open the original session'), !found)
-  assert.deepEqual(card.requests.map(p => p.action), ['list', 'issues'])
+  assert.deepEqual(card.requests.map(p => p.action), ['list', 'issues', undefined])
 })
 
 // small / regression — a later page selection takes priority over a pending session lookup.
@@ -156,10 +196,11 @@ test('paging cancels an Open session waiting for a catalog refresh', async () =>
   let finishRefresh
   const refresh = new Promise(resolve => { finishRefresh = resolve })
   const attempts = []
-  const card = await issueCard({}, undefined, {
+  const card = await issueCard({}, () => ({status:503}), {
     uiWorkspace: { openSession(id) { attempts.push(id); if (attempts.length === 1) throw new Error('Session unavailable') } },
     sessions: { list: { getSnapshot: () => ({byId:{}}) }, refresh: () => refresh },
   }, (record, page) => ({json:{repo:entry.repo,page,pageCount:2,records:page === 1 ? [record] : []}}))
+  await card.click(card.t('previewSession'))
   await card.click(card.t('openSession'))
   await card.click(card.t('next'))
   finishRefresh(); await refresh
@@ -201,6 +242,7 @@ test('failure to reload a displayed pin never falls back to an unpinned instruct
 
 test('an unconfirmed submission retains its full draft and waits for a refresh instead of replaying', async () => {
   for (const [reply, key] of [[{status:403}, 'localOnly'], [{status:409}, 'reviewStale'], [{status:503}, 'reviewUncertain'],
+    [{status:409,json:{code:'CHRONOS_SESSION_IN_USE'}}, 'reviewSessionInUse'],
     ...[{action:'approve'}, {number:2}, {ok:false}].map(fields => [{json:{ok:true,action:'instruction',number:3,...fields}}, 'reviewUncertain'])]) {
     const card = await issueCard({}, () => reply), note = '  暂不合入。\n再检查一次。  '
     await card.type(note); await card.send(); assert.ok(card.message('alert').includes(card.t(key)), JSON.stringify(reply))
@@ -208,6 +250,16 @@ test('an unconfirmed submission retains its full draft and waits for a refresh i
     await card.send(); await card.click(card.t('refresh')); assert.equal(card.field().value,note)
     assert.deepEqual(card.requests.map(p => p.action), ['list','issues','instruction','issues'])
   }
+})
+
+test('an occupied session keeps the pinned draft ready to retry when the review is unchanged', async () => {
+  const note = 'Inspect only the displayed tips'
+  const card = await issueCard({}, p => p.action === 'remote-diff' ? { json: preview } : { status: 409, json: { code: 'CHRONOS_SESSION_IN_USE' } })
+  await card.type(note); await card.click(card.t('remoteView')); await card.send()
+  assert.ok(card.message('alert').includes(card.t('reviewSessionInUse')))
+  assert.ok(!card.message('alert').includes(card.t('remoteChanged')))
+  await card.click(card.t('refresh')); assert.equal(card.field().value, note); assert.equal(card.submitButton().disabled, false)
+  await card.send(); assert.deepEqual(card.requests.filter(p => p.action === 'instruction'), Array(2).fill({action:'instruction', ...card.scope, note, ...pins}))
 })
 
 test('a refresh that removes remote access cannot silently unpin a retained draft', async () => {

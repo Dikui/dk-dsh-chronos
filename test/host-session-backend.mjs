@@ -74,7 +74,14 @@ test('successful exit requires one opening at the pinned cwd and a completed mat
   const ids = []
   assert.equal((await run([opening, final], { onSessionId: id => ids.push(id) })).code, 0)
   assert.deepEqual(ids, ['pinned'])
-  assert.equal((await run([opening, final], retry)).sessionId, 'pinned')
+  const opened = []
+  const observe = { ...retry, onSessionOpened: id => opened.push(id) }
+  const locked = id => ({ type: 'error', message: `session "${id}" is already owned by an active write handle` })
+  await assert.rejects(run([locked('pinned')], observe), { code: 'CHRONOS_SESSION_IN_USE' })
+  await assert.rejects(run([locked('another-session')], observe), { code: 'CHRONOS_MODEL_UNVERIFIED' })
+  assert.deepEqual(opened, [])
+  assert.equal((await run([opening, final], observe)).sessionId, 'pinned')
+  assert.deepEqual(opened, ['pinned'])
   for (const events of [[opening], [final], [{ ...opening, cwd: dirname(cwd) }, final],
     [{ ...opening, sessionId: 'unexpected' }, final], [opening, { ...final, sessionId: 'unexpected' }],
     [opening, { ...final, reason: { kind: 'canceled' } }], [opening, opening, final], [opening, final, final]]) {

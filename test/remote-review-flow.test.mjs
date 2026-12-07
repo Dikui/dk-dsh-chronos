@@ -27,7 +27,7 @@ async function fixture(t, mergeMode = 'branch') {
   gh.mergePull=async (_,n,head)=>{assert.equal(head,prHead());const parent=main(),sha=git(bare,'commit-tree',`${head}^{tree}`,'-p',parent,'-p',head,'-m','Merge reviewed PR');git(bare,'update-ref','refs/heads/main',sha,parent);const p=gh.pulls.find(p=>p.number===n); Object.assign(p,{state:'closed',sha}); return {merged:true,sha}}
   const id='session-11111111-2222-4333-8abc-555555555555', turns=[]
   const engine=new Chronos({config,github:gh,state:new StateStore(config.storageDir),git:new Git(),queue:new JobQueue(),runTests:async()=>({ok:true}),runSession:async opts=>{
-    turns.push(opts); if(turns.length===1) opts.onSessionId(id)
+    turns.push(opts); if(turns.length===1) opts.onSessionId(id); else opts.onSessionOpened(id)
     mkdirSync(join(opts.cwd,'.chronos'),{recursive:true});writeFileSync(join(opts.cwd,'.chronos/result.json'),JSON.stringify({classification:'feature',needsDecision:true,testsPassed:true,summary:'old run'}));return {code:0,sessionId:id}
   }})
   gh.openIssue(number,{title:'feature'});await engine.pollAll();await engine.queue.onIdle()
@@ -36,7 +36,7 @@ async function fixture(t, mergeMode = 'branch') {
   const head=publish('enabled\n');writeFileSync(join(wt,'feature'),'enabled\n')
   const key={repo,number,revision:rec().revision},pins={headSha:head,baseSha:base}, call=createRepositoryIssueAction(()=>({config,watcher:{engine}}));const act=(action,extra)=>call({...key,action,...extra})
   function respond(report) {
-    engine.runSession = async opts => { turns.push(opts); const sha = git(opts.cwd,'rev-parse','HEAD'), turnId = opts.prompt.match(/turnId: ([\da-f-]{36})/)[1]
+    engine.runSession = async opts => { turns.push(opts); opts.onSessionOpened(id); const sha = git(opts.cwd,'rev-parse','HEAD'), turnId = opts.prompt.match(/turnId: ([\da-f-]{36})/)[1]
       writeFileSync(join(opts.cwd,'.chronos/result.json'),JSON.stringify(report({sha,turnId,opts}))); return {code:0,sessionId:id} }
   }
   const requestMerge = () => respond(({sha,turnId}) => ({summary:'已请求合入固定版本。',mergeRequest:{turnId,headSha:sha,requiresPassingTests:false}}))
@@ -57,6 +57,32 @@ for(const mode of ['branch','direct','pr']) test(`owner instruction merges the i
   await assert.rejects(act('instruction',{...pins,note:'合入'}),{status:409})
 })
 
+// [medium/regression] Chronos #2: an idle desktop Agent can hold the original CLI session.
+test('an occupied original session rejects an instruction without consuming the review', async t => {
+  const { act, engine, main, base, pins, rec, turns, wt } = await fixture(t)
+  const { preflightCliResume } = await import('../lib/session.js')
+  engine.preflightResume = (sessionId, cwd) => preflightCliResume({ observeSession: async () => ({
+    source: 'live', header: { id: sessionId, cwd }, events: [], [Symbol.dispose]() {},
+  }) }, sessionId, cwd)
+  const prior = structuredClone(rec()), before = git(wt, 'rev-parse', 'HEAD')
+  await assert.rejects(act('instruction', { ...pins, note: '先解释，不合入。' }), { status: 409, code: 'CHRONOS_SESSION_IN_USE' })
+  await engine.queue.onIdle()
+  assert.deepEqual(rec(), prior); assert.equal(turns.length, 1)
+  assert.equal(git(wt, 'rev-parse', 'HEAD'), before); assert.equal(main(), base)
+})
+
+// [medium/regression] Chronos #2: a writer may attach after the read-only preflight.
+test('losing the writer race at CLI launch never acknowledges the instruction', async t => {
+  const { act, engine, main, base, pins, rec } = await fixture(t)
+  engine.preflightResume = async () => {}
+  // The supervised CLI reports write contention before it opens this Session.
+  engine.runSession = async () => { throw Object.assign(new Error('private runner diagnostic'), { code: 'CHRONOS_SESSION_IN_USE' }) }
+  await assert.rejects(act('instruction', { ...pins, note: '先解释，不合入。' }), { status: 409, code: 'CHRONOS_SESSION_IN_USE' })
+  await engine.queue.onIdle()
+  assert.equal(rec().phase, 'needs-decision'); assert.match(rec().reviewFailure, /写权正被占用/)
+  assert.equal(rec().instructionPending, false); assert.equal(main(), base)
+})
+
 // [medium/spec] Local owner instruction: an explanatory turn does not run fix/merge policy.
 test('the original issue Agent receives the entire owner question; even a successful legacy report cannot merge', async t => {
   const {engine,main,head,base,rec,id,wt,gh,pins} = await fixture(t,'pr')
@@ -65,7 +91,7 @@ test('the original issue Agent receives the entire owner question; even a succes
   await assert.rejects(engine.reviewAction(repo,input,'outsider'),{status:400})
   let prompt = '', testRuns = 0
   engine.runSession = async opts => {
-    assert.equal(opts.cwd,wt); assert.equal(opts.sessionId,id); prompt = opts.prompt
+    assert.equal(opts.cwd,wt); assert.equal(opts.sessionId,id); opts.onSessionOpened(id); prompt = opts.prompt
     writeFileSync(join(wt,'.chronos/result.json'),JSON.stringify({classification:'bug',reproduced:true,fixed:true,testsPassed:true,publicApiChanged:false,summary:'原因是默认值发生变化。'}))
     return {code:0,sessionId:id}
   }
@@ -159,7 +185,7 @@ test('interruption never replays an instruction or merges its result; committed 
   const {engine,act,base,main,pins,rec,wt,turns}=await fixture(t)
   const state=engine.state, repo=engine.config.repos[0]
   let interrupted, headSha
-  engine.runSession=async()=>{git(wt,'commit','--allow-empty','-m','progress before interruption');headSha=git(wt,'rev-parse','HEAD');interrupted=structuredClone(rec());throw Error('interrupted')}
+  engine.runSession=async({onSessionOpened,sessionId})=>{onSessionOpened(sessionId);git(wt,'commit','--allow-empty','-m','progress before interruption');headSha=git(wt,'rev-parse','HEAD');interrupted=structuredClone(rec());throw Error('interrupted')}
   await act('instruction',{...pins,note:'先改动，测试通过就合入。'});await engine.queue.onIdle()
   assert.equal(rec().review.headSha,headSha);assert.equal(main(),base)
   state.putIssue(repo.repo,1,interrupted)

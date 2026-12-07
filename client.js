@@ -15,6 +15,7 @@ window.__ModuleLoader__.load({
         approvalSent: 'Decision submitted. Check the refreshed status for its outcome.', baseCommit: 'Base commit',
         remoteFeedbackConflict: 'Feedback was not delivered. The remote fix branch differs from this review. Select “View remote changes” on this issue in Chronos.', acceptedNotRefreshed: 'Action accepted, but the list could not be refreshed. Refresh to check progress; do not submit again.',
         returnLocal: 'Return to recorded changes', pinnedPreview: 'Sending instructions will reference these two commits, even if the preview is hidden.', remoteView: 'View remote changes', remoteReload: 'Reload remote changes', remoteLoading: 'Reading remote changes…', remoteTitle: 'Remote changes', remoteHead: 'Fix branch and commit', remoteBase: 'Base branch and commit', remoteAhead: 'Commits ahead', remoteUnchecked: 'This remote commit has not been verified in this review. Earlier test results do not apply.',
+        reviewSessionInUse: 'The original session already has a writer. Your instructions were not sent; your draft is kept. If DSH Desktop is holding it, copy your draft, quit and reopen DSH, then submit from this card without opening the interactive session.',
         sendInstructions: 'Send instructions', remoteClose: 'Hide remote changes', savedForCopy: 'Unsent feedback (copy it to the Chronos issue card)',
         remoteMergeUnknown: 'The merge outcome is unconfirmed. Check the issue before submitting anything else.', remoteEmpty: 'No remote changes are available to review.', remoteChanged: 'The review or the remote commits changed. View the current remote changes before deciding again.', remoteWorktree: 'The worktree conflicts with the remote commit. Resolve the local changes, then view the remote changes again.', remoteCheckFailed: 'Checks did not pass for this commit. No merge was approved. Review the remote changes to request a revision.', remoteReadFailed: 'Could not read the remote changes. Try viewing them again.',
         decisionNote: 'Review instructions', lastReport: 'Previous run report', checks: 'Checks and branch', options: 'See the options', decisionTitle: 'Your decision', noReason: 'No specific question was recorded.', moreReasons: 'Other checks', partialReport: 'Report preview is truncated. Open the session for the full report.', diffStale: 'The changes are no longer current. Refresh this issue.', diffFailed: 'Could not read the changes. Refresh the issue and try again.', viewDiff: 'View changes to review', hideDiff: 'Hide changes', partialDiff: 'Showing the first 64 KiB.', noDiff: 'No changed lines.', waitingReason: 'Waiting reason',
@@ -59,10 +60,15 @@ window.__ModuleLoader__.load({
         statusRunning: 'Watcher running', statusStarting: 'Watcher starting', statusError: 'Watcher failed', statusStopped: 'Watcher stopped', statusDisabled: 'No enabled repositories',
         pollEvery: 'Every {seconds}s', lastPoll: 'Last poll {time}', notPolled: 'Not polled yet',
         phaseQueued: 'Queued', phaseWorking: 'Processing', phaseDone: 'Done', phaseActive: 'In progress', phasePending: 'Needs attention', allRepos: 'All repositories', issueCounts: 'Issues by status', countsUnavailable: 'Issue counts unavailable.',
-        issueHistory: 'Issue history', noActivity: 'Chronos has not received any issues for this repository yet.', viewIssue: 'Open GitHub issue', openSession: 'Open session', untitled: 'Untitled',
+        issueHistory: 'Issue history', noActivity: 'Chronos has not received any issues for this repository yet.', viewIssue: 'Open GitHub issue', openSession: 'Open interactive session', untitled: 'Untitled',
         watcherHandover: 'Waiting for the previous watcher to finish its work. You can send instructions here once Chronos is ready and the record is eligible.',
         openingSession: 'Opening session…', openSessionFailed: 'Could not open the original session. Try again, or use the GitHub issue to review the record.',
-        sessions: 'Issues', scopeAll: 'All repositories', sessionListTitle: '{scope} · {status} · Issues', noMatchingIssues: 'No issues with this status in the selected repositories.', noSession: 'No linked session.', cannotOpenSession: 'Session navigation is unavailable in this window.',
+        previewSession: 'View session history (read-only)', hideSession: 'Hide session history', readingSession: 'Reading session history…', sessionHistoryTitle: 'Original session · Read-only preview',
+        emptySessionHistory: 'No text messages in this preview.', partialSessionHistory: 'Showing recent text only; some messages or parts are omitted.', sessionUser: 'Input', sessionAssistant: 'Assistant',
+        sessionHistoryFailed: 'Could not read the original session history. Try again or check the GitHub issue.', sessionHistoryStale: 'Chronos could not verify the linked session. Refresh the issue or check it on GitHub.',
+        sessionHistoryUnbound: 'This older record has no review revision to verify the linked session.',
+        interactiveSessionWarning: 'The desktop may keep write access after you open the interactive session, even when it is idle. This can block Chronos from running review instructions.',
+        sessions: 'Issues', scopeAll: 'All repositories', sessionListTitle: '{scope} · {status} · Issues', noMatchingIssues: 'No issues with this status in the selected repositories.', noSession: 'No linked session.',
         repoGone: 'This repository is no longer configured.', previous: 'Previous', next: 'Next', pageOf: 'Page {page} of {pages}',
       },
       zh: {
@@ -74,6 +80,7 @@ window.__ModuleLoader__.load({
         approvalSent: '决定已提交，请查看刷新后的状态，确认处理结果。', baseCommit: '基线提交',
         remoteFeedbackConflict: '本次意见未送入会话。远端修复分支与审核记录不一致，请在 Chronos 议题页点「查看远端改动」。', acceptedNotRefreshed: '操作已受理，但列表未能更新。请刷新查看进度，不要重复提交。',
         returnLocal: '返回本轮审核', pinnedPreview: '发送审批要求时将附上这两个提交；收起预览不影响关联。', remoteView: '查看远端改动', remoteReload: '重新查看远端改动', remoteLoading: '正在读取远端改动…', remoteTitle: '远端改动', remoteHead: '修复分支与提交', remoteBase: '基线分支与提交', remoteAhead: '领先基线的提交数', remoteUnchecked: '此远端提交未经本轮验证，不沿用先前的测试结果。',
+        reviewSessionInUse: '原会话的写权正被占用，审批意见未发送，草稿已保留。如果是桌面端占用，先复制草稿，完全退出并重开 DSH，再直接从议题卡提交，不要先打开交互会话。',
         sendInstructions: '发送审批要求', remoteClose: '收起远端改动', savedForCopy: '未发送的意见（可复制到 Chronos 议题卡）',
         remoteMergeUnknown: '合入结果待核对。请先查看议题，不要重复提交要求。', remoteEmpty: '目前没有可审核的远端改动。', remoteChanged: '审核记录或远端提交已变化，请重新查看远端改动后再决定。', remoteWorktree: '本地工作树与远端提交冲突。请处理本地改动后重新查看远端改动。', remoteCheckFailed: '此提交未通过检查，未获准合入。可重新查看远端改动并要求继续修改。', remoteReadFailed: '未能读取远端改动，可重新查看。',
         decisionNote: '审批要求', lastReport: '上一轮处理报告', checks: '测试与分支', options: '查看备选方案', decisionTitle: '需要你决定', noReason: '本轮没有记录具体问题。', moreReasons: '其他检查', partialReport: '这里只展示报告节选；完整内容请查看原会话。', diffStale: '待审改动已变化，请刷新议题。', diffFailed: '未能读取待审改动，请刷新议题后重试。', viewDiff: '查看待审改动', hideDiff: '收起改动', partialDiff: '仅展示前 64 KiB。', noDiff: '没有更改的行。', waitingReason: '等待原因',
@@ -118,10 +125,15 @@ window.__ModuleLoader__.load({
         statusRunning: '监听器运行中', statusStarting: '监听器正在启动', statusError: '监听器未能运行', statusStopped: '监听器已停止', statusDisabled: '没有已启用的仓库',
         pollEvery: '每 {seconds} 秒轮询', lastPoll: '上次轮询 {time}', notPolled: '尚未轮询',
         phaseQueued: '排队中', phaseWorking: '处理中', phaseDone: '已完成', phaseActive: '进行中', phasePending: '待处理', allRepos: '全部仓库合计', issueCounts: '各状态议题数', countsUnavailable: '议题统计暂不可用。',
-        issueHistory: '议题处理记录', noActivity: 'Chronos 尚未收到此仓库的议题。', viewIssue: '打开 GitHub 议题', openSession: '打开会话', untitled: '未命名',
+        issueHistory: '议题处理记录', noActivity: 'Chronos 尚未收到此仓库的议题。', viewIssue: '打开 GitHub 议题', openSession: '打开可交互会话', untitled: '未命名',
         watcherHandover: '正在等待上一轮监听器收尾。Chronos 就绪后，可继续处理的议题会恢复意见输入。',
         openingSession: '正在打开会话…', openSessionFailed: '无法打开原会话。请重试，或打开 GitHub 议题查看记录。',
-        sessions: '议题列表', scopeAll: '全部仓库', sessionListTitle: '{scope} · {status} · 议题列表', noMatchingIssues: '所选范围内暂无此状态的议题。', noSession: '尚未关联会话。', cannotOpenSession: '当前窗口不支持打开会话。',
+        previewSession: '查看原会话记录（只读）', hideSession: '收起会话记录', readingSession: '正在读取会话记录…', sessionHistoryTitle: '原会话 · 只读预览',
+        emptySessionHistory: '预览中没有文本消息。', partialSessionHistory: '仅显示近期文本，部分消息或内容已省略。', sessionUser: '输入', sessionAssistant: '助手',
+        sessionHistoryFailed: '无法读取原会话记录。请重试，或查看 GitHub 议题。', sessionHistoryStale: 'Chronos 无法核对关联会话。请刷新议题，或到 GitHub 查看。',
+        sessionHistoryUnbound: '这条旧记录缺少审核版本，无法核对关联会话。',
+        interactiveSessionWarning: '打开可交互会话后，桌面端即使空闲也可能持有写权，导致 Chronos 无法执行审批意见。',
+        sessions: '议题列表', scopeAll: '全部仓库', sessionListTitle: '{scope} · {status} · 议题列表', noMatchingIssues: '所选范围内暂无此状态的议题。', noSession: '尚未关联会话。',
         repoGone: '此仓库已不在配置列表中。', previous: '上一页', next: '下一页', pageOf: '第 {page} 页，共 {pages} 页',
       },
     }
@@ -326,6 +338,7 @@ window.__ModuleLoader__.load({
 
     function httpError(action, status, data) {
       const err = Object.assign(new Error(typeof data?.error === 'string' ? data.error : ''), { status })
+      if (status === 409 && action === 'instruction' && data?.code === 'CHRONOS_SESSION_IN_USE') err.feedbackKey = 'reviewSessionInUse'
       if (status === 409 && ['remote-diff', 'instruction'].includes(action)) {
         const keys = { REMOTE_FIX_CONFLICT: 'remoteFeedbackConflict', REMOTE_NO_CANDIDATE: 'remoteEmpty', REMOTE_WORKTREE_CONFLICT: 'remoteWorktree', REMOTE_CANDIDATE_CHANGED: 'remoteChanged', REMOTE_CHECK_FAILED: 'remoteCheckFailed', REMOTE_MERGE_UNCONFIRMED: 'remoteMergeUnknown' }
         if (Object.hasOwn(keys, data?.code)) err.feedbackKey = keys[data.code]
@@ -600,13 +613,46 @@ window.__ModuleLoader__.load({
           h('small', null, t('pinnedPreview'))))
     }
 
-    function IssueRecords({ records, repo, t, repositories, openSession, sessionOpening, sessionError, watcherHandover, filtered, ...controls }) {
+    const historyKey = (row, id) => `${cardKey(row)}:${row.revision}:${id}`
+    const attemptRevision = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i
+    async function readSessionHistory({ repo, number, revision }, sessionId, signal) {
+      const response = await fetch('/api/dk-dsh-chronos/issue-session-history', {
+        method: 'POST', credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', signal,
+        headers: { 'Content-Type': 'application/json', 'x-dk-chronos': '1' }, body: JSON.stringify({ repo, number, revision }),
+      })
+      if (!response.ok) throw Object.assign(new Error('Could not read session history'), { status: response.status })
+      const data = await response.json()
+      if (data?.repo !== repo || data.number !== number || data.revision !== revision || data.sessionId !== sessionId || typeof data.partial !== 'boolean'
+        || !Array.isArray(data.messages) || data.messages.length > 30 || !data.messages.every(m =>
+          ['user', 'assistant'].includes(m?.role) && typeof m.text === 'string' && m.text.length > 0 && m.text.length <= 3000)
+        || data.messages.reduce((size, m) => size + m.text.length, 0) > 24000) throw new Error('Invalid session history')
+      return data
+    }
+
+    function SessionHistoryPreview({ view, t, open, opening, disabled, failed }) {
+      return h('section', { className: 'dc-stack', 'aria-label': t('sessionHistoryTitle') },
+        h('h3', null, t('sessionHistoryTitle')),
+        view.loading && h('p', { role: 'status' }, t('readingSession')),
+        view.error && h('p', { className: 'dc-alert', role: 'alert' }, t(view.error)),
+        view.data && (view.data.messages.length ? h('div', { className: 'dc-stack', tabIndex: 0, style: { maxHeight: '24rem', overflow: 'auto' }, 'aria-label': t('sessionHistoryTitle') },
+          view.data.messages.map(({ role, text }, i) => h('div', { key: i }, h('strong', null, t(role === 'user' ? 'sessionUser' : 'sessionAssistant')),
+            h('p', { style: { whiteSpace: 'pre-wrap' } }, text)))) : h('p', { role: 'status' }, t('emptySessionHistory'))),
+        view.data?.partial && h('p', { className: 'dc-caption' }, t('partialSessionHistory')),
+        open && !view.loading && view.error !== 'sessionHistoryStale' && h('div', { className: 'dc-controls' },
+          h('small', { id: 'dk-chronos-interactive-warning', className: 'dc-caption' }, t('interactiveSessionWarning')),
+          h(Button, { className: 'dc-quiet', disabled: opening || disabled, onClick: open, 'aria-describedby': 'dk-chronos-interactive-warning' }, t(opening ? 'openingSession' : 'openSession'), ' ↗')),
+        failed && h('p', { className: 'dc-alert', role: 'alert' }, t('openSessionFailed')))
+    }
+
+    function IssueRecords({ records, repo, t, repositories, openSession, sessionOpening, sessionError, history, toggleHistory, watcherHandover, filtered, ...controls }) {
       if (!records.length) return h('p', { className: 'dc-caption', role: 'status' }, t(filtered ? 'noMatchingIssues' : 'noActivity'))
       return h('ul', { className: 'dc-list' }, records.map(rec => {
         const r = rec.review, row = issueRow(rec, repo), selected = controls.draft?.row
         const draft = selected?.repo === row.repo && selected.number === row.number && selected.revision === row.revision ? controls.draft : null
         const saved = controls.saved[cardKey(row)]
         const remote = controls.remote[cardKey(row)]
+        const sessionKey = historyKey(row, rec.sessionId), view = history?.key === sessionKey ? history : null
+        const canPreview = !!rec.sessionId && attemptRevision.test(row.revision)
         const disabled = controls.disabled || (!!selected && !draft)
         const remoteOnly = remote || r?.remoteCandidate === true
         const reason = r?.reasons[0] || rec.reason, primaryReason = ['needs-decision', 'failed'].includes(row.phase) ? reason : ''
@@ -628,12 +674,14 @@ window.__ModuleLoader__.load({
           rec.merge && h('p', null, `${t('merged')} · ${t(rec.merge.trigger)} · ${rec.merge.target} · ${rec.merge.sha}`),
           h('div', { className: 'dc-support' },
             !remoteOnly && r?.summary && h(Report, { review: r, t }), !remoteOnly && r && h(ReviewChecks, { row, t, reasons: r.reasons.filter(s => s !== primaryReason) }),
-            rec.sessionId && openSession && h(Button, { className: 'dc-quiet', disabled: !!sessionOpening,
-              onClick: () => openSession(rec.sessionId) }, t(sessionOpening === rec.sessionId ? 'openingSession' : 'openSession'), ' ↗'),
-            sessionError && sessionError === rec.sessionId && h('p', { className: 'dc-alert', role: 'alert' }, t('openSessionFailed')),
-            filtered && (!rec.sessionId || !openSession) && h('span', null, t(rec.sessionId ? 'cannotOpenSession' : 'noSession')),
+            canPreview && h(Button, { 'aria-expanded': !!view, disabled: controls.disabled,
+              onClick: () => toggleHistory(row, rec.sessionId, !!view) }, t(view ? 'hideSession' : 'previewSession')),
+            rec.sessionId && !canPreview && h('span', null, t('sessionHistoryUnbound')),
+            filtered && !rec.sessionId && h('span', null, t('noSession')),
             rec.issueUrl && h('a', { className: 'dc-link', href: rec.issueUrl, target: '_blank', rel: 'noopener noreferrer' }, t('viewIssue'), ' ↗'),
-            rec.updatedAt && h('time', { dateTime: rec.updatedAt }, new Date(rec.updatedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })), rec.author && h('span', null, rec.author)))
+            rec.updatedAt && h('time', { dateTime: rec.updatedAt }, new Date(rec.updatedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })), rec.author && h('span', null, rec.author)),
+          view && h(SessionHistoryPreview, { view, t, open: openSession && (() => openSession(rec.sessionId)),
+            opening: !!sessionOpening, disabled: controls.noInteractive, failed: sessionError === rec.sessionId }))
       }))
     }
 
@@ -646,13 +694,28 @@ window.__ModuleLoader__.load({
 
     function IssueHistory({ repo, group, repositories, t, openSession, sessionCatalog, back }) {
       const [data, setData] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(true)
-      const [sessionOpening, setSessionOpening] = useState(''), [sessionError, setSessionError] = useState('')
-      const navigation = useRef(null)
+      const [sessionOpening, setSessionOpening] = useState(''), [sessionError, setSessionError] = useState(''), [history, setHistory] = useState(null)
+      const navigation = useRef(null), historyRequest = useRef(null)
       const cancelSessionOpen = useCallback(() => {
         navigation.current?.abort(); navigation.current = null; setSessionOpening(''); setSessionError('')
+        historyRequest.current?.abort(); historyRequest.current = null; setHistory(null)
       }, [])
+      const toggleHistory = async (row, id, open) => {
+        cancelSessionOpen()
+        if (open) return
+        const ctl = new AbortController(); historyRequest.current = ctl
+        const key = historyKey(row, id); setHistory({ key, loading: true })
+        try {
+          const data = await readSessionHistory(row, id, ctl.signal)
+          if (!ctl.signal.aborted) setHistory({ key, data })
+        } catch (err) {
+          if (!ctl.signal.aborted) setHistory({ key, error: err.status === 409 ? 'sessionHistoryStale' : 'sessionHistoryFailed' })
+        } finally {
+          if (historyRequest.current === ctl) historyRequest.current = null
+        }
+      }
       const openOriginalSession = async id => {
-        if (navigation.current) return
+        if (navigation.current || noInteractive || intent.current || !confirmLeave()) return
         const attempt = new AbortController(); navigation.current = attempt
         setSessionOpening(id); setSessionError('')
         try {
@@ -696,7 +759,10 @@ window.__ModuleLoader__.load({
       }, [repositories, repo, group, remoteReview, cancelSessionOpen])
       useEffect(() => {
         void load(1)
-        return () => { pending.current?.abort(); pending.current = null; intent.current?.abort(); navigation.current?.abort(); navigation.current = null; remoteReview.dispose() }
+        return () => {
+          pending.current?.abort(); pending.current = null; intent.current?.abort(); navigation.current?.abort(); navigation.current = null
+          historyRequest.current?.abort(); historyRequest.current = null; remoteReview.dispose()
+        }
       }, [load])
       useEffect(() => { heading.current?.focus() }, [repo, data?.page ?? 1])
       useEffect(() => {
@@ -716,12 +782,14 @@ window.__ModuleLoader__.load({
       const change = (row, note) => {
         if (intent.current || blocked) return
         pending.current?.abort(); pending.current = null
+        navigation.current?.abort(); navigation.current = null; setSessionOpening('')
         setFeedback(''); setDraft(note ? { row, note } : null); clearSaved(row)
       }
       const discard = row => { setDraft(null); clearSaved(row) }
       const submit = async (row, note, view) => {
         if (intent.current || blocked || busy || !row.canInstruct || !note?.trim() || !remoteReview.matches(row, view)) return
         pending.current?.abort(); pending.current = null
+        navigation.current?.abort(); navigation.current = null; setSessionOpening('')
         const ctl = new AbortController(); intent.current = ctl; setSending(true); setFeedback('')
         try {
           await repositories.instruct(row, note, ctl.signal, view?.preview)
@@ -731,14 +799,18 @@ window.__ModuleLoader__.load({
         } catch (err) {
           if (!ctl.signal.aborted) {
             saveNote(row, note); setDraft(null); setBlocked(true)
-            if (row.canRemote && (view || ['remoteFeedbackConflict', 'remoteChanged'].includes(err.feedbackKey))) remoteReview.invalidate(row)
+            // An occupied writer proves no instruction was delivered, not that the pins changed.
+            // Refresh still reconciles the pins against the new row before another send.
+            if (row.canRemote && err.feedbackKey !== 'reviewSessionInUse' && (view || ['remoteFeedbackConflict', 'remoteChanged'].includes(err.feedbackKey))) remoteReview.invalidate(row)
             setFeedback({ row, key: err.feedbackKey ?? (err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : err.status === 409 ? 'reviewStale' : 'reviewUncertain') })
           }
         } finally { if (intent.current === ctl) { intent.current = null; if (!ctl.signal.aborted) setSending(false) } }
       }
       const locked = busy || sending || !!draft
+      const noInteractive = locked
+      const confirmLeave = () => !(draft?.note || Object.keys(saved).length) || window.confirm(t('discardNote'))
       const leave = () => {
-        if (intent.current || ((draft?.note || Object.keys(saved).length) && !window.confirm(t('discardNote')))) return
+        if (intent.current || !confirmLeave()) return
         cancelSessionOpen(); back()
       }
       return h('div', { className: 'dc-issues' },
@@ -749,7 +821,8 @@ window.__ModuleLoader__.load({
         busy && h('p', { role: 'status' }, t('loadingReviews')), error && h('p', { className: 'dc-alert', role: 'alert' }, t(error)),
         data?.watcherWaitingForPrevious === true && h('p', { className: 'dc-status', role: 'status' }, t('watcherHandover')),
         data && h(IssueRecords, { records: data.records, repo, repositories, t, openSession: openSession && openOriginalSession,
-           sessionOpening, sessionError, watcherHandover: data.watcherWaitingForPrevious === true, filtered: !!group, draft, saved, discard, submit, change, disabled: busy || sending, blocked,
+          sessionOpening, sessionError, history, toggleHistory, watcherHandover: data.watcherWaitingForPrevious === true, filtered: !!group,
+          draft, saved, discard, submit, change, disabled: busy || sending, blocked, noInteractive,
           remote, openRemote: remoteReview.open, collapse: remoteReview.collapse, returnLocal: remoteReview.returnLocal }),
         h(UnsentNotes, { t, notes: saved, editable: new Set(data?.records.filter(rec => rec.review?.canInstruct).map(rec => cardKey(issueRow(rec, repo)))) }),
         data?.pageCount > 1 && h('div', { className: 'dc-controls dc-pager' },
@@ -1152,6 +1225,7 @@ function createChatApprovalInput(sessionId, post, publish) {
         }
       } catch (err) {
         const note = err?.status === 409 && err.code === 'REMOTE_FIX_CONFLICT' ? 'remoteConflict'
+          : err?.status === 409 && err.code === 'CHRONOS_SESSION_IN_USE' ? 'sessionInUse'
           : err?.status === 403 ? 'denied' : err?.status === 503 ? 'unavailable' : [404, 409].includes(err?.status) ? 'changed' : 'unknown'
         if (!lifetime.signal.aborted) publish({ binding, note })
       } finally { submitting = false }
@@ -1165,9 +1239,11 @@ function registerChatApprovalDock(ctx, { createElement: h, useEffect, useRef, us
     en: { label: 'Review instructions: {issue} → {target}', hint: 'Write your full instructions in the chat box (plain text, up to 2000 characters). Only Send instructions submits them for review. Normal chat does not.',
       send: 'Send instructions', sending: 'Sending instructions…', accepted: 'Instructions accepted. Check the issue for the outcome.',
       changed: 'The review changed. Check the issue before sending again.', remoteConflict: 'Open this issue in Chronos and view the remote changes before sending your instructions.', unknown: 'Receipt not confirmed. Check the issue; do not submit again.',
+      sessionInUse: 'The original session already has a writer. Your draft was not sent. Copy it before leaving, then paste it into the Chronos issue card after write access is released.',
       denied: 'Use the local owner window to submit instructions.', unavailable: 'Review instructions are unavailable. Check the issue in Chronos.' },
     zh: { label: '审批要求：{issue} → {target}', hint: '请在聊天框写下完整要求（纯文本，最多 2000 字）。只有「发送审批要求」会提交审批；普通聊天不会。',
       send: '发送审批要求', sending: '正在发送审批要求…', accepted: '审批要求已受理，请查看议题进展。', changed: '审核记录已变化，请核对议题后再发送。',
+      sessionInUse: '原会话的写权正被占用，审批意见未发送。请先复制草稿，等写权释放后粘贴到 Chronos 议题卡提交。',
       remoteConflict: '请在 Chronos 打开此议题，查看远端改动后再发送审批要求。', unknown: '未能确认是否受理，请查看议题，不要重复发送。', denied: '仅本机所有者窗口可提交审批要求。', unavailable: '暂不能提交审批要求，请在 Chronos 查看议题。' },
   }
   ctx.effect(() => ctx.locale.register(id, messages), `${id}: dictionaries`)
