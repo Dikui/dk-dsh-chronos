@@ -26,6 +26,7 @@ test('two issue worktrees share only the parent workspace panel; an ordinary ses
   writeFileSync(join(path, 'note'), 'baseline'); git(path, 'add', 'note'); git(path, 'commit', '-qm', 'init'); git(path, 'push', '-q', 'origin', 'HEAD:main')
   writeFileSync(join(path, 'note'), 'my pending work'); const pendingDiff = git(path, 'diff')
   const config = normalizeConfig({ storageDir: join(root, 'store'), startFrom: 'all-open', dshCommand: fileURLToPath(new URL('./fixtures/fake-dsh.mjs', import.meta.url)), repos: [{ repo: 'me/proj', path, mergeMode: 'direct', modelSelection: { provider: 'fixture', model: 'fixture-chat' } }] })
+  config.executionMode = 'legacy'
   const gh = new FakeGitHub(); gh.getRepo = async () => ({ owner: gh.owner, clone_url: remote })
   const state = new StateStore(config.storageDir)
   const resumed = [], note = '这次只把 parser 的修复合入；renderer 留给我再看。'

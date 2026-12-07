@@ -34,7 +34,7 @@ function modeEditor(raw) {
 const pkg=process.env.PSTACK_TEST_PACKAGE, dsh=process.env.PSTACK_TEST_DSH_CLI
 const name='me/widget', number=42
 const options={skip:(!pkg || !dsh) && 'Set PSTACK_TEST_PACKAGE and PSTACK_TEST_DSH_CLI',timeout:90_000}
-for (const managed of [false,true]) test(managed ? 'global Pstack provisions the backend once and its candidate survives a switch to the legacy CLI' : 'a real background Pstack candidate survives a watcher restart and only lands after approval',options,async t=>{
+for (const managed of [false,true]) test(managed ? 'global Pstack provisions the backend once and its candidate survives a watcher restart' : 'a real background Pstack candidate survives a watcher restart and only lands after approval',options,async t=>{
  const parent=realpathSync(tmpdir()),root=mkdtempSync(join(parent,'chronos-pstack-e2e-'))
  t.after(()=>{assert.equal(dirname(realpathSync(root)),parent);rmSync(root,{recursive:true,force:true})})
  const checkout=join(root,'checkout'),wtRoot=join(root,'trees'),remote=join(root,'remote.git'),configFile=join(root,'control.json'),cli=realpathSync(join(pkg,'solver/cli.js'))
@@ -46,7 +46,7 @@ for (const managed of [false,true]) test(managed ? 'global Pstack provisions the
  const gh=new FakeGitHub();gh.getRepo=async()=>({owner:gh.owner,clone_url:remote});gh.openIssue(number,{author:'me',title:'Local edit scenario',body:'## Plan\nFix the content regression.\n## Acceptance\n- main.txt is revised.'})
  if(managed) await editor.save('pstack')
  function watcher(){const config=editor.config();return new Chronos({config,github:gh,git:new Git(),state:new StateStore(config.storageDir),queue:new JobQueue(),logger:{info(){},warn(){},error:console.error},runSession:()=>assert.fail('legacy fallback is forbidden')})}
- let e=watcher();const cycle=async()=>{await e.pollAll();await e.queue.onIdle()};await cycle();const runId=e.state.getIssue(name,number)?.solverTask?.runId;assert.ok(runId,'persisted task before restart');await e.stop();if(managed)await editor.save('legacy');e=watcher();t.after(()=>e.stop());await e.start();await e.queue.onIdle()
+ let e=watcher();const cycle=async()=>{await e.pollAll();await e.queue.onIdle()};await cycle();const runId=e.state.getIssue(name,number)?.solverTask?.runId;assert.ok(runId,'persisted task before restart');await e.stop();e=watcher();t.after(()=>e.stop());await e.start();await e.queue.onIdle()
  for(let i=0;i<160;i++){const rec=e.state.getIssue(name,number);if(['needs-decision','failed','awaiting-approval','done'].includes(rec?.phase))break;await delay(150);await cycle()}
  const rec=e.state.getIssue(name,number);assert.equal(rec.phase,'awaiting-approval',`${rec.phase}: ${rec.reviewFailure||rec.error||rec.solverSnapshot?.result?.code}`);assert.equal(rec.solverTask.runId,runId);assert.equal(rec.solverSnapshot.result.status,'candidate_ready');assert.equal(rec.solverSnapshot.result.review.status,'passed');assert.equal(rec.review.verification.status,'passed');assert.equal(base,git(remote,'rev-parse','main'))
  // The synthetic GitHub controls the operator lease; no credentials or forge requests are made.

@@ -22,6 +22,7 @@ async function fixture(t, mergeMode = 'branch') {
   git(root,'init','--bare','-b','main',bare); git(root,'clone',bare,path)
   writeFileSync(join(path,'feature'),'old\n');git(path,'add','feature');git(path,'commit','-m','base');git(path,'push','origin','main')
   const base=git(bare,'rev-parse','main'), config=normalizeConfig({startFrom:'all-open',storageDir:join(root,'store'),repos:[{repo,path,mergeMode,testCommand:'check',modelSelection:{provider:'fixture',model:'demo'}}]})
+  config.executionMode = 'legacy'
   const gh = new FakeGitHub(); gh.getRepo=async()=>({owner:gh.owner,clone_url:bare}); const prHead=()=>git(bare,'rev-parse',branch), main=()=>git(bare,'rev-parse','main')
   gh.getPull=async (_,n)=>{const p=gh.pulls.find(p=>p.number===n);return {number:n,state:p.state,merged:p.state==='closed',html_url:p.html_url,merge_commit_sha:p.sha,head:{ref:p.head,sha:prHead(),repo:{full_name:repo}},base:{ref:p.base,sha:main(),repo:{full_name:repo}}}}
   gh.mergePull=async (_,n,head)=>{assert.equal(head,prHead());const parent=main(),sha=git(bare,'commit-tree',`${head}^{tree}`,'-p',parent,'-p',head,'-m','Merge reviewed PR');git(bare,'update-ref','refs/heads/main',sha,parent);const p=gh.pulls.find(p=>p.number===n); Object.assign(p,{state:'closed',sha}); return {merged:true,sha}}

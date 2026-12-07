@@ -23,10 +23,10 @@ window.__ModuleLoader__.load({
         decisionHint: 'Describe everything you want the original session to do…',
         title: 'Chronos', repositories: 'Repositories', intro: 'Select a status or open a repository to review changes and send instructions to an issue session.',
         add: 'Add repository', edit: 'Edit settings', pause: 'Pause', enable: 'Enable', remove: 'Remove', refresh: 'Refresh', cancel: 'Cancel', backToRepos: 'Back to repositories', save: 'Save changes',
-        executionMode: 'Task execution mode', legacyMode: 'Legacy (headless CLI)', standardMode: 'Standard', ptcMode: 'PTC', minimalMode: 'Minimal', creatorMode: 'Creator', saveMode: 'Save mode', modeSaved: 'Task execution mode saved.',
+        executionMode: 'Task execution mode', standardMode: 'Standard', ptcMode: 'PTC', minimalMode: 'Minimal', creatorMode: 'Creator', saveMode: 'Save mode', modeSaved: 'Task execution mode saved.',
         modeRefused: 'The mode change was not accepted. Recheck availability and review the current setting before trying again.',
         modeUncertain: 'The saved mode could not be confirmed. Recheck availability before trying again.',
-        currentMode: 'Saved mode: {mode}', recheckMode: 'Recheck availability', modeReady: '{mode} is ready.', modeUnavailable: '{mode} is unavailable',
+        recheckMode: 'Recheck availability', modeReady: '{mode} is ready.', modeUnavailable: '{mode} is unavailable',
         host_unavailable: 'This DSH host cannot start a restricted session.',
         pstack_unavailable: 'Pstack is not available in this DSH host.',
         preset_unavailable: 'The mode is no longer installed or could not be loaded by DSH.',
@@ -35,9 +35,9 @@ window.__ModuleLoader__.load({
         unsafe_paths: 'Repository and control directories are not safely isolated.',
         endpoint_unavailable: 'The local control endpoint or task ledger is unavailable.',
         probe_failed: 'The mode readiness check failed.',
-        modeScope: 'Choose a DSH mode for new issues. Unlike interactive sessions, DSH presets here run with restricted Chronos tools. Existing tasks, repository models and approval rules stay unchanged.',
-        chooseMode: 'Select a mode…', modeCatalogUnavailable: 'Could not read the DSH mode list. Recheck availability to try again.', modeWithReason: '{mode}: {reason}',
-        modeInherited: 'No global mode has been saved. Existing per-repository execution modes still apply.',
+        modeScope: 'Applies to new issues only. Presets run with restricted Chronos tools.',
+        modeCatalogUnavailable: 'Could not read the DSH mode list. Recheck availability to try again.', modeWithReason: '{mode}: {reason}',
+        modeInherited: 'No global mode saved; Standard applies to new issues until you save one.',
         loading: 'Loading repositories…', saving: 'Saving changes…', saved: 'Repository settings saved.', retry: 'Reload list',
         empty: 'No repositories configured', emptyHint: 'Add a repository that already has a local checkout. It will stay paused until you enable it.',
         enabled: 'Enabled', paused: 'Paused', repo: 'GitHub repository (owner/name)', path: 'Local checkout path', baseBranch: 'Base branch', mergeMode: 'Merge mode',
@@ -88,10 +88,10 @@ window.__ModuleLoader__.load({
         decisionHint: '写下希望原会话如何处理这个议题，可包含条件或多项要求…',
         title: 'Chronos 议题自愈', repositories: '仓库', intro: '选择状态或打开仓库，即可查看改动并向议题会话发送审批要求。',
         add: '添加仓库', edit: '编辑配置', pause: '暂停', enable: '启用', remove: '移除', refresh: '刷新', cancel: '取消', backToRepos: '返回仓库列表', save: '保存更改',
-        executionMode: '任务执行模式', legacyMode: '旧版（无界面 CLI）', standardMode: '标准', ptcMode: 'PTC', minimalMode: '极简', creatorMode: '创造', saveMode: '保存模式', modeSaved: '任务执行模式已保存。',
+        executionMode: '任务执行模式', standardMode: '标准', ptcMode: 'PTC', minimalMode: '极简', creatorMode: '创造', saveMode: '保存模式', modeSaved: '任务执行模式已保存。',
         modeRefused: '此次模式更改未获受理。请重新检测并核对当前设置后再试。',
         modeUncertain: '无法确认模式是否已保存。请先重新检测，再决定是否重试。',
-        currentMode: '已保存的模式：{mode}', recheckMode: '重新检测', modeReady: '{mode} 已就绪。', modeUnavailable: '{mode} 不可用',
+        recheckMode: '重新检测', modeReady: '{mode} 已就绪。', modeUnavailable: '{mode} 不可用',
         host_unavailable: '当前 DSH 无法启动受限会话。',
         pstack_unavailable: '当前 DSH 未提供 Pstack 模式。',
         preset_unavailable: '当前 DSH 已移除或未能加载此模式。',
@@ -100,9 +100,9 @@ window.__ModuleLoader__.load({
         unsafe_paths: '仓库目录与控制目录未安全隔离。',
         endpoint_unavailable: '本地控制端点或任务记录不可用。',
         probe_failed: '模式可用性检查未通过。',
-        modeScope: '为新议题选择 DSH 模式。与交互会话不同，这里的 DSH 预设仅使用 Chronos 受限工具。现有任务、仓库模型和审批规则不变。',
-        chooseMode: '请选择模式…', modeCatalogUnavailable: '未能读取 DSH 模式列表。请重新检测。', modeWithReason: '{mode}：{reason}',
-        modeInherited: '尚未保存全局模式；已有的逐仓执行模式仍然有效。',
+        modeScope: '仅对新议题生效；预设仅使用 Chronos 受限工具。',
+        modeCatalogUnavailable: '未能读取 DSH 模式列表。请重新检测。', modeWithReason: '{mode}：{reason}',
+        modeInherited: '尚未保存全局模式；新议题默认使用「标准」，可在此保存其他模式。',
         loading: '正在读取仓库…', saving: '正在保存更改…', saved: '仓库配置已保存。', retry: '重新加载列表',
         empty: '尚未配置仓库', emptyHint: '添加一个已检出到本地的仓库。新仓库默认暂停，需手动启用。',
         enabled: '已启用', paused: '已暂停', repo: 'GitHub 仓库（owner/name）', path: '本地检出路径', baseBranch: '基线分支', mergeMode: '合入方式',
@@ -157,6 +157,13 @@ window.__ModuleLoader__.load({
 .dk-chronos .dc-list {list-style:none; padding:0; margin:0; display:grid; gap:.65rem}
 .dk-chronos .dc-card {padding:1rem; border:1px solid var(--dsw-alias-settings-card-stroke); border-radius:var(--dsw-radius-md); background:var(--dsw-alias-settings-card-fill)}
 .dk-chronos .dc-card > * + *,.dk-chronos .dc-stack > * + * {margin-top:.8rem}
+.dk-chronos .dc-settings {margin-top:2.5rem; padding-top:1.15rem; border-top:1px solid var(--dsw-alias-settings-card-stroke)}
+.dk-chronos .dc-settings-head {display:flex; align-items:baseline; flex-wrap:wrap; gap:.15rem .9rem}
+.dk-chronos .dc-settings-head h2 {font-size:14px; flex-shrink:0}
+.dk-chronos .dc-settings-row {display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; margin-top:.7rem}
+.dk-chronos .dc-settings-row select {flex:1 1 15rem; width:auto; min-width:9rem}
+.dk-chronos .dc-settings-note {margin-top:.45rem}
+.dk-chronos .dc-settings-note:empty {display:none}
 .dk-chronos .dc-badge {display:inline-flex; align-items:center; gap:.4em; padding:.1em .6em; border-radius:var(--dsw-radius-pill,999px); color:var(--dsw-alias-label-secondary); background:var(--dsw-alias-card-fill); white-space:nowrap}
 .dk-chronos .dc-badge[data-enabled] {border:1px solid var(--dsw-alias-settings-card-stroke); background:transparent}
 .dk-chronos .dc-badge[data-enabled]::before {content:''; width:.4rem; height:.4rem; border-radius:50%; background:currentColor}
@@ -640,7 +647,7 @@ window.__ModuleLoader__.load({
         view.data?.partial && h('p', { className: 'dc-caption' }, t('partialSessionHistory')),
         open && !view.loading && view.error !== 'sessionHistoryStale' && h('div', { className: 'dc-controls' },
           h('small', { id: 'dk-chronos-interactive-warning', className: 'dc-caption' }, t('interactiveSessionWarning')),
-          h(Button, { className: 'dc-quiet', disabled: opening || disabled, onClick: open, 'aria-describedby': 'dk-chronos-interactive-warning' }, t(opening ? 'openingSession' : 'openSession'), ' ↗')),
+          h(Button, { disabled: opening || disabled, onClick: open, 'aria-describedby': 'dk-chronos-interactive-warning' }, t(opening ? 'openingSession' : 'openSession'), ' ↗')),
         failed && h('p', { className: 'dc-alert', role: 'alert' }, t('openSessionFailed')))
     }
 
@@ -833,31 +840,32 @@ window.__ModuleLoader__.load({
 
     // Backend reasons are stable codes, not displayable diagnostics or paths.
     const modeReasons = new Set(['host_unavailable', 'pstack_unavailable', 'preset_unavailable', 'runner_unavailable', 'model_unavailable', 'unsafe_paths', 'endpoint_unavailable', 'probe_failed'])
-    const builtInModeLabels = new Map([['legacy', 'legacyMode'], ['preset:standard', 'standardMode'], ['preset:ptc', 'ptcMode'],
+    const builtInModeLabels = new Map([['preset:standard', 'standardMode'], ['preset:ptc', 'ptcMode'],
       ['preset:minimal', 'minimalMode'], ['preset:cordis', 'creatorMode']])
     function ExecutionMode({ mode, revision, t, disabled, busy, submit, recheck }) {
       const [draft, setDraft] = useState(null)
       const selected = mode.options.find(row => row.id === mode.selected)
       // Do not silently rebase a choice onto a revision received by polling.
-      const choice = (draft?.revision === revision && mode.options.find(row => row.id === draft.choice)) || (mode.explicit ? selected : null)
-      const canSave = !disabled && choice?.available === true && (!mode.explicit || choice !== selected)
+      const choice = (draft?.revision === revision && mode.options.find(row => row.id === draft.choice)) || selected
+      const canSave = !disabled && choice?.available === true && choice !== selected
       const label = ({ id, name }) => name || (builtInModeLabels.has(id) ? t(builtInModeLabels.get(id)) : id === 'pstack' ? 'Pstack' : id.replace(/^preset:/, ''))
       const unavailable = row => modeReasons.has(row.reason) ? t('modeWithReason', { mode: label(row), reason: t(row.reason) })
         : t('modeUnavailable', { mode: label(row) })
       const readiness = mode.catalogUnavailable ? t('modeCatalogUnavailable') : mode.explicit && !selected.available ? unavailable(selected)
-        : choice?.available && choice.id !== 'legacy' ? t('modeReady', { mode: label(choice) }) : ''
-      return h('section', { className: 'dc-card', 'aria-labelledby': 'dc-execution-mode' },
-        h('h2', { id: 'dc-execution-mode' }, t('executionMode')),
-        h('p', { className: 'dc-caption', id: 'dc-mode-scope' }, t('modeScope')),
-        h('p', null, mode.explicit ? t('currentMode', { mode: label(selected) }) : t('modeInherited')),
-        h('select', { value: choice?.id ?? '', disabled, 'aria-labelledby': 'dc-execution-mode', 'aria-describedby': 'dc-mode-scope dc-mode-readiness',
-          onChange: e => setDraft({ choice: e.target.value, revision }) },
-          !mode.explicit && h('option', { value: '', disabled: true }, t('chooseMode')),
-          mode.options.map(row => h('option', { key: row.id, value: row.id, disabled: !row.available },
-            row.available ? label(row) : unavailable(row)))),
-        h('p', { role: 'status', id: 'dc-mode-readiness' }, readiness),
-        h('div', { className: 'dc-controls' }, h(Button, { primary: true, disabled: !canSave,
-          onClick: () => { if (canSave) submit(choice.id) } }, t('saveMode')), h(Button, { disabled: busy, onClick: recheck }, t('recheckMode'))))
+        : choice?.available ? t('modeReady', { mode: label(choice) }) : ''
+      return h('section', { className: 'dc-settings', 'aria-labelledby': 'dc-execution-mode' },
+        h('div', { className: 'dc-settings-head' }, h('h2', { id: 'dc-execution-mode' }, t('executionMode')),
+          h('p', { className: 'dc-caption', id: 'dc-mode-scope' }, t('modeScope'))),
+        h('div', { className: 'dc-settings-row' },
+          h('select', { value: choice?.id ?? '', disabled, 'aria-labelledby': 'dc-execution-mode', 'aria-describedby': 'dc-mode-scope dc-mode-readiness',
+            onChange: e => setDraft({ choice: e.target.value, revision }) },
+            mode.options.map(row => h('option', { key: row.id, value: row.id, disabled: !row.available },
+              row.available ? label(row) : unavailable(row)))),
+          h(Button, { primary: true, disabled: !canSave,
+            onClick: () => { if (canSave) submit(choice.id) } }, t('saveMode')),
+          h(Button, { disabled: busy, onClick: recheck }, t('recheckMode'))),
+        h('p', { className: 'dc-caption dc-settings-note', role: 'status', id: 'dc-mode-readiness' }, readiness),
+        !mode.explicit && h('p', { className: 'dc-caption dc-settings-note' }, t('modeInherited')))
     }
 
     function RepositoryCard({ row, counts, t, open, disabled }) {
@@ -1135,8 +1143,6 @@ window.__ModuleLoader__.load({
         view?.action !== 'issueHistory' && h('p', { className: 'dc-intro dc-caption' }, t('intro')),
         h('p', { className: 'dc-status', role: 'status' }, busy || notice ? t(busy || notice) : ''),
         h('div', { hidden: !!view },
-          !view && snapshot?.executionMode && h(ExecutionMode, { mode: snapshot.executionMode, revision: snapshot.revision, t, disabled,
-            busy: !!busy, recheck: () => run('list'), submit: mode => run('set-mode', { mode }, snapshot.revision) }),
           snapshot?.status && h(StatusStrip, { status: snapshot.status, repos: snapshot.repos, t, open, disabled }),
           h('div', { className: 'dc-bar' }, h('h2', null, t('repositories'), snapshot && ` · ${snapshot.repos.length}`),
             h('div', { className: 'dc-controls' },
@@ -1146,7 +1152,9 @@ window.__ModuleLoader__.load({
           snapshot && (snapshot.repos.length ? h('ul', { className: 'dc-list dc-repositories' }, ...snapshot.repos.map(row => h(RepositoryCard, {
             key: row.repo, row, counts: snapshot.status?.repos[row.repo]?.counts, disabled, open, t,
           })))
-            : h('div', { className: 'dc-card dc-stack' }, h('h3', null, t('empty')), h('p', { className: 'dc-caption' }, t('emptyHint'))))),
+            : h('div', { className: 'dc-card dc-stack' }, h('h3', null, t('empty')), h('p', { className: 'dc-caption' }, t('emptyHint')))),
+          !view && snapshot?.executionMode && h(ExecutionMode, { mode: snapshot.executionMode, revision: snapshot.revision, t, disabled,
+            busy: !!busy, recheck: () => run('list'), submit: mode => run('set-mode', { mode }, snapshot.revision) })),
         view && (view.action === 'issueHistory'
           ? h(IssueHistory, { repo: view.row?.repo ?? null, group: view.group, repositories, t, openSession, sessionCatalog, back: cancel })
           : h(Editor, { view, t, repositories, busy: !!busy, blocked: !!error?.reload, feedback, cancel, submit: (action, fields) => run(action, fields, snapshot.revision) }))))

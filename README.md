@@ -2,7 +2,7 @@
 
 DeepSeek Harness 插件：监控 GitHub 仓库的 issue。新 issue 出现时，在对应的本地仓库里开一个独立 worktree，拉起 dsh 会话分诊、复现、修复和验证，再按规则自动合入，或者等待你处理。
 
-> **选择后台执行模式**：Chronos 设置的「任务执行模式」跟随当前 DSH 注册的 Agent 模式，包括内置和自定义模式。保存后用于所有已启用仓库的新 Issue；已入队任务仍使用原模式。原生会话在独立 worktree 中使用仓库已选模型和 Chronos 受限工具，不继承互动会话的工具权限。旧版 CLI 仍可选；未保存全局选择时沿用已有仓库配置。参见[准备与故障排查](./docs/issue-solver/v1/operator.md)和 [Issue Solver v1 协议](./docs/issue-solver/v1/README.md)。
+> **选择后台执行模式**：Chronos 设置的「任务执行模式」跟随当前 DSH 注册的 Agent 模式，包括内置和自定义模式。保存后用于所有已启用仓库的新 Issue；已入队任务仍使用原模式。原生会话在独立 worktree 中使用仓库已选模型和 Chronos 受限工具，不继承互动会话的工具权限。未保存全局选择时默认使用「标准」；已有仓库配置优先。旧版 headless CLI 模式已从设置中移除。参见[准备与故障排查](./docs/issue-solver/v1/operator.md)和 [Issue Solver v1 协议](./docs/issue-solver/v1/README.md)。
 
 ## 处理流程
 

@@ -20,6 +20,8 @@ function setup(t, overrides={}, global={}) {
   git(root,'init','--bare','-b','main',remote); git(root,'clone',remote,path); writeFileSync(join(path,'note'),'hello'); git(path,'add','note'); git(path,'commit','-m','baseline'); git(path,'push','origin','main')
   const gh=new FakeGitHub(); gh.getRepo=async()=>({ owner:gh.owner,clone_url:remote }); gh.openIssue(1,{title:'Parser output',body:'## Plan\nAdd an empty-input regression\n## Acceptance\n- Empty input yields no rows'})
   const config=normalizeConfig({storageDir:join(root,'chronos'), startFrom:'all-open', ...global, repos:[{repo,path,modelSelection:model,solver:'pstack',solverCommand:process.execPath,solverConfigFile,...overrides}]})
+  // The CLI executor is no longer a selectable mode; this fixture opts into it after migration.
+  if (global.executionMode === 'legacy') config.executionMode = 'legacy'
   const calls=[], observed=[],errors=[]; let request, response
   const snapshot=(state='accepted',revision=0,result)=>({protocol,kind:'snapshot',runId:request.runId,state,revision,baseSha:request.task.target.baseSha,startHeadSha:request.task.target.startHeadSha,execution:state==='accepted'?null:{sessionRef:'test-session',confirmedModel:model},...(result&&{result})})
   const managedLookups=[]

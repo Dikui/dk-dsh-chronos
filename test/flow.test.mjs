@@ -60,6 +60,7 @@ function setup(repoOverrides = {}, globalOverrides = {}, gh = new FakeGitHub()) 
     ...globalOverrides,
     repos: [{ repo: 'me/proj', path: clone, modelSelection: { provider: 'fixture', model: 'fixture-chat' }, testCommand: '! grep -q broken fix-*.txt 2>/dev/null', ...repoOverrides }],
   })
+  config.executionMode = 'legacy'
   const queue = new JobQueue({ concurrency: config.concurrency, onError: (e) => { throw e } })
   const query = { observeSession: id => {
     const row = readFileSync(dshLog, 'utf8').trim().split('\n').map(line => JSON.parse(line)).find(row => row.sessionId === id)

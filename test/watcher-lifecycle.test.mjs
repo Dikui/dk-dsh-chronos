@@ -18,7 +18,7 @@ function gate() {
   return { promise, resolve }
 }
 const logger = { info() {}, warn() {}, error: assert.fail }
-const config = (storageDir) => normalizeConfig({ storageDir, repos: [{ repo: 'me/proj', path: '/fake/proj', modelSelection: { provider: 'fixture', model: 'fixture-chat' } }] })
+const config = (storageDir) => { const c = normalizeConfig({ storageDir, repos: [{ repo: 'me/proj', path: '/fake/proj', modelSelection: { provider: 'fixture', model: 'fixture-chat' } }] }); c.executionMode = 'legacy'; return c }
 async function until(check, turns = 20) {
   for (let i = 0; i < turns; i++) { if (check()) return; await nextTurn() }
   assert.fail('condition did not settle')
@@ -86,6 +86,7 @@ test('[small/regression] a legacy repository does not poll or advance its cursor
   const c = normalizeConfig({ storageDir: dir, repos: [
     { repo: 'me/legacy', path: '/fake/legacy', enabled: true }, config(dir).repos[0],
   ] })
+  c.executionMode = 'legacy'
   const state = new StateStore(dir), github = new FakeGitHub(), checked = []
   state.setCursor('me/legacy', { issuesSince: '2025-01-01' })
   github.listIssues = async repo => { checked.push(repo); return [] }

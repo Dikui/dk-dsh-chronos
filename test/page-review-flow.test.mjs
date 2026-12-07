@@ -25,6 +25,7 @@ for (const pass of [true, false]) test(`owner requests a change and conditional 
   writeFileSync(join(path,'mode.txt'), 'old behavior\n'); git(path,'add','mode.txt'); git(path,'commit','-m','base'); git(path,'push','origin','main')
   const base = git(remote,'rev-parse','main'), feedback = '不做开关。\n请默认启用；测试通过就合入，否则告诉我失败原因。'
   const config = normalizeConfig({ storageDir:join(root,'store'), startFrom:'all-open', repos:[{ repo, path, mergeMode:'direct', testCommand:'check', modelSelection:{ provider:'test',model:'test' } }] })
+  config.executionMode = 'legacy'
   const gh = new FakeGitHub(), sessionId = 'session-11111111-2222-4333-8abc-555555555555', turns = [], checked = []
   let newHead
   gh.getRepo = async () => ({ owner: gh.owner, clone_url: remote })

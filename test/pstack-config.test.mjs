@@ -13,12 +13,12 @@ test('pstack has an explicit provider, bounded repair budget and app-bound requi
 })
 
 // Global mode rollout [small/spec]: today's intake choice does not change a saved record's executor.
-for (const [global, expected] of [[undefined,['legacy','pstack']], ['legacy',['legacy','legacy']], ['pstack',['pstack','pstack']]]) {
+for (const [global, expected] of [[undefined,['preset:standard','pstack']], ['legacy',['preset:standard','preset:standard']], ['pstack',['pstack','pstack']]]) {
   test(`global ${global ?? 'unset'} selects only new work and preserves the repository policy`, () => {
     const c = normalizeConfig({executionMode:global, pstackCommand:'/opt/pstack', pstackRunnerConfigFile:'/private/runner.json', repos:[
       {...base, solver:'legacy', testCommand:'check', solverRequiredChecks:['39:ci']}, {...base, repo:'other/proj', ...settings},
     ]})
-    assert.equal(c.executionMode,global); assert.equal(c.pstackCommand,'/opt/pstack'); assert.equal(c.pstackRunnerConfigFile,'/private/runner.json')
+    assert.equal(c.executionMode, global === 'legacy' ? 'preset:standard' : global); assert.equal(c.pstackCommand,'/opt/pstack'); assert.equal(c.pstackRunnerConfigFile,'/private/runner.json')
     assert.deepEqual(c.repos.map(r => newIssueMode(c,r)), expected)
     assert.ok(hasIssueSolverRoute(c.repos[1],{solver:'pstack'})); assert.ok(!hasIssueSolverRoute(c.repos[0],{solver:'pstack'}))
     assert.ok(hasIssueSolverRoute(c.repos[0],{solver:'pstack',solverRoute:'managed'})); assert.ok(!hasIssueSolverRoute(c.repos[0],{solver:'legacy',solverRoute:'managed'}))
