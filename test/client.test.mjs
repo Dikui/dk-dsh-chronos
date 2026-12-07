@@ -464,7 +464,10 @@ test('a stale pinned request keeps its text and requires viewing the replacement
 // small / spec — Use the existing nonvisual main-slot host to exercise the global
 // mode controls. The fake owner endpoint records every action, including reloads.
 const modeSnapshot = (selected = 'legacy', available = true, reason = 'ready', explicit = true) =>
-  ({ ...snapshot, executionMode: { selected, available, reason, explicit } })
+  ({ ...snapshot, executionMode: { selected, explicit, options: [
+    { id:'preset:standard', available:true, reason:'ready' }, { id:'pstack', available, reason },
+    { id:'preset:custom', name:'My Workflow', available:true, reason:'ready' }, { id:'legacy', available:true, reason:'ready' },
+  ] } })
 async function modePanel(respond, lang = 'en') {
   const ui = componentHost(), m = mount(respond, true, ui.react), props = m.slots.get('main').inject()
   const t = (key, args = {}) => m.messages[lang][key].replace(/\{(\w+)\}/g, (_, k) => args[k])
@@ -472,7 +475,7 @@ async function modePanel(respond, lang = 'en') {
   const render = async () => { nodes = await ui.render(m.components.get('main'), { ...props, t }) }
   const button = label => nodes.find(n => n.type === 'button' && n.props.children.flat(Infinity).includes(label))?.props
   const click = async label => { const b = button(label); assert.ok(b && !b.disabled, label); b.onClick({}); await render() }
-  const select = () => nodes.find(n => n.type === 'select' && n.props.children.flat(Infinity).some(c => c?.props?.value === 'pstack'))?.props
+  const select = () => nodes.find(n => n.type === 'select' && n.props['aria-labelledby'] === 'dc-execution-mode')?.props
   await render()
   return { requests: m.requests, render, button, click, select,
     choose: async mode => { select().onChange({ target: { value: mode } }); await render() },
@@ -485,7 +488,8 @@ test('the repository overview alone offers the localized global mode when suppor
   for (const [lang, heading, edit] of [['en', 'Task execution mode', 'Edit settings'], ['zh', '任务执行模式', '编辑配置']]) {
     const panel = await modePanel(p => ({ json: p.action === 'models' ? { routes: [], partial: false } : modeSnapshot() }), lang)
     assert.ok(panel.text().includes(heading)); assert.equal(panel.select()?.value, 'legacy')
-    assert.equal(panel.option('legacy').children[0], lang === 'zh' ? '标准' : 'Standard')
+    assert.equal(panel.option('preset:standard').children[0], lang === 'zh' ? '标准' : 'Standard')
+    assert.equal(panel.option('preset:custom').children[0], 'My Workflow')
     assert.equal(panel.option('pstack').children[0], 'Pstack')
     await panel.click(edit); assert.ok(!panel.select()); assert.ok(!panel.text().includes(heading))
   }
@@ -494,13 +498,14 @@ test('the repository overview alone offers the localized global mode when suppor
 })
 
 test('saving a global mode refreshes it before confirming the explicit selection', async () => {
-  for (const choice of ['legacy', 'pstack']) {
+  for (const choice of ['legacy', 'pstack', 'preset:custom']) {
     let state = modeSnapshot('legacy', true, 'ready', false)
     const panel = await modePanel(p => {
       if (p.action === 'set-mode') state = { ...modeSnapshot(p.mode), revision: 'new' }
       return { json: state }
     })
     assert.match(panel.text(), /per-repository execution modes still apply/)
+    assert.equal(panel.select().value, ''); assert.equal(panel.button('Save mode').disabled, true)
     await panel.choose(choice); await panel.click('Save mode')
     assert.deepEqual(panel.requests, [{ action: 'list' }, { action: 'set-mode', revision: 'abc', mode: choice }, { action: 'list' }])
     assert.equal(panel.select().value, choice); assert.equal(panel.button('Save mode').disabled, true)
@@ -508,18 +513,31 @@ test('saving a global mode refreshes it before confirming the explicit selection
   }
 })
 
-test('an unavailable Pstack explains why but permits returning to Standard', async () => {
+test('an unavailable Pstack explains why but permits choosing Standard', async () => {
   let state = modeSnapshot('pstack', false, 'model_unavailable')
   const panel = await modePanel(p => {
-    if (p.action === 'set-mode') state = { ...modeSnapshot('legacy', false, 'model_unavailable'), revision: 'new' }
+    if (p.action === 'set-mode') state = { ...modeSnapshot(p.mode, false, 'model_unavailable'), revision: 'new' }
     return { json: state }
   }, 'zh')
   assert.equal(panel.option('pstack').disabled, true); assert.match(panel.text('status'), /后台模型不可用/)
-  await panel.choose('legacy'); await panel.click('保存模式')
-  assert.deepEqual(panel.requests[1], { action: 'set-mode', mode: 'legacy', revision: 'abc' })
+  assert.match(panel.option('pstack').children[0], /后台模型不可用/)
+  await panel.choose('preset:standard'); assert.match(panel.text('status'), /后台模型不可用/)
+  await panel.click('保存模式')
+  assert.deepEqual(panel.requests[1], { action: 'set-mode', mode: 'preset:standard', revision: 'abc' })
   state = modeSnapshot('legacy', true)
   await panel.click('重新检测'); assert.equal(panel.option('pstack').disabled, false)
+  await panel.choose('pstack')
   assert.match(panel.text('status'), /Pstack 已就绪/); assert.deepEqual(panel.requests.slice(2), [{ action: 'list' }, { action: 'list' }])
+})
+
+test('a failing DSH mode catalog is visible even with Legacy selected', async () => {
+  const state = modeSnapshot('legacy')
+  state.executionMode.options = [state.executionMode.options.at(-1)]
+  state.executionMode.catalogUnavailable = true
+  const panel = await modePanel(() => ({ json:state }))
+  assert.match(panel.text('status'), /Could not read the DSH mode list/)
+  assert.equal(panel.button('Save mode').disabled, true)
+  assert.equal(panel.button('Recheck availability').disabled, false)
 })
 
 test('unconfirmed mode saves never announce success or replay the change', async () => {

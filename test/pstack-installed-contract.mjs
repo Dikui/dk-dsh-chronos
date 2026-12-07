@@ -28,13 +28,13 @@ function modeEditor(raw) {
    const req=Object.assign(Readable.from([Buffer.from(JSON.stringify(data))]),{method:'POST',url:'/api/dk-dsh-chronos/repos',socket:{remoteAddress:'127.0.0.1'},headers:{host:'127.0.0.1:4100','x-dk-chronos':'1','content-type':'application/json'}})
    let status,body;await handle(req,{writeHead:s=>{status=s},end:s=>{body=JSON.parse(s)}},assert.fail);assert.equal(status,200,JSON.stringify(body));return body
  }
- return {config:()=>normalizeConfig(entry.options.config),save:async mode=>{const list=await post({action:'list'}); if(mode==='pstack')assert.equal(list.executionMode.available,true,list.executionMode.reason); const saved=await post({action:'set-mode',mode,revision:list.revision});assert.equal(saved.executionMode.selected,mode)}}
+ return {config:()=>normalizeConfig(entry.options.config),save:async mode=>{const list=await post({action:'list'}); const option=list.executionMode.options.find(row=>row.id===mode); assert.equal(option?.available,true,option?.reason); const saved=await post({action:'set-mode',mode,revision:list.revision});assert.equal(saved.executionMode.selected,mode)}}
 }
 
 const pkg=process.env.PSTACK_TEST_PACKAGE, dsh=process.env.PSTACK_TEST_DSH_CLI
 const name='me/widget', number=42
 const options={skip:(!pkg || !dsh) && 'Set PSTACK_TEST_PACKAGE and PSTACK_TEST_DSH_CLI',timeout:90_000}
-for (const managed of [false,true]) test(managed ? 'global Pstack provisions the backend once and its candidate survives a switch to Standard' : 'a real background Pstack candidate survives a watcher restart and only lands after approval',options,async t=>{
+for (const managed of [false,true]) test(managed ? 'global Pstack provisions the backend once and its candidate survives a switch to the legacy CLI' : 'a real background Pstack candidate survives a watcher restart and only lands after approval',options,async t=>{
  const parent=realpathSync(tmpdir()),root=mkdtempSync(join(parent,'chronos-pstack-e2e-'))
  t.after(()=>{assert.equal(dirname(realpathSync(root)),parent);rmSync(root,{recursive:true,force:true})})
  const checkout=join(root,'checkout'),wtRoot=join(root,'trees'),remote=join(root,'remote.git'),configFile=join(root,'control.json'),cli=realpathSync(join(pkg,'solver/cli.js'))

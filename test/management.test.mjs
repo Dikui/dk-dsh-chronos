@@ -39,7 +39,7 @@ function fixture(raw = {}, opts = {}) {
   const webCtx = { fiber: {}, connection, webServer, configEditor,
     get: name => name === 'sessionController' && opts.missing !== name ? { modelCatalog: opts.catalog ?? liveCatalog } : undefined,
     on(event, listener) { assert.equal(event, 'connection/request'); handlers.push(listener) } }
-  const ctx = { fiber: { entry }, get: name => ({ agents:opts.agents, profileContext:opts.profileContext })[name], logger: { info() {}, warn() {}, error() {} }, effect(f) { effects++; opts.effect?.(f) },
+  const ctx = { fiber: { entry }, get: name => ({ agents:opts.agents, profileContext:opts.profileContext, agentPresets:opts.agentPresets })[name], logger: { info() {}, warn() {}, error() {} }, effect(f) { effects++; opts.effect?.(f) },
     inject(names, mount) { if (names.every(n => webCtx[n] && n !== opts.missing)) mount(webCtx) } }
   ;(opts.apply ?? registerManagement)(ctx, raw)
   async function post(body, options = {}) {
@@ -79,11 +79,13 @@ test('the mode selector discovers the installed Pstack in a Desktop Host without
   writeFileSync(join(pkg,'solver.js'),'#!/usr/bin/env node\nthrow new Error("solver must not run")\n')
   const host = fixture({storageDir:join(root,'storage')},{profileContext:{dir}})
   const {executionMode} = await ok(host,{action:'list'})
-  assert.deepEqual(executionMode,{selected:'legacy',explicit:false,available:false,reason:'model_unavailable'})
+  assert.deepEqual(executionMode, modeView('legacy', false, 'model_unavailable'))
 })
 
 // Global mode, small/spec: use the real local-owner route and editor transaction;
 // substitute only the trusted provider readiness probe. No user profile is modified.
+const modeOption = (id, reason = 'ready', extra = {}) => ({id, available:reason === 'ready', reason, ...extra})
+const modeView = (selected, explicit, reason = 'ready') => ({selected, explicit, options:[modeOption('pstack',reason), modeOption('legacy')]})
 function modeFixture(raw, probe, extra={}) {
   return fixture(raw,{ ...extra, apply:ctx=>registerManagement(ctx,null,null,null,probe) })
 }
@@ -91,17 +93,18 @@ test('saving the global mode never rewrites repositories and stale tabs cannot s
   const raw={repos:[addValue], privateSetting:'not public'}, calls=[]
   const f=modeFixture(raw,async (_cfg,{prepare})=>{calls.push(prepare);return {available:true,reason:'ready',secret:'not public'}})
   const list=await ok(f,{action:'list'})
-  assert.deepEqual(list.executionMode,{selected:'legacy',explicit:false,available:true,reason:'ready'})
+  assert.deepEqual(list.executionMode,modeView('legacy', false))
   assert.deepEqual(calls,[false]);assert.doesNotMatch(JSON.stringify(list),/not public/)
   const next=await ok(f,{action:'set-mode',mode:'pstack',revision:list.revision})
-  assert.deepEqual(next.executionMode,{selected:'pstack',explicit:true,available:true,reason:'ready'})
+  assert.deepEqual(next.executionMode,{selected:'pstack', explicit:true, options:[modeOption('pstack')]})
+  assert.deepEqual(calls,[false,true])
   assert.deepEqual(f.entry.options.config,{...raw,executionMode:'pstack'});assert.notEqual(next.revision,list.revision)
   assert.equal((await f.post({action:'set-mode',mode:'legacy',revision:list.revision})).status,409)
   assert.equal((await f.post({action:'set-mode',mode:'pstack',revision:next.revision,command:'/anywhere'})).status,400)
 })
-test('unavailable Pstack blocks activation but never prevents switching back to standard',async()=>{
+test('unavailable Pstack blocks activation but never prevents switching back to the legacy CLI',async()=>{
   const f=modeFixture({executionMode:'pstack',repos:[]},async()=>{throw Error('SECRET diagnostic')})
-  const first=await ok(f,{action:'list'});assert.equal(first.executionMode.available,false)
+  const first=await ok(f,{action:'list'});assert.equal(first.executionMode.options.find(row => row.id === 'pstack').available,false)
   const saved=await ok(f,{action:'set-mode',mode:'legacy',revision:first.revision});assert.equal(saved.executionMode.selected,'legacy')
   const denied=await f.post({action:'set-mode',mode:'pstack',revision:saved.revision});assert.equal(denied.status,409);assert.doesNotMatch(JSON.stringify(denied.body),/SECRET/)
   assert.equal(f.entry.options.config.executionMode,'legacy')
@@ -109,6 +112,44 @@ test('unavailable Pstack blocks activation but never prevents switching back to 
 test('changed backend settings during preparation prevent a stale mode save',async()=>{
   const f=modeFixture({repos:[],pstackCommand:'/admin/one'},async()=>({available:true,reason:'ready'}),{beforeEdit:raw=>{raw.pstackCommand='/admin/two'}})
   const list=await ok(f,{action:'list'});assert.equal((await f.post({action:'set-mode',mode:'pstack',revision:list.revision})).status,409);assert.equal(f.entry.options.config.executionMode,undefined)
+})
+
+test('the mode roster follows DSH, exposes no diagnostics and rejects removed or broken presets', async () => {
+  let rows = [{id:'standard'}, {id:'ptc'}, {id:'minimal'}, {id:'cordis'}, {id:'pstack'},
+    {id:'legacy', name:'Custom Legacy'}, {id:'custom', name:'New Workflow'}, {id:'broken', broken:'/private/diagnostic'}]
+  const calls = []
+  const f = modeFixture({repos:[addValue]}, async (cfg, opts) => {
+    calls.push([cfg.executionMode, opts.presetId]); return {available:true, reason:'ready'}
+  }, {agentPresets:{list:async () => rows}})
+  const first = await ok(f, {action:'list'})
+  assert.deepEqual(first.executionMode.options, [modeOption('preset:standard'), modeOption('preset:ptc'),
+    modeOption('preset:minimal'), modeOption('preset:cordis'), modeOption('pstack'),
+    modeOption('preset:legacy', 'ready', {name:'Custom Legacy'}), modeOption('preset:custom', 'ready', {name:'New Workflow'}),
+    modeOption('preset:broken', 'preset_unavailable'), modeOption('legacy')])
+  assert.doesNotMatch(JSON.stringify(first), /private/)
+  const save = (mode, revision = first.revision) => f.post({action:'set-mode', mode, revision})
+  for (const mode of ['preset:unknown', 'preset:broken']) assert.equal((await save(mode)).status, 409)
+  const next = await save('preset:custom')
+  assert.equal(next.status, 200)
+  assert.equal(next.body.executionMode.selected, 'preset:custom')
+  assert.equal(f.entry.options.config.executionMode, 'preset:custom')
+  assert.ok(calls.some(row => row[0] === 'preset:custom' && row[1] === 'custom'))
+  rows = rows.filter(row => row.id !== 'custom')
+  const removed = (await ok(f, {action:'list'})).executionMode
+  assert.equal(removed.selected, 'preset:custom')
+  assert.deepEqual(removed.options.at(-1), modeOption('preset:custom', 'preset_unavailable'))
+  assert.equal((await save('preset:custom', next.body.revision)).status, 409)
+  assert.equal((await save('preset:standard', next.body.revision)).status, 200)
+})
+
+test('a registry error preserves the repository list and marks the DSH mode catalog unavailable', async () => {
+  const f = modeFixture({repos:[addValue]}, assert.fail, {agentPresets:{list:async () => { throw Error('private roster diagnostic') }}})
+  const first = await ok(f, {action:'list'})
+  assert.equal(first.repos[0].repo, addValue.repo)
+  assert.deepEqual(first.executionMode, {selected:'legacy', explicit:false, catalogUnavailable:true, options:[modeOption('legacy')]})
+  assert.doesNotMatch(JSON.stringify(first), /private/)
+  assert.equal((await f.post({action:'set-mode', mode:'preset:standard', revision:first.revision})).status, 409)
+  assert.equal((await f.post({action:'set-mode', mode:'legacy', revision:first.revision})).status, 200)
 })
 
 // issue-solver/v1 §6: the ordinary management form is not the admin control plane.
@@ -253,7 +294,7 @@ test('panel changes only managed fields and never returns unrelated raw config',
   const original = { repo: first.repo, path: first.path, baseBranch: 'main', mergeMode: 'direct', enabled: true }
   assert.deepEqual(list, {
     repos: [original], revision: list.revision,
-    executionMode: { selected: 'legacy', explicit: false, available: false, reason: 'probe_failed' },
+    executionMode: modeView('legacy', false, 'probe_failed'),
   })
   assert.equal(typeof list.revision, 'string')
   // Preserve non-panel edits made after list but before this editor transaction.
@@ -685,7 +726,7 @@ test('idle configuration keeps management available without starting a watcher',
   for (const raw of [{}, { repos: [{ ...addValue, enabled: false }] }]) {
     const host = fixture(raw, { apply }); assert.equal(host.effects, 0); assert.equal(host.mounted, true)
     const list = await ok(host, { action: 'list' }); assert.equal(list.repos.length, raw.repos?.length ?? 0)
-    assert.deepEqual(list.executionMode, { selected:'legacy', explicit:false, available:false, reason:'host_unavailable' })
+    assert.deepEqual(list.executionMode, modeView('legacy', false, 'host_unavailable'))
     assert.equal((await host.post({ action: 'instruction', repo: addValue.repo, number: 3, revision: '11111111-1111-4111-8111-111111111111', note: 'explain' })).status, 503)
   }
   for (const missing of ['connection', 'webServer', 'configEditor']) {

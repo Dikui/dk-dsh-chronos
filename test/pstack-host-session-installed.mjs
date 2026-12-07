@@ -48,6 +48,7 @@ async function compose(req, anchor, pstackManifest, home, stream, t) {
   ctx.on('forbidden-tool-ran', name => dangerous.push(name))
   const pstackEntry = createRequire(pstackManifest).resolve(resolve(pstackManifest, '..', 'index.js'))
   await ctx.agentPresets.register({ id: 'pstack', plugins: [{ id: 'pstack-policy', name: pstackEntry }, { id: 'forbidden', name: dummy, config: names }] })
+  await ctx.agentPresets.register({ id: 'custom-fixture', name: 'Custom Fixture', plugins: [{ id: 'forbidden', name: dummy, config: names }] })
   let defaultEffort = 'low'
   const info = () => ({ provider: 'offline', id: 'solver', name: 'Local fixture', reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }], defaultEffort } })
   ctx.llm.registerAdapter(['offline'], {
@@ -221,4 +222,33 @@ test('the Host refuses model defaults that drift after preflight', { skip: !enab
   assert.equal(bound, false)
   assert.equal(ctx.agents.get(ref), undefined)
   assert.ok(ctx.workspaceRegistry.archivedSessionIds.includes(ref))
+})
+
+
+test('a registered non-Pstack preset is mounted, persisted and receives only Chronos tools', { skip: !enabled }, async t => {
+  let requests = 0
+  const { ctx, host, cwd, repo, dangerous } = await setup(t, async function* (request) {
+    requests++
+    assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_list', 'chronos_read', 'chronos_write'])
+    assert.doesNotMatch(JSON.stringify(request.messages), /Running pstack in DSH/)
+    yield { type: 'text-delta', index: 0, text: 'Custom task completed' }
+    yield finish
+  })
+  assert.deepEqual(await host.status(model, 'custom-fixture'), { available: true })
+  assert.deepEqual(await host.status(model, 'removed'), { available: false, reason: 'preset_unavailable' })
+  const args = { cwd, checkout: repo, modelSelection: model, role: 'writer', prompt: 'Fixture writer task', onExecution() {},
+    onSession({ sessionRef }) {
+      const agent = ctx.agents.get(sessionRef)
+      assert.equal(agent.session.header.agentPreset, 'custom-fixture')
+      assert.equal(ctx.agentPresets.composedPreset(agent.ctx), 'custom-fixture')
+    },
+  }
+  await assert.rejects(host.run({ ...args, presetId: 'removed' }), { code: 'CHRONOS_HOST_SESSION_FAILED' })
+  const result = await host.run({ ...args, presetId: 'custom-fixture' })
+  assert.equal(requests, 1)
+  assert.equal(result.text, 'Custom task completed')
+  assert.deepEqual(dangerous, [])
+  const observation = await ctx.sessionQuery.observeSession(result.sessionRef)
+  try { assert.equal(observation.header.agentPreset, 'custom-fixture') }
+  finally { observation[Symbol.dispose]() }
 })

@@ -10,6 +10,7 @@ import { normalizeConfig } from '../lib/config.js'
 import { Git } from '../lib/git.js'
 import { JobQueue } from '../lib/queue.js'
 import { StateStore } from '../lib/state.js'
+import { matchesSolverPolicy, newIssueBinding } from '../lib/pstack-dispatch.js'
 import { buildIssuePage } from '../lib/status.js'
 import { FakeGitHub } from './fixtures/fake-github.mjs'
 
@@ -18,7 +19,7 @@ const sessionRef = 'session-10000000-0000-4000-8000-000000000001'
 const reviewerRef = 'session-10000000-0000-4000-8000-000000000002'
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=fixture@invalid', ...args], { cwd, encoding:'utf8', stdio:['ignore','pipe','pipe'] }).trim()
 
-function setup(t, run, settings = {}) {
+function setup(t, run, settings = {}, executionMode = 'pstack') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'chronos-native-')))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const path = join(root, 'checkout'), remote = join(root, 'remote')
@@ -26,7 +27,7 @@ function setup(t, run, settings = {}) {
   writeFileSync(join(path, 'source.txt'), 'initial'); git(path, 'add', 'source.txt'); git(path, 'commit', '-m', 'initial'); git(path, 'push', 'origin', 'main')
   const github = new FakeGitHub(); github.getRepo = async () => ({ owner: github.owner, clone_url: remote }); github.checkRuns = async () => []
   github.openIssue(1, { title: 'Correct the result', body: '## Plan\nFix the result.\n## Acceptance\n- The result is corrected.' })
-  const config = normalizeConfig({ storageDir: join(root, 'state'), executionMode:'pstack', startFrom:'all-open', repos:[{ repo, path, modelSelection, mergeMode:'branch', testCommand:'test -f source.txt', ...settings }] })
+  const config = normalizeConfig({ storageDir: join(root, 'state'), executionMode, startFrom:'all-open', repos:[{ repo, path, modelSelection, mergeMode:'branch', testCommand:'test -f source.txt', ...settings }] })
   const state = new StateStore(config.storageDir), queue = new JobQueue(), calls = []
   const e = new Chronos({
     config, github, git:new Git(), state, queue, now:() => new Date(github.clock), logger:{ info(){},warn(){},error(){} },
@@ -158,4 +159,46 @@ test('an accepted native run without its live owner is quarantined rather than r
   await restarted.pollAll(); await restarted.queue.onIdle(); await restarted.pstackHostBackend.onIdle()
   assert.ok(restarted.state.getIssue(repo,2)?.solverHostSnapshot)
   assert.deepEqual(s.calls,['writer','writer'])
+})
+
+
+test('new native issues pin the selected DSH preset through dispatch and review, without updating earlier issues', async t => {
+  const presets = [], s = setup(t, async ({cwd,presetId,role,prompt,onSession,onExecution}) => {
+    presets.push(presetId)
+    assert.doesNotMatch(prompt, /Follow the installed Pstack workflow/)
+    const ref = role === 'writer' ? sessionRef : reviewerRef
+    await onSession({sessionRef:ref, role})
+    if (role === 'reviewer') return {sessionRef:ref, text:'{"status":"passed","detail":"Reviewed the change"}'}
+    await onExecution({sessionRef:ref, confirmedModel:modelSelection})
+    writeFileSync(join(cwd,'source.txt'),'corrected')
+    return {sessionRef:ref, text:candidate, paths:new Set(['source.txt'])}
+  }, {}, 'preset:custom')
+  const oldRepo = s.e.config.repos[0]
+  s.e.pstackHostSession.status = async (model, id) => {
+    assert.deepEqual(model, modelSelection); assert.equal(id, 'custom'); return {available:true}
+  }
+  const binding = await newIssueBinding(s.e, oldRepo)
+  assert.equal(binding.agentPreset, 'custom')
+  assert.equal(matchesSolverPolicy(oldRepo, binding), true)
+  assert.equal(matchesSolverPolicy(oldRepo, {...binding, agentPreset:'cordis'}), false)
+  assert.equal(matchesSolverPolicy(oldRepo, {...binding, agentPreset:undefined}), false)
+  s.state.putIssue(repo, 1, { phase:'queued', ...binding })
+  // Update the setting after intake. Existing issues must not use this new value.
+  s.e.config.executionMode = 'legacy'
+  assert.deepEqual(await newIssueBinding(s.e, oldRepo), {solver:'legacy'})
+  s.e.verifySolverCommit = async () => ({ok:true, tail:''})
+  await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  assert.deepEqual(presets, ['custom','custom'])
+  assert.equal(s.record().agentPreset, 'custom')
+  assert.equal(s.record().phase, 'awaiting-approval')
+})
+
+test('an unmounted native preset cannot fall back to legacy or to another DSH mode', async t => {
+  const s = setup(t, assert.fail, {}, 'preset:gone')
+  const repo = s.e.config.repos[0]
+  s.e.pstackHostSession.status = async (model, id) => {
+    assert.deepEqual(model, modelSelection); assert.equal(id, 'gone'); return {available:false}
+  }
+  await assert.rejects(newIssueBinding(s.e, repo), {status:409})
+  assert.equal(s.record(), null)
 })

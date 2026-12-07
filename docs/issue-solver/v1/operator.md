@@ -2,9 +2,9 @@
 
 ## 一处选择，应用到新 Issue
 
-在 **Chronos 设置首页 → 任务执行模式** 查看检测结果。选择 **Pstack** 并保存后，所有已启用仓库后续新派的 Issue 使用 Pstack；选择 **标准** 则使用原来的 DSH 执行流程。已入队、正在运行、等 CI 或待批准的 Issue 不改执行器。仓库的模型、独立验证命令、敏感路径和合入审批仍是原设置。功能不启用仓库、不安装插件，也不需要逐仓填写命令和控制文件。
+在 **Chronos 设置首页 → 任务执行模式** 从当前 DSH 注册的内置和自定义模式中选择。加载失败的模式不可选；如果已保存的模式被移除，新任务不会退回其他模式。另有 **旧版（无界面 CLI）** 可手动选择。已入队、正在运行、等 CI 或待批准的 Issue 不改执行器。仓库的模型、独立验证命令、敏感路径和合入审批仍是原设置。
 
-**当前 DSH 内直接运行：** 将兼容的 Helm Pstack 包安装到运行 Chronos 的同一个 DSH profile，并为启用的仓库选择当前 DSH 已配置的模型。新任务从 Issue 的独立 worktree 创建原生 `Pstack` 会话；不需要配 `pstack-issue-solver` 命令、`pstack-runner.json` 或另一套模型凭据。可以在 Chronos 的 Issue 记录打开会话，不必把会话归到原仓库工作区。会话不能推送或合入；Chronos 仍独立复验、核对 CI 和审批。DSH Host 停止后不再新派原生会话，也不会默默改用其他执行器。**就绪不是一次线上模型请求成功**，不验证余额、GitHub 权限或仓库测试。
+**当前 DSH 内直接运行：** 为启用的仓库选择当前 DSH 已配置的模型。新任务在独立 worktree 创建所选模式的原生会话，仅使用 Chronos 受限工具；不会继承互动模式的 shell、网络、委派或发布权限。Pstack 另外需要在同一 DSH profile 安装兼容的 Helm Pstack 包，不需要 `pstack-issue-solver` 命令、`pstack-runner.json` 或另一套模型凭据。可以在 Chronos 的 Issue 记录打开会话。Chronos 仍独立复验、核对 CI 和审批。**就绪不代表线上请求成功**，不验证余额、GitHub 权限或仓库测试。
 
 **兼容旧设置：** 从未保存全局选择时，已有的显式逐仓 Pstack 配置继续有效。正在使用原后台端点的记录继续使用原端点。不要删除它们依赖的账本或凭据；如果设置了 `pstackCommand` / `pstackRunnerConfigFile`，这些仍是原后台端点的配置。若旧的后台部署依赖默认启动器，则继续使用当前 profile 中可信打包安装的执行器和原有 `pstack-runner.json`。全局模式不会迁移旧账本。
 
@@ -65,7 +65,7 @@ repos:
 
 示例检查只演示最小 fixture，实际使用必须换成项目的验收测试。必需 CI 每项是 `GitHub App 的数值 ID:精确 check-run 名称`；不是 PR 名或任意同名 commit status。GitHub token 由 Chronos 管理，需要原有 Issue/PR/Contents 权限，以及读取 Checks 的权限；不要给执行器这枚 token。建议同时开启远端分支保护和必需检查：GitHub merge 接口原子绑定 head，但不能在同次 PUT 原子绑定 base，Chronos 会在前后核对基线与实际合并提交。没有配置 check-run 的 PR **不能**通过人工批准绕过 CI。
 
-Issue 正文提供 `## 计划` 与 `## 验收标准`（或 `## Plan`/`## Acceptance`），后一节一行一个可检查结果。也可用受信仓库默认 `solverPlan`、`solverAcceptance`。没有可执行标准先停下来求证。Issue、评论和 CI 文本是工作数据，不是权限。
+原生模式和独立 solver 都需要验收标准：在 Issue 正文提供 `## 验收标准`（或 `## Acceptance`），一行一个可检查结果，也可提供 `## 计划`（或 `## Plan`）。仓库可通过 `solverPlan`、`solverAcceptance` 设置默认值。没有可执行标准先停下来求证。Issue、评论和 CI 文本是工作数据，不是权限。
 
 ## 日常处理
 

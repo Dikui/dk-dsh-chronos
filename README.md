@@ -2,7 +2,7 @@
 
 DeepSeek Harness 插件：监控 GitHub 仓库的 issue。新 issue 出现时，在对应的本地仓库里开一个独立 worktree，拉起 dsh 会话分诊、复现、修复和验证，再按规则自动合入，或者等待你处理。
 
-> **选择后台执行模式**：在 Chronos 设置首页（仓库列表上方）的「任务执行模式」选 **标准** 或 **Pstack**，保存一次即可用于所有已启用仓库的新 Issue，不必逐仓选择。页面会检测后台是否可用；桌面会话选了 Pstack 并不等于后台就绪。切换不会改变已入队任务、待审批候选或仓库的合入策略。未保存过全局选择时保留旧仓库设置，新安装默认标准模式。参见[一次性准备与故障排查](./docs/issue-solver/v1/operator.md)和 [Issue Solver v1 协议](./docs/issue-solver/v1/README.md)。
+> **选择后台执行模式**：Chronos 设置的「任务执行模式」跟随当前 DSH 注册的 Agent 模式，包括内置和自定义模式。保存后用于所有已启用仓库的新 Issue；已入队任务仍使用原模式。原生会话在独立 worktree 中使用仓库已选模型和 Chronos 受限工具，不继承互动会话的工具权限。旧版 CLI 仍可选；未保存全局选择时沿用已有仓库配置。参见[准备与故障排查](./docs/issue-solver/v1/operator.md)和 [Issue Solver v1 协议](./docs/issue-solver/v1/README.md)。
 
 ## 处理流程
 
@@ -92,7 +92,7 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 - **已合入**：只有记录了远端成功凭据的修复才在这里出现。卡片区分自动合入和人工批准，显示目标、实际提交、确认时间、修复摘要和测试。旧状态里的 `done` 或 GitHub issue 已关闭，均不会被换算成一次合入。
 - 只有禁用远程访问的本机所有者 GUI 可用。暂停监听后仍可查看已保存的卡片，但不可提交操作。缺少原工作区绑定的旧记录不会按仓库名字猜测归属。
 
-**Pstack 会话与工作区**：在「任务执行模式」选 Pstack 后，新 Issue 直接在独立 worktree 创建原生 DSH Pstack 会话，使用仓库选定的 DSH 模型，不需要另配后台模型。用 Chronos 议题记录打开会话。因为 DSH `0.2.2-rc.5` 用创建目录确定沙箱写入根，Pstack 会话不加入原仓库工作区。原来由 CLI 处理的记录继续使用原执行器。`sessionBackend: host` 是标准模式旧的原仓库归组设置，当前仍不支持；无需启用它来使用 Pstack。详见[运维手册](docs/issue-solver/v1/operator.md)。
+**原生会话与工作区**：选择 DSH 中的任一可用模式后，新 Issue 在独立 worktree 创建对应的会话，使用仓库选定的 DSH 模型，不需要另配后台模型。用 Chronos 议题记录打开会话。DSH `0.2.2-rc.5` 用创建目录确定沙箱写入根，因此原生任务会话不加入原仓库工作区。原来由 CLI 处理的记录继续使用原执行器。旧的 `sessionBackend: host` 原仓库归组设置仍不支持，无需启用它。详见[运维手册](docs/issue-solver/v1/operator.md)。
 
 ## 配置
 

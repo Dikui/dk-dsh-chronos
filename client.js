@@ -22,19 +22,20 @@ window.__ModuleLoader__.load({
         decisionHint: 'Describe everything you want the original session to do…',
         title: 'Chronos', repositories: 'Repositories', intro: 'Select a status or open a repository to review changes and send instructions to an issue session.',
         add: 'Add repository', edit: 'Edit settings', pause: 'Pause', enable: 'Enable', remove: 'Remove', refresh: 'Refresh', cancel: 'Cancel', backToRepos: 'Back to repositories', save: 'Save changes',
-        executionMode: 'Task execution mode', standardMode: 'Standard', saveMode: 'Save mode', modeSaved: 'Task execution mode saved.',
+        executionMode: 'Task execution mode', legacyMode: 'Legacy (headless CLI)', standardMode: 'Standard', ptcMode: 'PTC', minimalMode: 'Minimal', creatorMode: 'Creator', saveMode: 'Save mode', modeSaved: 'Task execution mode saved.',
         modeRefused: 'The mode change was not accepted. Recheck availability and review the current setting before trying again.',
         modeUncertain: 'The saved mode could not be confirmed. Recheck availability before trying again.',
-        currentMode: 'Saved mode: {mode}', recheckMode: 'Recheck availability', modeReady: 'Pstack is ready.',
-        modeUnavailable: 'Pstack is not ready. Recheck after verifying the DSH setup.',
-        host_unavailable: 'Pstack is not ready: this DSH host cannot start a restricted session.',
-        pstack_unavailable: 'Pstack is not ready: the Pstack mode is not available in this DSH host.',
-        runner_unavailable: 'Pstack is not ready: the background DSH launcher or its configuration is unavailable.',
-        model_unavailable: 'Pstack is not ready: a selected repository model is unavailable in this DSH host.',
-        unsafe_paths: 'Pstack is not ready: repository and control directories are not safely isolated.',
-        endpoint_unavailable: 'Pstack is not ready: the local control endpoint or task ledger is unavailable.',
-        probe_failed: 'Pstack is not ready: the background control check did not pass.',
-        modeScope: 'Pstack opens a DSH session in each new issue’s worktree and uses the model selected for that repository. Existing tasks and approval rules stay unchanged.',
+        currentMode: 'Saved mode: {mode}', recheckMode: 'Recheck availability', modeReady: '{mode} is ready.', modeUnavailable: '{mode} is unavailable',
+        host_unavailable: 'This DSH host cannot start a restricted session.',
+        pstack_unavailable: 'Pstack is not available in this DSH host.',
+        preset_unavailable: 'The mode is no longer installed or could not be loaded by DSH.',
+        runner_unavailable: 'The background DSH launcher or its configuration is unavailable.',
+        model_unavailable: 'A selected repository model is unavailable in this DSH host.',
+        unsafe_paths: 'Repository and control directories are not safely isolated.',
+        endpoint_unavailable: 'The local control endpoint or task ledger is unavailable.',
+        probe_failed: 'The mode readiness check failed.',
+        modeScope: 'Choose a DSH mode for new issues. Unlike interactive sessions, DSH presets here run with restricted Chronos tools. Existing tasks, repository models and approval rules stay unchanged.',
+        chooseMode: 'Select a mode…', modeCatalogUnavailable: 'Could not read the DSH mode list. Recheck availability to try again.', modeWithReason: '{mode}: {reason}',
         modeInherited: 'No global mode has been saved. Existing per-repository execution modes still apply.',
         loading: 'Loading repositories…', saving: 'Saving changes…', saved: 'Repository settings saved.', retry: 'Reload list',
         empty: 'No repositories configured', emptyHint: 'Add a repository that already has a local checkout. It will stay paused until you enable it.',
@@ -78,19 +79,20 @@ window.__ModuleLoader__.load({
         decisionHint: '写下希望原会话如何处理这个议题，可包含条件或多项要求…',
         title: 'Chronos 议题自愈', repositories: '仓库', intro: '选择状态或打开仓库，即可查看改动并向议题会话发送审批要求。',
         add: '添加仓库', edit: '编辑配置', pause: '暂停', enable: '启用', remove: '移除', refresh: '刷新', cancel: '取消', backToRepos: '返回仓库列表', save: '保存更改',
-        executionMode: '任务执行模式', standardMode: '标准', saveMode: '保存模式', modeSaved: '任务执行模式已保存。',
+        executionMode: '任务执行模式', legacyMode: '旧版（无界面 CLI）', standardMode: '标准', ptcMode: 'PTC', minimalMode: '极简', creatorMode: '创造', saveMode: '保存模式', modeSaved: '任务执行模式已保存。',
         modeRefused: '此次模式更改未获受理。请重新检测并核对当前设置后再试。',
         modeUncertain: '无法确认模式是否已保存。请先重新检测，再决定是否重试。',
-        currentMode: '已保存的模式：{mode}', recheckMode: '重新检测', modeReady: 'Pstack 已就绪。',
-        modeUnavailable: 'Pstack 未就绪。请检查当前 DSH 后重新检测。',
-        host_unavailable: 'Pstack 未就绪：当前 DSH 无法启动受限会话。',
-        pstack_unavailable: 'Pstack 未就绪：当前 DSH 未提供 Pstack 模式。',
-        runner_unavailable: 'Pstack 未就绪：后台 DSH 启动器或其配置不可用。',
-        model_unavailable: 'Pstack 未就绪：有仓库所选的模型在当前 DSH 不可用。',
-        unsafe_paths: 'Pstack 未就绪：仓库目录与控制目录未安全隔离。',
-        endpoint_unavailable: 'Pstack 未就绪：本地控制端点或任务记录不可用。',
-        probe_failed: 'Pstack 未就绪：后台控制检查未通过。',
-        modeScope: 'Pstack 会在每个新议题的独立工作树里创建 DSH 会话，使用仓库已选模型。现有任务和审批规则不变。',
+        currentMode: '已保存的模式：{mode}', recheckMode: '重新检测', modeReady: '{mode} 已就绪。', modeUnavailable: '{mode} 不可用',
+        host_unavailable: '当前 DSH 无法启动受限会话。',
+        pstack_unavailable: '当前 DSH 未提供 Pstack 模式。',
+        preset_unavailable: '当前 DSH 已移除或未能加载此模式。',
+        runner_unavailable: '后台 DSH 启动器或其配置不可用。',
+        model_unavailable: '有仓库所选的后台模型不可用。',
+        unsafe_paths: '仓库目录与控制目录未安全隔离。',
+        endpoint_unavailable: '本地控制端点或任务记录不可用。',
+        probe_failed: '模式可用性检查未通过。',
+        modeScope: '为新议题选择 DSH 模式。与交互会话不同，这里的 DSH 预设仅使用 Chronos 受限工具。现有任务、仓库模型和审批规则不变。',
+        chooseMode: '请选择模式…', modeCatalogUnavailable: '未能读取 DSH 模式列表。请重新检测。', modeWithReason: '{mode}：{reason}',
         modeInherited: '尚未保存全局模式；已有的逐仓执行模式仍然有效。',
         loading: '正在读取仓库…', saving: '正在保存更改…', saved: '仓库配置已保存。', retry: '重新加载列表',
         empty: '尚未配置仓库', emptyHint: '添加一个已检出到本地的仓库。新仓库默认暂停，需手动启用。',
@@ -344,11 +346,21 @@ window.__ModuleLoader__.load({
       if (typeof data?.revision !== 'string' || !Array.isArray(data.repos) || !data.repos.every(r =>
         typeof r?.repo === 'string' && typeof r.path === 'string' && typeof r.baseBranch === 'string' && modes.includes(r.mergeMode) && typeof r.enabled === 'boolean')) throw new Error()
       if (data.status !== undefined && !validStatus(data.status)) delete data.status
-      const mode = data.executionMode
-      if (mode !== undefined && (!['pstack', 'legacy'].includes(mode?.selected) || typeof mode.available !== 'boolean'
-        || typeof mode.reason !== 'string' || typeof mode.explicit !== 'boolean')) delete data.executionMode
+      if (data.executionMode !== undefined && !validExecutionMode(data.executionMode)) delete data.executionMode
       if (payload.action === 'set-mode' && !confirmsMode(data, payload.mode)) throw new Error('Unconfirmed execution mode')
       return data
+    }
+
+    function validExecutionMode(mode) {
+      if (!Array.isArray(mode?.options) || typeof mode.explicit !== 'boolean' ||
+        (mode.catalogUnavailable !== undefined && typeof mode.catalogUnavailable !== 'boolean')) return false
+      const ids = new Set()
+      for (const row of mode.options) {
+        if (typeof row?.id !== 'string' || !row.id || ids.has(row.id) || typeof row.available !== 'boolean' ||
+          typeof row.reason !== 'string' || (row.name !== undefined && typeof row.name !== 'string')) return false
+        ids.add(row.id)
+      }
+      return ids.has(mode.selected)
     }
 
     const confirmsMode = (snapshot, mode) => snapshot.executionMode?.selected === mode && snapshot.executionMode?.explicit === true
@@ -706,23 +718,32 @@ window.__ModuleLoader__.load({
     }
 
     // Backend reasons are stable codes, not displayable diagnostics or paths.
-    const modeReasons = new Set(['host_unavailable', 'pstack_unavailable', 'runner_unavailable', 'model_unavailable', 'unsafe_paths', 'endpoint_unavailable', 'probe_failed'])
+    const modeReasons = new Set(['host_unavailable', 'pstack_unavailable', 'preset_unavailable', 'runner_unavailable', 'model_unavailable', 'unsafe_paths', 'endpoint_unavailable', 'probe_failed'])
+    const builtInModeLabels = new Map([['legacy', 'legacyMode'], ['preset:standard', 'standardMode'], ['preset:ptc', 'ptcMode'],
+      ['preset:minimal', 'minimalMode'], ['preset:cordis', 'creatorMode']])
     function ExecutionMode({ mode, revision, t, disabled, busy, submit, recheck }) {
       const [draft, setDraft] = useState(null)
+      const selected = mode.options.find(row => row.id === mode.selected)
       // Do not silently rebase a choice onto a revision received by polling.
-      const choice = draft?.revision === revision ? draft.choice : mode.selected
-      const canSave = !disabled && (!mode.explicit || choice !== mode.selected) && (choice === 'legacy' || (choice === 'pstack' && mode.available))
-      const readiness = mode.available ? 'modeReady' : modeReasons.has(mode.reason) ? mode.reason : 'modeUnavailable'
+      const choice = (draft?.revision === revision && mode.options.find(row => row.id === draft.choice)) || (mode.explicit ? selected : null)
+      const canSave = !disabled && choice?.available === true && (!mode.explicit || choice !== selected)
+      const label = ({ id, name }) => name || (builtInModeLabels.has(id) ? t(builtInModeLabels.get(id)) : id === 'pstack' ? 'Pstack' : id.replace(/^preset:/, ''))
+      const unavailable = row => modeReasons.has(row.reason) ? t('modeWithReason', { mode: label(row), reason: t(row.reason) })
+        : t('modeUnavailable', { mode: label(row) })
+      const readiness = mode.catalogUnavailable ? t('modeCatalogUnavailable') : mode.explicit && !selected.available ? unavailable(selected)
+        : choice?.available && choice.id !== 'legacy' ? t('modeReady', { mode: label(choice) }) : ''
       return h('section', { className: 'dc-card', 'aria-labelledby': 'dc-execution-mode' },
         h('h2', { id: 'dc-execution-mode' }, t('executionMode')),
         h('p', { className: 'dc-caption', id: 'dc-mode-scope' }, t('modeScope')),
-        h('p', null, mode.explicit ? t('currentMode', { mode: mode.selected === 'legacy' ? t('standardMode') : 'Pstack' }) : t('modeInherited')),
-        h('select', { value: choice, disabled, 'aria-labelledby': 'dc-execution-mode', 'aria-describedby': 'dc-mode-scope dc-mode-readiness',
+        h('p', null, mode.explicit ? t('currentMode', { mode: label(selected) }) : t('modeInherited')),
+        h('select', { value: choice?.id ?? '', disabled, 'aria-labelledby': 'dc-execution-mode', 'aria-describedby': 'dc-mode-scope dc-mode-readiness',
           onChange: e => setDraft({ choice: e.target.value, revision }) },
-          h('option', { value: 'legacy' }, t('standardMode')), h('option', { value: 'pstack', disabled: !mode.available }, 'Pstack')),
-        h('p', { role: 'status', id: 'dc-mode-readiness' }, t(readiness)),
+          !mode.explicit && h('option', { value: '', disabled: true }, t('chooseMode')),
+          mode.options.map(row => h('option', { key: row.id, value: row.id, disabled: !row.available },
+            row.available ? label(row) : unavailable(row)))),
+        h('p', { role: 'status', id: 'dc-mode-readiness' }, readiness),
         h('div', { className: 'dc-controls' }, h(Button, { primary: true, disabled: !canSave,
-          onClick: () => { if (canSave) submit(choice) } }, t('saveMode')), h(Button, { disabled: busy, onClick: recheck }, t('recheckMode'))))
+          onClick: () => { if (canSave) submit(choice.id) } }, t('saveMode')), h(Button, { disabled: busy, onClick: recheck }, t('recheckMode'))))
     }
 
     function RepositoryCard({ row, counts, t, open, disabled }) {
