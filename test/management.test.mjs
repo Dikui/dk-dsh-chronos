@@ -63,6 +63,17 @@ async function ok(host, action, opts) {
   assert.equal(status, 200, JSON.stringify(body)); return body
 }
 
+// A browser on another machine reaching a DSH listener through a trusted intranet
+// authority. The DSH host has already matched Host/Origin and authenticated the
+// shared browser owner; the route only observes that admitted identity.
+const remote = { address: '192.168.1.20', headers: { host: '192.168.1.10:4000', origin: 'http://192.168.1.10:4000' } }
+function remoteHost(raw, opts) {
+  const host = fixture(raw, opts)
+  host.connection.allowsRemoteAuthorities = true
+  host.webServer.host = '192.168.1.10'
+  return host
+}
+
 // small/regression: Desktop exposes profileContext to the Host, not the shell-only DSH_* variables.
 test('the mode selector discovers the installed Pstack in a Desktop Host without shell metadata', async t => {
   const root = mkdtempSync(join(realpathSync(tmpdir()),'chronos-mode-profile-'))
@@ -365,13 +376,102 @@ test('expression-backed managed settings are never evaluated, leaked or overwrit
   }
 })
 
+// small/spec: a remote owner may read the roster, but the projection is a
+// whitelist and must not invoke watcher status or mode probes.
+test('an authenticated remote owner reads only repository names and enabled state', async () => {
+  const row = (repo, enabled, extra = {}) => ({ repo, path: resolve(repo.replace('/', '-')), baseBranch: 'release/1.0',
+    mergeMode: 'pr', enabled, modelSelection: selection, ...extra })
+  const raw = { githubToken: 'private-token', pollIntervalSec: 25,
+    repos: [row('team/live', true, { testCommand: 'private-command', solver: 'pstack', solverConfigFile: '/private/control.json' }),
+      row('team/paused', false)] }
+  let statusCalls = 0, probeCalls = 0
+  const host = remoteHost(raw, { apply: ctx => registerManagement(ctx, () => {
+    statusCalls++; throw Error('private watcher status')
+  }, null, null, () => { probeCalls++; throw Error('private mode probe') }) })
+  const first = await host.post({ action: 'list' }, remote)
+  assert.equal(first.status, 200, JSON.stringify(first.body))
+  assert.deepEqual(first.body, { readOnly: true, repos: [
+    { repo: 'team/live', enabled: true }, { repo: 'team/paused', enabled: false },
+  ] })
+  for (const repo of first.body.repos) assert.deepEqual(Object.keys(repo).sort(), ['enabled', 'repo'])
+  assert.equal('revision' in first.body, false)
+  assert.doesNotMatch(JSON.stringify(first.body), /private|release|checkout|model|pstack|team-live/)
+  assert.equal(statusCalls, 0); assert.equal(probeCalls, 0)
+  // A refresh observes changes saved through the local management surface.
+  host.entry.options.config.repos[1].enabled = true
+  assert.deepEqual((await ok(host, { action: 'list' }, remote)).repos[1], { repo: 'team/paused', enabled: true })
+  // An empty configuration is an ordinary empty read-only list, not a permission error.
+  host.entry.options.config.repos = []
+  assert.deepEqual(await ok(host, { action: 'list' }, remote), { readOnly: true, repos: [] })
+  assert.equal(statusCalls, 0); assert.equal(probeCalls, 0)
+})
+
+test('remote read access cannot mutate settings, read issue pages or switch execution mode', async () => {
+  const raw = { repos: [addValue] }
+  let statusCalls = 0
+  const host = remoteHost(raw, { apply: ctx => registerManagement(ctx, () => { statusCalls++; return null }) })
+  const revision = 'a'.repeat(64)
+  const actions = [
+    { action: 'models' },
+    { action: 'issues', repo: addValue.repo, page: 1 },
+    { action: 'issues', repo: null, page: 1, phases: ['working'] },
+    { action: 'add', value: addValue, revision },
+    { action: 'edit', repo: addValue.repo, value: settings, revision },
+    { action: 'toggle', repo: addValue.repo, enabled: false, revision },
+    { action: 'remove', repo: addValue.repo, revision },
+    { action: 'set-mode', mode: 'pstack', revision },
+    { action: 'instruction', repo: addValue.repo, number: 1, revision: '11111111-1111-4111-8111-111111111111', note: 'merge it' },
+    { action: 'diff', repo: addValue.repo, number: 1, revision: '11111111-1111-4111-8111-111111111111' },
+  ]
+  for (const action of actions) {
+    const response = await host.post(action, remote)
+    assert.equal(response.status, 403, JSON.stringify(action))
+    assert.deepEqual(Object.keys(response.body), ['error'])
+    assert.doesNotMatch(response.body.error, /private/i)
+    assert.equal(response.headers['cache-control'], 'no-store')
+  }
+  assert.deepEqual(host.entry.options.config, raw)
+  assert.equal(statusCalls, 0)
+  // The read-only list body itself remains strict.
+  for (const body of [{ action: 'list', revision }, { action: 'list', repo: addValue.repo }]) {
+    assert.equal((await host.post(body, remote)).status, 400)
+  }
+})
+
+test('enabling remote authorities downgrades even an admitted loopback browser to the read-only roster', async () => {
+  const host = fixture({ repos: [addValue] })
+  host.connection.allowsRemoteAuthorities = true
+  assert.deepEqual(await ok(host, { action: 'list' }), { readOnly: true, repos: [{ repo: addValue.repo, enabled: true }] })
+  assert.equal((await host.post({ action: 'toggle', repo: addValue.repo, enabled: false, revision: 'a'.repeat(64) })).status, 403)
+  assert.deepEqual(host.entry.options.config, { repos: [addValue] })
+})
+
+test('remote read access still requires the DSH-authenticated browser owner and trusted source', async () => {
+  const raw = { repos: [addValue] }
+  const denied = [
+    ['anonymous', h => { h.connection.admit = () => ({ rejection: 401 }) }],
+    ['untrusted source', h => { h.connection.admit = () => { throw Error('private admission detail') } }],
+    ['non-owner browser', h => { h.connection.browserPeer.principal.kind = 'viewer' }],
+    ['separate owner API peer', h => { h.connection.admit = () => ({ peer: { principal: { kind: 'owner' } } }) }],
+    ['cross-site request', null, { headers: { ...remote.headers, 'sec-fetch-site': 'cross-site' } }],
+    ['foreign origin', null, { headers: { ...remote.headers, origin: 'http://192.168.1.99:4000' } }],
+    ['no CSRF marker', null, { headers: { ...remote.headers, 'x-dk-chronos': undefined } }],
+    ['forwarded authority', null, { headers: { ...remote.headers, 'x-forwarded-host': '192.168.1.10' } }],
+  ]
+  for (const [name, setup, opts] of denied) {
+    const host = remoteHost(raw); setup?.(host)
+    const response = await host.post({ action: 'list' }, { ...remote, ...opts, headers: { ...remote.headers, ...opts?.headers } })
+    assert.equal(response.status, 403, name)
+    assert.deepEqual(Object.keys(response.body), ['error'], name)
+    assert.doesNotMatch(JSON.stringify(response.body), /private admission detail/, name)
+  }
+})
+
 test('only the authenticated local browser can read or mutate repository settings', async () => {
   const raw = { repos: [addValue] }
   const { revision } = await ok(fixture(raw), { action: 'list' })
   const denied = [
-    ['nonlocal socket', null, { address: '192.0.2.10' }],
     ['nonlocal deployment', h => { h.webServer.host = '192.0.2.1' }],
-    ['trusted remote authorities', h => { h.connection.allowsRemoteAuthorities = true }],
     ['not admitted', h => { h.connection.admit = () => ({ rejection: 401 }) }],
     ['separate owner API peer', h => { h.connection.admit = () => ({ peer: { principal: { kind: 'owner' } } }) }],
     ['shared peer', h => { h.connection.browserPeer.principal.kind = 'viewer' }],

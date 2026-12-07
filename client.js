@@ -21,6 +21,7 @@ window.__ModuleLoader__.load({
         discardNote: 'Leave this page and discard your unsent feedback?', readOnlyDecision: 'This record cannot accept instructions. Check the issue or the original session.',
         decisionHint: 'Describe everything you want the original session to do…',
         title: 'Chronos', repositories: 'Repositories', intro: 'Select a status or open a repository to review changes and send instructions to an issue session.',
+        readOnlyHint: 'Read-only view. To manage repositories, use the local DSH window with remote access disabled.',
         add: 'Add repository', edit: 'Edit settings', pause: 'Pause', enable: 'Enable', remove: 'Remove', refresh: 'Refresh', cancel: 'Cancel', backToRepos: 'Back to repositories', save: 'Save changes',
         executionMode: 'Task execution mode', standardMode: 'Standard', saveMode: 'Save mode', modeSaved: 'Task execution mode saved.',
         modeRefused: 'The mode change was not accepted. Recheck availability and review the current setting before trying again.',
@@ -77,6 +78,7 @@ window.__ModuleLoader__.load({
         discardNote: '离开此页并放弃尚未发送的意见？', readOnlyDecision: '这条记录目前不接受审批要求，可从原会话或议题查看进展。',
         decisionHint: '写下希望原会话如何处理这个议题，可包含条件或多项要求…',
         title: 'Chronos 议题自愈', repositories: '仓库', intro: '选择状态或打开仓库，即可查看改动并向议题会话发送审批要求。',
+        readOnlyHint: '当前为只读视图；管理仓库请使用禁用远程访问的本机 DSH 窗口。',
         add: '添加仓库', edit: '编辑配置', pause: '暂停', enable: '启用', remove: '移除', refresh: '刷新', cancel: '取消', backToRepos: '返回仓库列表', save: '保存更改',
         executionMode: '任务执行模式', standardMode: '标准', saveMode: '保存模式', modeSaved: '任务执行模式已保存。',
         modeRefused: '此次模式更改未获受理。请重新检测并核对当前设置后再试。',
@@ -341,6 +343,19 @@ window.__ModuleLoader__.load({
         return data
       }
       if (payload.action === 'issues') return issuePage(data, payload)
+      if (payload.action === 'list' && data?.readOnly === true) {
+        // The remote projection is exactly { readOnly, repos: [{ repo, enabled }] }.
+        // Any extra field is a host regression or a leak, not display data.
+        const keys = Object.keys(data).sort()
+        if (keys.length !== 2 || keys[0] !== 'readOnly' || keys[1] !== 'repos' || !Array.isArray(data.repos)
+          || !data.repos.every(r => {
+            if (!r || typeof r !== 'object' || Array.isArray(r)) return false
+            const fields = Object.keys(r).sort()
+            return fields.length === 2 && fields[0] === 'enabled' && fields[1] === 'repo'
+              && typeof r.repo === 'string' && typeof r.enabled === 'boolean'
+          })) throw new Error('Invalid repository list')
+        return data
+      }
       if (typeof data?.revision !== 'string' || !Array.isArray(data.repos) || !data.repos.every(r =>
         typeof r?.repo === 'string' && typeof r.path === 'string' && typeof r.baseBranch === 'string' && modes.includes(r.mergeMode) && typeof r.enabled === 'boolean')) throw new Error()
       if (data.status !== undefined && !validStatus(data.status)) delete data.status
@@ -725,7 +740,7 @@ window.__ModuleLoader__.load({
           onClick: () => { if (canSave) submit(choice) } }, t('saveMode')), h(Button, { disabled: busy, onClick: recheck }, t('recheckMode'))))
     }
 
-    function RepositoryCard({ row, counts, t, open, disabled }) {
+    function RepositoryCard({ row, counts, t, open, disabled, readOnly }) {
       const action = (name, className) => h(Button, {
         key: name, className, disabled, 'aria-label': `${t(name)} · ${row.repo}`, onClick: e => open(name, row, e.currentTarget),
       }, t(name))
@@ -733,10 +748,10 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dc-repo-head' },
           h('div', { className: 'dc-repo-title' }, h('h3', null, row.repo),
             h('span', { className: 'dc-badge', 'data-enabled': row.enabled }, t(row.enabled ? 'enabled' : 'paused'))),
-          h(Button, { className: 'dc-quiet dc-history', disabled, 'aria-label': `${t('issueHistory')} · ${row.repo}`,
+          !readOnly && h(Button, { className: 'dc-quiet dc-history', disabled, 'aria-label': `${t('issueHistory')} · ${row.repo}`,
             onClick: e => open('issueHistory', row, e.currentTarget) }, t('issueHistory'), h('span', { 'aria-hidden': true }, '↗'))),
-        h(IssueCounts, { counts, t, scope: row.repo, disabled, onSelect: (group, button) => open('issueHistory', row, button, group) }),
-        h('div', { className: 'dc-controls dc-repo-actions' },
+        !readOnly && h(IssueCounts, { counts, t, scope: row.repo, disabled, onSelect: (group, button) => open('issueHistory', row, button, group) }),
+        !readOnly && h('div', { className: 'dc-controls dc-repo-actions' },
           action('edit', 'dc-quiet'), action(row.enabled ? 'pause' : 'enable', 'dc-quiet'), action('remove', 'dc-quiet dc-danger')))
     }
 
@@ -994,7 +1009,8 @@ window.__ModuleLoader__.load({
       }
       const feedback = error && h('div', { className: 'dc-alert' }, h('p', { role: 'alert' }, t(error.key), error.detail ? ` ${error.detail}` : ''),
         error.reload && h('button', { type: 'button', ref: reloadButton, disabled: !!busy, onClick: () => run('list') }, t('retry')))
-      const disabled = !!busy || !!error?.reload || !snapshot
+      const readOnly = snapshot?.readOnly === true
+      const disabled = !!busy || !!error?.reload || !snapshot || readOnly
       return h('section', { ref: root, className: 'dk-chronos', 'aria-label': t('title') }, h('style', null, css), h('div', { className: 'dc-page' },
         view?.action !== 'issueHistory' && h('h1', null, t('title')),
         view?.action !== 'issueHistory' && h('p', { className: 'dc-intro dc-caption' }, t('intro')),
@@ -1006,12 +1022,13 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dc-bar' }, h('h2', null, t('repositories'), snapshot && ` · ${snapshot.repos.length}`),
             h('div', { className: 'dc-controls' },
               !error?.reload && h(Button, { disabled: !!busy, onClick: () => run('list') }, t('refresh')),
-              h('button', { ref: addButton, type: 'button', className: 'dc-primary', disabled, onClick: e => open('add', null, e.currentTarget) }, t('add')))),
+              !readOnly && h('button', { ref: addButton, type: 'button', className: 'dc-primary', disabled, onClick: e => open('add', null, e.currentTarget) }, t('add')))),
+          readOnly && snapshot.repos.length > 0 && h('p', { className: 'dc-caption', role: 'status' }, t('readOnlyHint')),
           !view && feedback,
           snapshot && (snapshot.repos.length ? h('ul', { className: 'dc-list dc-repositories' }, ...snapshot.repos.map(row => h(RepositoryCard, {
-            key: row.repo, row, counts: snapshot.status?.repos[row.repo]?.counts, disabled, open, t,
+            key: row.repo, row, counts: snapshot.status?.repos[row.repo]?.counts, disabled, open, t, readOnly,
           })))
-            : h('div', { className: 'dc-card dc-stack' }, h('h3', null, t('empty')), h('p', { className: 'dc-caption' }, t('emptyHint'))))),
+            : h('div', { className: 'dc-card dc-stack' }, h('h3', null, t('empty')), h('p', { className: 'dc-caption' }, t(readOnly ? 'readOnlyHint' : 'emptyHint'))))),
         view && (view.action === 'issueHistory'
           ? h(IssueHistory, { repo: view.row?.repo ?? null, group: view.group, repositories, t, openSession, back: cancel })
           : h(Editor, { view, t, repositories, busy: !!busy, blocked: !!error?.reload, feedback, cancel, submit: (action, fields) => run(action, fields, snapshot.revision) }))))

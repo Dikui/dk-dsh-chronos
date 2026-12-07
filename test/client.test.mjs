@@ -554,6 +554,60 @@ test('a slow background list cannot swallow a mode save or roll back its refresh
   assert.equal(panel.select().value, 'pstack'); assert.match(panel.text('status'), /Task execution mode saved/)
 })
 
+// A remote DSH browser receives the independent read-only projection. Render the
+// same main-slot component with the real hooks, without any DOM or write action.
+async function readOnlyPanel(respond, lang = 'en') {
+  const ui = componentHost(), m = mount(respond, true, ui.react), props = m.slots.get('main').inject()
+  const t = (key, args = {}) => m.messages[lang][key].replace(/\{(\w+)\}/g, (_, name) => args[name])
+  let nodes
+  const render = async () => { nodes = await ui.render(m.components.get('main'), { ...props, t }) }
+  const button = label => nodes.find(n => n.type === 'button' && n.props.children.flat(Infinity).includes(label))?.props
+  const text = (role) => nodes.filter(n => !role || n.props.role === role).flatMap(n => n.props.children.flat(Infinity)).filter(s => typeof s === 'string').join(' ')
+  await render()
+  return { requests: m.requests, render, button, text, t }
+}
+
+test('the remote owner sees repository names and enabled state with no management controls', async () => {
+  const remote = { readOnly: true, repos: [{ repo: entry.repo, enabled: true }, { repo: 'acme/paused', enabled: false }] }
+  for (const [lang, enabled, paused] of [['en', 'Enabled', 'Paused'], ['zh', '已启用', '已暂停']]) {
+    const panel = await readOnlyPanel(() => ({ json: remote }), lang)
+    assert.ok(panel.text().includes(panel.t('readOnlyHint')))
+    assert.ok(panel.text().includes(entry.repo)); assert.ok(panel.text().includes('acme/paused'))
+    assert.ok(panel.text().includes(enabled)); assert.ok(panel.text().includes(paused))
+    for (const key of ['add', 'edit', 'pause', 'enable', 'remove', 'issueHistory', 'executionMode']) {
+      assert.equal(panel.button(panel.t(key)), undefined, `${lang}:${key}`)
+    }
+    await panel.button(panel.t('refresh')).onClick({}); await panel.render()
+    assert.deepEqual(panel.requests, [{ action: 'list' }, { action: 'list' }])
+  }
+})
+
+test('a remote empty roster is an ordinary empty state, not a permission error', async () => {
+  const panel = await readOnlyPanel(() => ({ json: { readOnly: true, repos: [] } }))
+  assert.ok(panel.text().includes(panel.t('empty')))
+  assert.ok(panel.text().includes(panel.t('readOnlyHint')))
+  assert.equal(panel.text('alert'), '')
+  assert.equal(panel.button(panel.t('add')), undefined)
+  assert.ok(panel.button(panel.t('refresh')))
+})
+
+test('the read-only list accepts only names and enabled state and rejects leaked fields', async () => {
+  const ok = { readOnly: true, repos: [{ repo: entry.repo, enabled: true }] }
+  const { api, requests } = mount(() => ({ json: ok }))
+  assert.deepEqual(await api.list(), ok)
+  for (const json of [
+    { readOnly: true, repos: [{ repo: entry.repo, enabled: true, path: '/private' }] },
+    { readOnly: true, repos: [{ repo: entry.repo }] },
+    { readOnly: true, repos: [], revision: 'abc' },
+    { readOnly: 'yes', repos: [] },
+    { readOnly: true, repos: [], status: {} },
+  ]) {
+    const { api } = mount(() => ({ json }))
+    await assert.rejects(api.list(), undefined, JSON.stringify(json))
+  }
+  assert.deepEqual(requests, [{ action: 'list' }])
+})
+
 // small / spec — Formatted reports are data, not markup. Discard malformed formatting, not the issue.
 test('a broken or unsafe report falls back to plain text without losing the decision card', async () => {
   const review = {phase:'needs-decision', summary:'plain report', reasons:['Choose a format'], hasCommits:false, headSha:'', target:'main', canInstruct:false, canDiff:false, agentTest:'unknown', verification:'not-run', verificationSha:''}
