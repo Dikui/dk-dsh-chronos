@@ -644,18 +644,22 @@ window.__ModuleLoader__.load({
         h('label', { key, className: 'dc-decision' }, `${key} — ${t('savedForCopy')}`, h('textarea', { readOnly: true, value: note })))
     }
 
-    function IssueHistory({ repo, group, repositories, t, openSession, refreshSessions, back }) {
+    function IssueHistory({ repo, group, repositories, t, openSession, sessionCatalog, back }) {
       const [data, setData] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(true)
       const [sessionOpening, setSessionOpening] = useState(''), [sessionError, setSessionError] = useState('')
       const navigation = useRef(null)
+      const cancelSessionOpen = useCallback(() => {
+        navigation.current?.abort(); navigation.current = null; setSessionOpening(''); setSessionError('')
+      }, [])
       const openOriginalSession = async id => {
         if (navigation.current) return
         const attempt = new AbortController(); navigation.current = attempt
         setSessionOpening(id); setSessionError('')
         try {
           try { openSession(id) } catch (err) {
-            if (!refreshSessions || err?.message !== `sessions.retain: unknown session ${id}`) throw err
-            await refreshSessions()
+            const known = sessionCatalog?.list?.getSnapshot()?.byId
+            if (!sessionCatalog?.refresh || !known || Object.hasOwn(known, id)) throw err
+            await sessionCatalog.refresh()
             if (!attempt.signal.aborted) openSession(id)
           }
         } catch {
@@ -668,20 +672,28 @@ window.__ModuleLoader__.load({
       const [saved, setSaved] = useState({}), [remote, setRemote] = useState({})
       const [remoteReview] = useState(() => createRemoteReview(repositories, setRemote))
       const heading = useRef(null), pending = useRef(null), intent = useRef(null), page = useRef(1)
+      const waitingForPrevious = useRef(false)
       const load = useCallback(async (number, silent = false) => {
         if (silent && (pending.current || intent.current)) return
         pending.current?.abort()
         const ctl = new AbortController(); pending.current = ctl; page.current = number
-        if (!silent) { setBusy(true); setError('') }
+        if (!silent) { cancelSessionOpen(); setBusy(true); setError('') }
         try {
           const result = group ? await repositories.sessions(repo, group.key, number, ctl.signal) : await repositories.issues(repo, number, ctl.signal)
-          if (!ctl.signal.aborted) { page.current = result.page; remoteReview.refresh(result.records, repo); setData(result); setError(''); setBlocked(false) }
+          if (!ctl.signal.aborted) {
+            waitingForPrevious.current = result.watcherWaitingForPrevious === true && !result.records.some(rec => rec.review?.canInstruct || rec.review?.canDiff || rec.review?.canRemote)
+            page.current = result.page; remoteReview.refresh(result.records, repo); setData(result); setError(''); setBlocked(false)
+          }
         } catch (err) {
-          if (!ctl.signal.aborted) { setData(null); setError(err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : 'reviewFailed') }
+          // A transient background failure during handover must not stop the
+          // next read-only poll. Never retain actionable records on this path.
+          if (!ctl.signal.aborted && !(silent && waitingForPrevious.current && (err.status === undefined || err.status >= 500))) {
+            setData(null); setError(err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : 'reviewFailed')
+          }
         } finally {
           if (pending.current === ctl) { pending.current = null; setBusy(false) }
         }
-      }, [repositories, repo, group, remoteReview])
+      }, [repositories, repo, group, remoteReview, cancelSessionOpen])
       useEffect(() => {
         void load(1)
         return () => { pending.current?.abort(); pending.current = null; intent.current?.abort(); navigation.current?.abort(); navigation.current = null; remoteReview.dispose() }
@@ -725,7 +737,10 @@ window.__ModuleLoader__.load({
         } finally { if (intent.current === ctl) { intent.current = null; if (!ctl.signal.aborted) setSending(false) } }
       }
       const locked = busy || sending || !!draft
-      const leave = () => { if (!intent.current && (!(draft?.note || Object.keys(saved).length) || window.confirm(t('discardNote')))) back() }
+      const leave = () => {
+        if (intent.current || ((draft?.note || Object.keys(saved).length) && !window.confirm(t('discardNote')))) return
+        cancelSessionOpen(); back()
+      }
       return h('div', { className: 'dc-issues' },
         h('div', { className: 'dc-trail' }, h(Button, { disabled: sending, onClick: leave }, '← ', t('backToRepos')), h('span', { 'aria-hidden': true }, '/'), repo ?? t('scopeAll')),
         h('div', { className: 'dc-issue-toolbar' }, h('h1', { ref: heading, tabIndex: -1 }, t(group?.label ?? 'issueHistory')),
@@ -957,7 +972,7 @@ window.__ModuleLoader__.load({
         !view ? null : !view.tracked ? h('p', null, t('untracked')) : h('div', { className: 'dc-stack' }, view.active.length > 0 && group('active'), group('pending'), group('merged'))))
     }
 
-    function Panel({ t, repositories, openSession, refreshSessions }) {
+    function Panel({ t, repositories, openSession, sessionCatalog }) {
       const [snapshot, setSnapshot] = useState(null)
       const [view, setView] = useState(null)
       const [busy, setBusy] = useState('loading')
@@ -1060,7 +1075,7 @@ window.__ModuleLoader__.load({
           })))
             : h('div', { className: 'dc-card dc-stack' }, h('h3', null, t('empty')), h('p', { className: 'dc-caption' }, t('emptyHint'))))),
         view && (view.action === 'issueHistory'
-          ? h(IssueHistory, { repo: view.row?.repo ?? null, group: view.group, repositories, t, openSession, refreshSessions, back: cancel })
+          ? h(IssueHistory, { repo: view.row?.repo ?? null, group: view.group, repositories, t, openSession, sessionCatalog, back: cancel })
           : h(Editor, { view, t, repositories, busy: !!busy, blocked: !!error?.reload, feedback, cancel, submit: (action, fields) => run(action, fields, snapshot.revision) }))))
     }
 
@@ -1075,7 +1090,7 @@ window.__ModuleLoader__.load({
         // the link is simply not offered.
         const panelProps = () => {
           const workspace = ctx.get('uiWorkspace'), sessions = ctx.get('sessions')
-          return { repositories, summarizeIssues, openSession: workspace?.openSession?.bind(workspace), refreshSessions: sessions?.refresh?.bind(sessions) }
+          return { repositories, summarizeIssues, openSession: workspace?.openSession?.bind(workspace), sessionCatalog: sessions }
         }
         ctx.inject(['sidebarRightTabs'], right => {
           const id = `${ID}.reviews`, title = () => t('reviews')

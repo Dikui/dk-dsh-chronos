@@ -77,12 +77,14 @@ function componentHost() {
 }
 
 // Drive the main slot, the card’s controlled textarea and its actual form without a DOM.
-async function issueCard(overrides = {}, reply = () => ({}), services = {}, issuePage = {}) {
+async function issueCard(overrides = {}, reply = () => ({}), services = {}, issuePage = (record, page) => ({json:{repo:entry.repo,page,pageCount:1,records:[record]}})) {
   const ui = componentHost(), scope = { repo:entry.repo, number:3, revision:'11111111-1111-4111-8111-111111111111' }
   const review = { phase:'needs-decision', summary:'', reasons:[], target:'main', headSha:'a'.repeat(40), hasCommits:true,
     canRemote:true, canInstruct:true, canDiff:true, agentTest:'unknown', verification:'not-run', verificationSha:'', ...overrides }
   const record = { ...scope, review, phase:review.phase, title:'Example', author:'', reason:'', sessionId:`session-${scope.revision}`, issueUrl:'', updatedAt:null }
-  const m = mount(p => p.action === 'list' ? {json:snapshot} : p.action === 'issues' ? {json:{repo:entry.repo,page:1,pageCount:1,records:[record],...issuePage}} : reply(p), true, ui.react, services)
+  const m = mount(p => p.action === 'list' ? {json:snapshot} : p.action === 'issues'
+    ? issuePage(record, p.page)
+    : reply(p), true, ui.react, services)
   const t = (key, args = {}) => m.messages.en[key].replace(/\{(\w+)\}/g, (_, name) => args[name])
   let nodes
   const render = async () => { nodes = await ui.render(m.components.get('main'), { ...m.slots.get('main').inject(), t }) }
@@ -121,29 +123,48 @@ test('an issue without instruction capability remains read-only even when a prev
 
 // small / regression — switching modes must explain the previous watcher's drain without granting a write.
 test('a waiting issue page explains handover and silently restores the original editor when eligible', async () => {
-  const page = { watcherWaitingForPrevious: true }
-  const card = await issueCard({ canInstruct:false, canDiff:false, canRemote:false, agentTest:'failed' }, undefined, {}, page)
+  let phase = 'waiting'
+  const card = await issueCard({ canInstruct:false, canDiff:false, canRemote:false, agentTest:'failed' }, undefined, {}, record => phase === 'unavailable'
+    ? {status:503}
+    : {json:{repo:entry.repo,page:1,pageCount:1,records:[record],...(phase === 'waiting' && {watcherWaitingForPrevious:true})}})
   assert.match(card.message('status'), /Waiting for the previous watcher/)
   assert.equal(card.field(), undefined)
-  delete page.watcherWaitingForPrevious
-  card.record.review.canInstruct = true
+  phase = 'unavailable'; await card.tick()
+  assert.equal(card.field(), undefined)
+  phase = 'ready'; card.record.review.canInstruct = true
   await card.tick()
   assert.doesNotMatch(card.message('status'), /Waiting for the previous watcher/)
   assert.equal(card.field()?.disabled, false)
-  assert.deepEqual(card.requests.map(p => p.action), ['list', 'issues', 'issues'])
+  assert.deepEqual(card.requests.map(p => p.action), ['list', 'issues', 'issues', 'issues'])
 })
 
 // small / regression — CLI-created sessions may be missing from the Client's cached list.
 for (const found of [true, false]) test(`Open session refreshes an unknown ID once; ${found ? 'opens the original session' : 'shows an error if still missing'}`, async () => {
   const attempts = []; let refreshes = 0
   const card = await issueCard({}, undefined, {
-    uiWorkspace: { openSession(id) { attempts.push(id); if (!found || !refreshes) throw new Error(`sessions.retain: unknown session ${id}`) } },
-    sessions: { async refresh() { refreshes++ } },
+    uiWorkspace: { openSession(id) { attempts.push(id); if (!found || !refreshes) throw new Error('Session unavailable') } },
+    sessions: { list: { getSnapshot: () => ({byId:{}}) }, async refresh() { refreshes++ } },
   })
   await card.click(card.t('openSession'))
   assert.deepEqual(attempts, [card.record.sessionId, card.record.sessionId]); assert.equal(refreshes, 1)
   assert.equal(card.message('alert').includes('Could not open the original session'), !found)
   assert.deepEqual(card.requests.map(p => p.action), ['list', 'issues'])
+})
+
+// small / regression — a later page selection takes priority over a pending session lookup.
+test('paging cancels an Open session waiting for a catalog refresh', async () => {
+  let finishRefresh
+  const refresh = new Promise(resolve => { finishRefresh = resolve })
+  const attempts = []
+  const card = await issueCard({}, undefined, {
+    uiWorkspace: { openSession(id) { attempts.push(id); if (attempts.length === 1) throw new Error('Session unavailable') } },
+    sessions: { list: { getSnapshot: () => ({byId:{}}) }, refresh: () => refresh },
+  }, (record, page) => ({json:{repo:entry.repo,page,pageCount:2,records:page === 1 ? [record] : []}}))
+  await card.click(card.t('openSession'))
+  await card.click(card.t('next'))
+  finishRefresh(); await refresh
+  await new Promise(setImmediate)
+  assert.deepEqual(attempts, [card.record.sessionId])
 })
 
 test('viewing or collapsing a remote diff never submits; Send pins the pair the owner saw', async () => {
