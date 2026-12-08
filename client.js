@@ -37,6 +37,13 @@ window.__ModuleLoader__.load({
         redispatch: 'Dispatch again', redispatchHint: 'Starts work on this issue. This does not approve a merge.',
         redispatching: 'Waiting for dispatch confirmation…', redispatchAccepted: 'Dispatch accepted. Check the issue status for progress.',
         redispatchRefused: 'No new run was confirmed. Refresh to check the issue and its waiting reason before trying again.',
+        resetRerun: 'Reset and rerun', resetRerunHint: 'Start a new run from the latest target branch. Previous session and edits are kept; nothing is approved or published.',
+        resetRerunning: 'Waiting for reset confirmation…', resetRerunAccepted: 'Reset accepted. Check the issue status for progress.',
+        baseAdvanced: 'The target branch has moved. Refresh and use Reset and rerun.',
+        retryBaseAdvanced: 'The target branch has moved. This run is bound to its original version; no worktree changes were made.',
+        resetWorktreeChanged: 'The worktree cannot safely move to the latest target. Existing work was preserved. Check the local branch and remote fix branch before retrying.',
+        retryGitUnavailable: 'Could not read the latest target branch. Check Git connectivity and then refresh.',
+        resetRepoBusy: 'Chronos has reached its active issue limit. Try again after another run finishes.',
         instructionsSubmitting: 'Sending instructions…', changesSubmitting: 'Requesting a new run…', approvalSubmitting: 'Submitting approval…',
         leavePending: 'Leave while actions are pending? They may still take effect. Check the issue status before trying again.',
         rerunFailed: 'Run this issue again', rerunFailedHint: 'Uncommitted work from the failed run is stashed first, so the next run starts clean.',
@@ -125,6 +132,13 @@ window.__ModuleLoader__.load({
         redispatch: '重新派工', redispatchHint: '启动这个议题的处理，不会批准合入。',
         redispatching: '正在等待派工确认…', redispatchAccepted: '重新派工已受理，请查看议题状态。',
         redispatchRefused: '未能确认新一轮派工。请刷新并查看议题状态和等待原因，再决定是否重试。',
+        resetRerun: '重置并重跑', resetRerunHint: '从最新目标分支开始新一轮，保留旧会话和改动，不会批准或发布任何内容。',
+        resetRerunning: '正在等待重置确认…', resetRerunAccepted: '重置已受理，请查看议题进展。',
+        baseAdvanced: '目标分支已更新。请刷新后选择「重置并重跑」。',
+        retryBaseAdvanced: '目标分支已更新。本轮仍绑定旧版本，未修改工作树。',
+        resetWorktreeChanged: '工作树无法安全更新到最新目标，原有工作已保留。请核对本地工作树和远端修复分支。',
+        retryGitUnavailable: '未能读取最新目标分支。请检查 Git 连接后刷新。',
+        resetRepoBusy: 'Chronos 的执行名额已满，请等其他议题执行结束后再重跑。',
         instructionsSubmitting: '正在发送意见…', changesSubmitting: '正在请求新一轮处理…', approvalSubmitting: '正在提交批准…',
         leavePending: '仍有操作未返回。离开后操作仍可能生效，请先核对议题状态再决定是否重试。确定离开吗？',
         rerunFailed: '重新执行此议题', rerunFailedHint: '会先暂存失败轮留下的未提交改动，再在干净的工作树上开始新一轮。',
@@ -403,6 +417,13 @@ window.__ModuleLoader__.load({
 
     function httpError(action, status, data) {
       const err = Object.assign(new Error(typeof data?.error === 'string' ? data.error : ''), { status })
+      if ([409, 503].includes(status) && ['request-changes', 'reset-rerun'].includes(action)) {
+        const keys = status === 409
+          ? { CHRONOS_BASE_ADVANCED: 'baseAdvanced', CHRONOS_RETRY_BASE_ADVANCED: 'retryBaseAdvanced', CHRONOS_RESET_WORKTREE_CHANGED: 'resetWorktreeChanged',
+            CHRONOS_RESET_REPO_BUSY: 'resetRepoBusy', ...(action === 'reset-rerun' && { REMOTE_FIX_CONFLICT: 'resetWorktreeChanged' }) }
+          : { CHRONOS_GIT_READ_UNAVAILABLE: 'retryGitUnavailable' }
+        if (Object.hasOwn(keys, data?.code)) err.feedbackKey = keys[data.code]
+      }
       if (status === 409 && action === 'instruction' && data?.code === 'CHRONOS_SESSION_IN_USE') err.feedbackKey = 'reviewSessionInUse'
       if (status === 409 && ['remote-diff', 'instruction'].includes(action)) {
         const keys = { REMOTE_FIX_CONFLICT: 'remoteFeedbackConflict', REMOTE_NO_CANDIDATE: 'remoteEmpty', REMOTE_WORKTREE_CONFLICT: 'remoteWorktree', REMOTE_CANDIDATE_CHANGED: 'remoteChanged', REMOTE_CHECK_FAILED: 'remoteCheckFailed', REMOTE_MERGE_UNCONFIRMED: 'remoteMergeUnknown' }
@@ -428,8 +449,8 @@ window.__ModuleLoader__.load({
         if (!acceptedInstruction(data, payload.number)) throw new Error('Invalid review response')
         return data
       }
-      if (payload.action === 'redispatch') {
-        if (data?.ok !== true || data.action !== 'redispatch' || data.number !== payload.number) throw new Error('Invalid redispatch response')
+      if (['redispatch', 'reset-rerun'].includes(payload.action)) {
+        if (data?.ok !== true || data.action !== payload.action || data.number !== payload.number) throw new Error('Invalid dispatch response')
         return data
       }
       if (payload.action === 'issues') return issuePage(data, payload)
@@ -488,7 +509,7 @@ window.__ModuleLoader__.load({
       async instruct(row, note, signal, preview) { return request(instruction(row, note, preview), signal) },
       async approve(row, signal) { return request(approval(row), signal) },
       async requestChanges(row, note, signal) { return request(changeRequest(row, note), signal) },
-      redispatch: ({ repo, number, revision }, signal) => request({ action: 'redispatch', repo, number, revision }, signal),
+      dispatch: (action, { repo, number, revision }, signal) => request({ action, repo, number, revision }, signal),
       async remoteDiff({ repo, number, revision, target }, signal) {
         const data = await request({ action: 'remote-diff', repo, number, revision }, signal)
         if (!fullSha(data?.headSha) || !fullSha(data.baseSha) || data.headSha === data.baseSha || data.branch !== `fix/issue-${number}`
@@ -679,7 +700,12 @@ window.__ModuleLoader__.load({
 
     const cardKey = row => `${row.repo}#${row.number}`
     const issueRow = (rec, repo) => ({ ...rec.review, workflowSummary: rec.workflowSummary, unavailableReason: rec.review?.unavailableReason ?? rec.unavailableReason, solverWait: rec.solverWait, solverCiStatus: rec.solverCiStatus, repo: rec.repo ?? repo, number: rec.number, revision: rec.revision, phase: rec.review?.phase ?? rec.phase,
-      canRedispatch: rec.canRedispatch === true && rec.phase === 'needs-decision' && !rec.review && !rec.sessionId && attemptRevision.test(rec.revision) })
+      canRedispatch: rec.canRedispatch === true && rec.phase === 'needs-decision' && !rec.review && !rec.sessionId && attemptRevision.test(rec.revision),
+      canResetRerun: rec.canResetRerun === true && ['needs-decision', 'failed'].includes(rec.phase) && !rec.review?.hasCommits && !rec.review?.approvalStage && attemptRevision.test(rec.revision) })
+    const dispatchActions = {
+      redispatch: { field: 'canRedispatch', label: 'redispatch', hint: 'redispatchHint', pending: 'redispatching', accepted: 'redispatchAccepted' },
+      'reset-rerun': { field: 'canResetRerun', label: 'resetRerun', hint: 'resetRerunHint', pending: 'resetRerunning', accepted: 'resetRerunAccepted' },
+    }
     function reconcileRemote(current, records, repo) {
       if (!current) return null
       const rec = records.find(r => (r.repo ?? repo) === current.row.repo && r.number === current.row.number)
@@ -793,6 +819,8 @@ window.__ModuleLoader__.load({
         const action = controls.actions[key]
         const localOnly = localReviewOnly(row), remote = localOnly ? undefined : controls.remote[key]
         const decision = !watcherHandover && pageApprovable(row), changesOnly = !watcherHandover && canRequestChanges(row)
+        const dispatch = row.canResetRerun ? 'reset-rerun' : row.canRedispatch ? 'redispatch' : null
+        const restart = dispatchActions[dispatch]
         const sessionKey = historyKey(row, rec.sessionId), view = history[sessionKey]
         const canPreview = !!rec.sessionId && attemptRevision.test(row.revision)
         const warningId = localOnly ? undefined : `chronos-writer-${encodeURIComponent(sessionKey)}`
@@ -810,22 +838,22 @@ window.__ModuleLoader__.load({
           waiting && h('p', { className: 'dc-caption' }, t(waiting === 'checking' ? 'dispatchChecking' : (waiting === 'git_read_unavailable' || modeReasons.has(waiting)) ? waiting : 'probe_failed')),
           feature ? h(FunctionalChange, { row, kind: rec.attentionKind, waitingReason: primaryReason, t })
             : primaryReason && h('p', { className: 'dc-caption' }, primaryReason),
-          !watcherHandover && (row.canRedispatch ? h('div', { className: 'dc-controls' },
-            h(Button, { primary: true, disabled, onClick: () => controls.redispatch(row),
-              'aria-describedby': `chronos-redispatch-${row.revision}` }, t('redispatch')),
-            h('small', { id: `chronos-redispatch-${row.revision}`, className: 'dc-caption' }, t('redispatchHint')))
+          !watcherHandover && (restart ? h('div', { className: 'dc-controls' },
+            h(Button, { primary: true, disabled: disabled || (dispatch !== 'reset-rerun' && !!draft), onClick: () => controls.dispatch(row, dispatch),
+              'aria-describedby': `chronos-${dispatch}-${row.revision}` }, t(restart.label)),
+            h('small', { id: `chronos-${dispatch}-${row.revision}`, className: 'dc-caption' }, t(restart.hint)))
             : !decision && !changesOnly && !r?.canInstruct && (feature || row.unavailableReason) && h(NoLocalDecision, { row, t })),
-          !watcherHandover && row.phase === 'failed' && changesOnly && h('div', { className: 'dc-controls' },
+          !watcherHandover && !row.canResetRerun && row.phase === 'failed' && changesOnly && h('div', { className: 'dc-controls' },
             h(Button, { disabled: disabled || !!draft, onClick: () => controls.rerun(row),
               'aria-describedby': `chronos-rerun-${row.revision}` }, t('rerunFailed')),
             h('small', { id: `chronos-rerun-${row.revision}`, className: 'dc-caption' }, t('rerunFailedHint'))),
-          rec.solverStash && h('p', { className: 'dc-caption' }, t('stashKept', { ref: rec.solverStash.ref })),
+          rec.solverStash && h('p', { className: 'dc-caption' }, t('stashKept', { ref: rec.solverStash.sha || rec.solverStash.ref })),
           decision && h(ApprovalDecision, { row, t, disabled: disabled || !!draft, approve: () => controls.approve(row) }),
           !localOnly && r?.canRemote && h(RemoteReview, { row, t, view: remote, disabled: controls.disabled || !!action?.pending,
             open: controls.openRemote, collapse: controls.collapse, returnLocal: controls.returnLocal }),
           !r?.canRemote && remote?.error && h('p', { className: 'dc-alert', role: 'alert' }, t(remote.error)),
           row.phase === 'reconciling' && h('p', { role: 'status' }, t('mergeHeld')),
-          !watcherHandover && (changesOnly || (!localOnly && r?.canInstruct)) && h(InstructionForm, { t, changesOnly, needsAnswer: rec.solverWait === 'needs-input', note: draft, disabled,
+          !watcherHandover && !row.canResetRerun && (changesOnly || (!localOnly && r?.canInstruct)) && h(InstructionForm, { t, changesOnly, needsAnswer: rec.solverWait === 'needs-input', note: draft, disabled,
             canSend: !remote || !!remote.preview, change: note => controls.change(row, note), discard: () => controls.discard(row),
             submit: note => controls.submit(row, note, remote) }),
           rec.merge && h('p', null, `${t('merged')} · ${t(rec.merge.trigger)} · ${rec.merge.target} · ${rec.merge.sha}`),
@@ -1021,7 +1049,7 @@ window.__ModuleLoader__.load({
             if (note !== undefined && !draftState.current[issueDraftKey(row)]) editDraft(row, note)
             if (row.canRemote && err.feedbackKey !== 'reviewSessionInUse' && (view || ['remoteFeedbackConflict', 'remoteChanged'].includes(err.feedbackKey))) remoteReview.invalidate(row)
             feedback(err.feedbackKey ?? (err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : err.status === 409
-              ? action === 'redispatching' ? 'redispatchRefused' : 'reviewStale' : 'reviewUncertain'), { alert: true, needsRefresh: true })
+              ? ['redispatching', 'resetRerunning'].includes(action) ? 'redispatchRefused' : 'reviewStale' : 'reviewUncertain'), { alert: true, needsRefresh: true })
           }
           return
         } finally {
@@ -1042,12 +1070,15 @@ window.__ModuleLoader__.load({
         if (locked(cardKey(row)) || draftState.current[issueDraftKey(row)] || !window.confirm(t('rerunFailedConfirm'))) return
         submit(row, t('rerunFailedNote'))
       }
-      const decide = (row, approve) => {
+      const dispatch = (row, action) => {
+        const current = currentDecision(row), restart = dispatchActions[action]
+        if (!current?.[restart.field] || locked(cardKey(row)) || (action !== 'reset-rerun' && draftState.current[issueDraftKey(row)])) return
+        void run(current, restart.pending, signal => repositories.dispatch(action, current, signal), restart.accepted)
+      }
+      const approve = row => {
         const current = currentDecision(row)
-        if (!current || locked(cardKey(row)) || draftState.current[issueDraftKey(row)] ||
-          (approve ? !pageApprovable(current) : !current.canRedispatch)) return
-        void run(current, approve ? 'approvalSubmitting' : 'redispatching', signal => approve
-          ? repositories.approve(current, signal) : repositories.redispatch(current, signal), approve ? 'approvalSent' : 'redispatchAccepted')
+        if (!current || !pageApprovable(current) || locked(cardKey(row)) || draftState.current[issueDraftKey(row)]) return
+        void run(current, 'approvalSubmitting', signal => repositories.approve(current, signal), 'approvalSent')
       }
       const rows = data?.records.map(rec => issueRow(rec, repo)) ?? [], visible = new Set(rows.map(cardKey))
       return h('div', { className: 'dc-issues' },
@@ -1059,10 +1090,10 @@ window.__ModuleLoader__.load({
         data?.watcherWaitingForPrevious === true && h('p', { className: 'dc-status', role: 'status' }, t('watcherHandover')),
         data && h(IssueRecords, { records: data.records, repo, repositories, t, openSession: openSession && openOriginalSession,
           sessionOpening, sessionError, history, toggleHistory, watcherHandover: data.watcherWaitingForPrevious === true, filtered: !!group,
-          drafts, actions, discard: row => change(row, ''), submit, rerun, redispatch: row => decide(row, false), approve: row => decide(row, true), change, disabled: busy || !!error,
+          drafts, actions, discard: row => change(row, ''), submit, rerun, dispatch, approve, change, disabled: busy || !!error,
           remote, openRemote: remoteReview.open, collapse: remoteReview.collapse, returnLocal: remoteReview.returnLocal }),
         h(UnsentNotes, { t, notes: Object.fromEntries(Object.entries(drafts).map(([key, draft]) => [key, draft.note])),
-          editable: new Set(data?.watcherWaitingForPrevious ? [] : rows.filter(editableNote).map(issueDraftKey)),
+          editable: new Set(data?.watcherWaitingForPrevious ? [] : rows.filter(row => !row.canResetRerun && editableNote(row)).map(issueDraftKey)),
           label: key => `${cardKey(drafts[key].row)} · ${drafts[key].row.revision.slice(0, 8)}` }),
         data?.pageCount > 1 && h('div', { className: 'dc-controls dc-pager' },
           h(Button, { disabled: busy || data.page === 1, onClick: () => load(data.page - 1) }, t('previous')),

@@ -383,7 +383,10 @@ test('local changes request is a revision-bound note, not publication or landing
   const f=await fixture(t,{path:'.github/workflows/change.yml'});await f.run();const {post,row}=ownerPanel(f), record=await row()
   const req={action:'request-changes',number:record.number,repo:f.repo.repo,revision:record.revision,note:'Keep the current interface.'}
   assert.equal((await post({...req,stage:'publish'})).status,400);assert.equal((await post({...req,note:'  '})).status,400)
-  let options; f.e.processIssue=async(_r,_n,opts)=>{options=opts;f.set({revision:'22222222-2222-4222-8222-222222222222'})}
+  let task; f.e.invokeSolver=async request=>{
+    task=request.task
+    return {protocol:request.protocol,kind:'snapshot',runId:request.runId,revision:0,state:'accepted',baseSha:task.target.baseSha,startHeadSha:task.target.startHeadSha,execution:null}
+  }
   assert.deepEqual(await post(req),{status:200,data:{ok:true,action:req.action,number:req.number}})
-  assert.equal(options.note,req.note);assert.equal(f.rec().reviewRequested,true);assert.equal(options.parentRunId,req.revision);assert.equal(await f.fix(),'');assert.equal(f.tip(),f.base)
+  assert.deepEqual(task.followUp,{parentRunId:req.revision,source:'maintainer',note:req.note});assert.equal(f.rec().reviewRequested,true);assert.equal(await f.fix(),'');assert.equal(f.tip(),f.base)
 })

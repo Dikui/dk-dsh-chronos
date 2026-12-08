@@ -268,6 +268,93 @@ test('the repository page can redispatch a pinned issue with no previous solver 
   await assert.rejects(act({...request,revision:s.record().revision},saved),{status:409})
 })
 
+// Regression: retry sees an advanced base after a sealed failed native session.
+test('an owner can reset a sealed failed run from the latest base without replaying its session, stash or approval', async t => {
+  const freshSession = 'session-10000000-0000-4000-8000-000000000003'
+  const s = setup(t, async ({cwd,role,onSession,onExecution,prompt}) => {
+    const first = s.calls.length === 1, ref = first ? sessionRef : role === 'reviewer' ? reviewerRef : freshSession
+    await onSession({role,sessionRef:ref})
+    if (role === 'reviewer') return {sessionRef:ref,text:'{"status":"passed","detail":"Reviewed the change"}'}
+    await onExecution({sessionRef:ref,confirmedModel:modelSelection})
+    if (first) {
+      writeFileSync(join(cwd,'source.txt'),'unfinished')
+      throw Error('fixture: model session failed after editing')
+    }
+    assert.match(prompt, /The result is corrected/)
+    assert.equal(readFileSync(join(cwd,'source.txt'),'utf8'),'new base')
+    writeFileSync(join(cwd,'source.txt'),'corrected')
+    return {sessionRef:ref,text:candidate,paths:new Set(['source.txt'])}
+  }, {mergeMode:'direct',solverRequiredChecks:['42:unit']})
+  s.e.verifySolverCommit = async () => ({ok:true,tail:''})
+  s.github.checkRuns = async () => [{app:{id:42},name:'unit',head_sha:s.record().solverSnapshot.result.headSha,status:'completed',conclusion:'success'}]
+  const config = s.e.config, cfg = config.repos[0], source = () => ({config,watcher:{engine:s.e}})
+  const act = createRepositoryIssueAction(source), saved = () => config, row = () => buildIssuePage(source(),repo,1,undefined,undefined,undefined,config).records[0]
+  await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  const failed = s.record(), {revision,worktree} = failed
+  assert.equal(failed.solverSnapshot.result.code,'session_unavailable')
+  writeFileSync(join(s.path,'source.txt'),'new base'); git(s.path,'commit','-am','advance main'); git(s.path,'push','origin','main')
+  const latest = git(s.remote,'rev-parse','main'), feedback = {action:'request-changes',repo,number:1,revision,note:'Try again.'}
+  await assert.rejects(act(feedback,saved),{status:409,code:'CHRONOS_BASE_ADVANCED'})
+  assert.equal(readFileSync(join(worktree,'source.txt'),'utf8'),'unfinished') // drift was detected before stashing or changing the row
+  assert.equal(s.record(),failed)
+  const stash = await s.e.stashFailedRound(cfg,1,revision)
+  s.state.putIssue(repo,1,{phase:'needs-decision',solverQuarantined:true,reviewRequested:true,reviewFailure:'Could not verify this round.'})
+  const reset = {action:'reset-rerun',repo,number:1,revision}
+  assert.equal(row().canResetRerun,true)
+  assert.equal(row().solverStash.sha,stash.sha)
+  await assert.rejects(act(reset,() => ({...config,repos:[{...cfg,testCommand:'changed'}]})),{status:409})
+  await assert.rejects(act(reset,saved,cfg.path),{status:409})
+  await assert.rejects(s.e.reviewAction(cfg,reset,'maintainer'),{status:400})
+
+  writeFileSync(join(worktree,'scratch.txt'),'recoverable work')
+  git(worktree,'push','origin','HEAD:refs/heads/fix/issue-1')
+  await assert.rejects(act(reset,saved),{status:409,code:'REMOTE_FIX_CONFLICT'})
+  assert.equal(s.record().solverResetIntent,null)
+  assert.equal(readFileSync(join(worktree,'scratch.txt'),'utf8'),'recoverable work')
+  git(worktree,'push','origin','--delete','fix/issue-1')
+  const admin = git(worktree,'rev-parse','--absolute-git-dir'), marker = join(admin,'MERGE_HEAD')
+  writeFileSync(marker,latest+'\n')
+  await assert.rejects(act(reset,saved),{status:409,code:'CHRONOS_RESET_WORKTREE_CHANGED'})
+  assert.equal(s.record().solverResetIntent,null)
+  assert.equal(readFileSync(join(worktree,'scratch.txt'),'utf8'),'recoverable work')
+  rmSync(marker)
+
+  const put = s.state.putIssue.bind(s.state)
+  s.state.putIssue = (...args) => {
+    if (args[2].solverTask?.runId && args[2].solverTask.runId !== revision) throw Error('fixture: interrupted before saving the new task')
+    return put(...args)
+  }
+  await assert.rejects(act(reset,saved),{status:503})
+  s.state.putIssue = put
+  const interrupted = s.record()
+  assert.equal(row().canResetRerun,true)
+  assert.equal(interrupted.revision,revision)
+  assert.deepEqual(interrupted.solverSnapshot,failed.solverSnapshot)
+  assert.deepEqual(interrupted.solverResetIntent,{runId:revision,from:failed.solverTask.task.target.startHeadSha,to:latest})
+  assert.equal(git(worktree,'rev-parse','HEAD'),latest)
+  assert.equal(git(worktree,'show',`${interrupted.solverStash.sha}^3:scratch.txt`),'recoverable work')
+  assert.deepEqual(s.calls,['writer'])
+
+  const accepted = act(reset,saved)
+  await assert.rejects(act(reset,saved),{status:409})
+  assert.deepEqual(await accepted,{ok:true,action:'reset-rerun',number:1})
+  await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  const restarted = s.record()
+  assert.equal(restarted.phase,'awaiting-approval',restarted.reviewFailure)
+  assert.equal(restarted.sessionId,freshSession)
+  assert.notEqual(restarted.revision,revision)
+  assert.equal(restarted.solverTask.task.followUp.parentRunId,revision)
+  assert.equal(restarted.solverTask.task.target.startHeadSha,latest)
+  assert.equal(restarted.solverTask.task.target.baseSha,latest)
+  assert.equal(restarted.solverHistory.at(-1).sessionId,sessionRef)
+  assert.equal(restarted.solverHistory.at(-1).stash.sha,interrupted.solverStash.sha)
+  assert.deepEqual(restarted.solverHistory.at(-1).stashes.map(x=>x.sha),[stash.sha])
+  assert.equal(git(worktree,'show',`${stash.sha}:source.txt`),'unfinished')
+  assert.equal(restarted.reviewRequested,true)
+  assert.equal(git(s.remote,'rev-parse','main'),latest)
+  assert.deepEqual(s.calls,['writer','writer','reviewer'])
+})
+
 // Passive intake [medium/spec]: even an exact run ID is only text on GitHub.
 test('GitHub comments cannot abort the active native writer', async t => {
   const entered = Promise.withResolvers(), release = Promise.withResolvers()

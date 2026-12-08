@@ -385,6 +385,21 @@ test('an unstarted issue offers redispatch, not approval; a double click sends o
   assert.equal(card.button('Dispatch again'),undefined)
 })
 
+test('a blocked native run offers one revision-pinned reset without approval', async () => {
+  let started = false
+  const card = await issueCard({canRequestChanges:true,canInstruct:false,canRemote:false,canDiff:false,hasCommits:false,headSha:''},
+    request => { started = true; return accepted(request) }, {}, (record,page) => ({
+      json:{repo:entry.repo,page,pageCount:1,records:started ? [] : [{...record,canResetRerun:true}]},
+    }))
+  const button = card.button('Reset and rerun')
+  assert.ok(button && !button.disabled)
+  assert.match(card.message(), /latest target branch/)
+  assert.equal(card.field(),undefined)
+  button.onClick({}); button.onClick({}); await card.render()
+  assert.deepEqual(card.requests.slice(2),[{action:'reset-rerun',...card.scope},{action:'issues',repo:entry.repo,page:1}])
+  assert.match(card.message('status'),/Reset accepted/)
+})
+
 test('an unconfirmed redispatch is not resent until the owner refreshes', async () => {
   const card = await issueCard({}, ({number}) => ({json:{ok:true,action:'instruction',number}}), {},
     (record,page) => redispatchPage(record,page,true))
@@ -792,7 +807,8 @@ test('a failed round offers an explicit rerun that stashes its leftovers first',
   const card = await issueCard({ phase: 'failed', canRequestChanges: true, canInstruct: false, canRemote: false, canDiff: false, hasCommits: false, headSha: '' }, accepted, {}, page)
   const visible = card.visible()
   assert.match(visible, /Run this issue again/)
-  assert.match(visible, /stash@\{0\}/)
+  assert.match(visible, /a{40}/)
+  assert.doesNotMatch(visible, /stash@\{0\}/)
   const button = card.button(card.t('rerunFailed')); assert.ok(button && !button.disabled)
   button.onClick({ nativeEvent: { isTrusted: true } })
   const sent = card.requests.at(-1)
