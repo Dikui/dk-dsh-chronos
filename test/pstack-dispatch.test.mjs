@@ -64,7 +64,19 @@ test('new pstack work writes the exact plan to the Issue and persists a frozen s
   assert.deepEqual(s.errors,[]); assert.deepEqual(s.calls.map(x=>x.op),['start']); const [{saved,comments}]=s.observed
   assert.deepEqual(saved.solverTask,s.request); assert.equal(saved.solver,'pstack'); assert.equal(saved.phase,'working')
   assert.match(comments.join('\n'),/Add an empty-input regression/); assert.match(comments.join('\n'),/Empty input yields no rows/)
+  assert.doesNotMatch(comments.join('\n'), /\/cancel|\/retry|\/approve/)
   assert.deepEqual(s.request.task.acceptance,['Empty input yields no rows']); assert.deepEqual(s.request.task.checks,[{id:'unit',argv:['node','--test']}]);assert.deepEqual(s.rec().solverSnapshot,s.snapshot())
+})
+
+// Passive intake [medium/spec]: no report format, label, or author is an admission requirement.
+test('a fresh blank report reaches the solver despite every old label filter, but PRs never enter the queue', async t => {
+  const s = setup(t, {includeLabels:['ready'], excludeLabels:['later']})
+  Object.assign(s.gh.issues.get(1), {body:null, labels:[{name:'later'}, {name:'chronos:skip'}], user:{login:'reporter'}})
+  s.gh.openIssue(2, {title:'Not an issue', labels:['ready']}); s.gh.issues.get(2).pull_request = {url:'pr'}
+  await s.cycle()
+  assert.equal(s.request?.task.issue.number, 1)
+  assert.equal(s.request.task.issue.body, '')
+  assert.equal(s.c.state.getIssue(repo, 2), null)
 })
 
 // Installer #1 [medium/regression]: common headings are usable even without an Issue template.
@@ -79,6 +91,14 @@ for (const [format, body] of [
   assert.deepEqual(s.request?.task.acceptance, ['非默认配置读取当前配置的登记表。'])
 })
 
+// Passive intake [medium/spec]: examples outside the requested scope are not acceptance criteria.
+for (const heading of ['**不在本 issue 范围内**', '不在本 issue 范围：', 'Out of scope']) test(`acceptance ends before the ${heading} section`, async t => {
+  const s = setup(t)
+  s.gh.issues.get(1).body = `Acceptance:\n- Out of scope items stay hidden\n- Rename entries\n\n${heading}\n- Delete entries`
+  await s.cycle()
+  assert.deepEqual(s.request.task.acceptance, ['Out of scope items stay hidden', 'Rename entries'])
+})
+
 // Medium/spec: a flexible Issue format must not discard a configured verification default.
 for (const [format, body, expected] of [
   ['explicit criteria', '期望结果：不再返回错误。\n\n## 验收标准\n- 返回空列表。', '返回空列表。'],
@@ -88,6 +108,21 @@ for (const [format, body, expected] of [
   s.gh.issues.get(1).body = body
   await s.cycle()
   assert.deepEqual(s.request?.task.acceptance, [expected])
+})
+
+// Passive intake [medium/spec]: wire limits must not make a valid GitHub report ineligible.
+for (const [format, body] of [
+  ['many criteria', '## Acceptance\n' + '- Check the output\n'.repeat(65)],
+  ['long criterion', '## Acceptance\n- ' + 'A'.repeat(5000)],
+  ['large encoded body', 'Reported result:\n' + '🔴'.repeat(65500)],
+]) test(`dispatch investigates ${format} within the existing wire contract`, async t => {
+  const s = setup(t); s.gh.issues.get(1).body = body
+  await s.cycle()
+  assert.equal(s.rec().phase, 'working')
+  assert.ok(s.request.task.issue.body.startsWith(body.slice(0,100)))
+  if (format !== 'large encoded body') assert.equal(s.request.task.issue.body, body)
+  else assert.match(s.request.task.issue.body, /节选/)
+  assert.deepEqual(s.calls.map(c=>c.op), ['start'])
 })
 
 // Upgrade [medium/spec]: recover the exact endpoint from disk, not from the new setting.
@@ -109,13 +144,18 @@ test('an unknown start is recovered with get; only authoritative never-accepted 
   await s.cycle(fresh);assert.deepEqual(s.calls.map(x=>x.op),['start','get','start','get']); assert.equal(s.rec(fresh).phase,'needs-decision');assert.equal(s.rec(fresh).solverQuarantined,true)
 })
 
-test('only a trusted exact-run cancel can fence an in-flight start; not_found never releases the fence',async t=>{
-  const s=setup(t); let entered,release; const sent=new Promise(r=>entered=r),hold=new Promise(r=>release=r)
-  s.change(async req=>{if(req.op==='start'){entered();await hold;throw Error('lost reply')}return {protocol,kind:'error',runId:req.runId,code:'not_found',message:'absent'}})
-  await s.c.pollAll();await sent
-  const id=s.request.runId, poll=()=>s.c.pollComments(s.config.repos[0]); s.gh.userComment(1,'outsider',`/cancel ${id}`);s.gh.userComment(1,'me','/cancel wrong');await poll();assert.equal(s.rec().solverCancel,false)
-  s.gh.userComment(1,'me',`/cancel ${id}`);await poll();assert.equal(s.rec().solverCancel,true);release();await s.c.queue.onIdle();await s.cycle();await s.cycle()
-  assert.equal(s.calls.filter(x=>x.op==='start').length,1);assert.ok(s.calls.some(x=>x.op==='cancel'));assert.equal(s.rec().phase,'working');assert.equal(s.rec().solverCancel,true)
+// Passive intake [medium/spec]: no repository comment feed is consulted, even during an active run.
+test('polling never reads GitHub comments as control input', async t => {
+  const s = setup(t, {trustedAuthors:['maintainer']}, {retryCommand:'/again'})
+  const poll = t.mock.method(s.gh, 'listRepoComments')
+  await s.cycle()
+  for (const author of ['me', 'maintainer', 'outsider']) {
+    for (const text of [`/cancel ${s.request.runId}`, '/retry', '/again', '/approve', 'Switch the plan']) s.gh.userComment(1, author, text)
+  }
+  await s.cycle()
+  assert.equal(poll.mock.callCount(), 0)
+  assert.deepEqual(s.calls.map(x => x.op), ['start', 'get'])
+  assert.equal(s.rec().solverCancel, false)
 })
 
 for(const [result,phase] of [
@@ -129,14 +169,12 @@ for(const [result,phase] of [
   assert.equal(rec.review,null);assert.equal(s.gh.pulls.length,0);assert.deepEqual(s.errors,[]);assert.deepEqual(s.calls.map(x=>x.op),['start','get']);assert.ok(!s.gh.botComments(1).some(c=>c.body.includes('Private note')))
 })
 
-// Local review authority [medium/regression]: only an ordinary retryable failure is a forge retry target.
-for (const [code,mayRetry] of [['worker_lost',true], ['review_blocked',false]]) test(`an external retry after ${code} ${mayRetry?'restarts execution without merge authority':'cannot restart a failed review'}`,async t=>{
+// Passive feedback [medium/spec]: even a first retryable execution failure is not a command target.
+for (const code of ['worker_lost','review_blocked']) test(`an external retry after ${code} cannot restart a failed round`,async t=>{
   const s=setup(t); await s.cycle(); const parent=s.request.runId
   s.change(()=>s.snapshot('finished',2,{status:'failed',code,summary:'failed',retryable:true})); await s.cycle()
   s.change(()=>s.snapshot()); s.gh.userComment(1,'me','/retry'); await s.cycle()
-  if(mayRetry){assert.notEqual(s.request.runId,parent);assert.equal(s.request.task.followUp.parentRunId,parent);assert.equal(s.rec().reviewRequested,true)}
-  else {assert.equal(s.request.runId,parent);assert.equal(s.rec().phase,'failed')}
-  assert.equal(s.rec().mergeReceipt,undefined)
+  assert.equal(s.request.runId,parent); assert.equal(s.rec().phase,'failed'); assert.equal(s.rec().mergeReceipt,undefined)
 })
 
 // Medium/spec: answering the issue finishes local work; it is not permission to merge or close it.
@@ -254,11 +292,10 @@ async function seedHold(s, message, patch={}) {
   return s.c.state.putIssue(repo,1,{...binding,phase:'needs-decision',revision:'bbbbbbbb-1111-4111-8111-111111111111',
     error:message,reviewFailure:message,reviewReadyAt:new Date(s.gh.clock).toISOString(),...patch})
 }
-for (const [i,message] of oldIntakeErrors.entries()) test(`poll recovers unstarted historical hold ${i+1} without merge authority`,async t=>{
-  const s=setup(t);const hold=await seedHold(s,message);const restarted=s.engine()
-  await s.cycle(restarted);assert.deepEqual(s.calls.map(c=>c.op),['start']);assert.equal(s.rec(restarted).reviewRequested,true)
-  assert.equal(s.rec(restarted).solverEndpointPin,hold.solverEndpointPin);assert.equal(s.rec(restarted).solverPolicyPin,hold.solverPolicyPin)
-  await s.cycle(restarted);assert.deepEqual(s.calls.map(c=>c.op),['start','get'])
+for (const [i,message] of oldIntakeErrors.entries()) test(`poll leaves historical intake hold ${i+1} untouched on restart`,async t=>{
+  const s=setup(t), hold=await seedHold(s,message), restarted=s.engine()
+  await s.cycle(restarted); await s.cycle(restarted)
+  assert.deepEqual(s.rec(restarted),hold); assert.deepEqual(s.calls,[]); assert.deepEqual(s.gh.botComments(1),[])
 })
 
 // Archive-manager #2-3 [medium/regression]: simulate a marked Git read outage, never real network.
@@ -275,27 +312,6 @@ test('a first Git read outage waits for ordinary polls and retains its binding t
   assert.deepEqual(s.gh.botComments(1),[]);fresh.git=new Git();s.gh.clock+=s.config.pollIntervalSec*1000
   await s.cycle(fresh);assert.deepEqual(s.calls.map(c=>c.op),['start']);assert.equal(s.rec(fresh).solverEndpointPin,initial.solverEndpointPin)
   assert.equal(s.rec(fresh).solverRoute,initial.solverRoute);assert.equal(s.rec(fresh).dispatchWait,null)
-})
-
-// Medium/regression: recovery authority is narrower than a manual retry.
-test('historical admission ignores stale, filtered or non-intake records',async t=>{
-  const s=setup(t), row=s.config.repos[0], text=oldIntakeErrors[1];const first=await seedHold(s,text)
-  const extras=[{error:'manual decision'}, {phase:'awaiting-approval'}, {phase:'done'}, {solverHistory:[{}]},
-    {solverPolicyPin:'a'.repeat(64)}, {solverEndpointPin:'b'.repeat(64)}, {dispatchRecovery:'attempted'}, {attempt:1}, {intakeRetry:true}]
-  for (const [i,fields] of extras.entries()) {
-    const n=i+2;s.gh.openIssue(n,{title:'Do not replay'});s.c.state.putIssue(repo,n,{...first,number:n,...fields})
-  }
-  s.gh.issues.get(1).labels=[{name:'chronos:skip'}];await s.cycle();assert.deepEqual(s.calls,[])
-  s.gh.issues.get(1).labels=[];const get=s.gh.getIssue.bind(s.gh);s.gh.getIssue=async (r,n)=>{
-    const issue=await get(r,n);if(n===1)s.c.state.putIssue(repo,1,{reviewFailure:'superseded',revision:'another-revision'});return issue
-  };await s.cycle();assert.deepEqual(s.calls,[]);assert.equal(s.rec().reviewFailure,'superseded')
-  assert.equal(row.enabled,true)
-})
-
-test('a replaced repository executor leaves historical intake on the original decision',async t=>{
-  const s=setup(t), hold=await seedHold(s,oldIntakeErrors[0]),r=s.config.repos[0]
-  writeFileSync(r.solverConfigFile,JSON.stringify({providerId:'replacement',stateDir:join(r.path,'..','ledger'),controlKey:'cd'.repeat(32)}))
-  await s.cycle();assert.deepEqual(s.rec(),hold);assert.deepEqual(s.calls,[]);assert.deepEqual(s.gh.botComments(1),[])
 })
 
 test('a failed read after creating a worktree stays a visible conflict and is not replayed',async t=>{

@@ -23,6 +23,16 @@ test('issue discovery backfills open issues, then observes closures in the updat
   assert.deepEqual(states, ['open', 'all'])
 })
 
+// Passive intake [small/regression]: PR-only pages must not starve the issue feed at an unchanged cursor.
+test('issue discovery reaches a fresh report after ten pages containing only pull requests', async () => {
+  const gh = new GitHub({ token:'fixture', fetch:async url => {
+    const page = Number(new URL(url).searchParams.get('page'))
+    const rows = page <= 10 ? Array.from({length:100}, (_,i)=>({number:(page-1)*100+i+1,pull_request:{}})) : [{number:1001}]
+    return {ok:true,text:async()=>JSON.stringify(rows)}
+  } })
+  assert.deepEqual(await gh.listIssues('me/proj','2026-01-01T00:00:00Z'), [{number:1001}])
+})
+
 // Safety: never classify a lost response as an unambiguous rejection.
 test('git porcelain rejection and a disconnected push have distinct outcomes', async () => {
   const sha = 'a'.repeat(40)

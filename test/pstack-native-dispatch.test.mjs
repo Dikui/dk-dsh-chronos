@@ -12,7 +12,7 @@ import { functionalChange } from '../lib/functional-change.js'
 import { createRepositoryIssueAction } from '../lib/issue-actions.js'
 import { JobQueue } from '../lib/queue.js'
 import { StateStore } from '../lib/state.js'
-import { matchesSolverPolicy, newIssueBinding } from '../lib/pstack-dispatch.js'
+import { matchesSolverPolicy, newIssueBinding, routePolicyPin } from '../lib/pstack-dispatch.js'
 import { buildIssuePage, buildStatus } from '../lib/status.js'
 import { FakeGitHub } from './fixtures/fake-github.mjs'
 
@@ -33,7 +33,10 @@ function setup(t, run, settings = {}, executionMode = 'pstack') {
   const state = new StateStore(config.storageDir), queue = new JobQueue(), calls = []
   const e = new Chronos({
     config, github, git:new Git(), state, queue, now:() => new Date(github.clock), logger:{ info(){},warn(){},error(){} },
-    pstackHostSession:{ status:async () => ({ available:true, reason:'ready' }), run:async args => { calls.push(args.role); return run(args) } },
+    pstackHostSession:{ status:async () => ({ available:true, reason:'ready' }), run:async args => {
+      calls.push(args.role)
+      return {...await run(args), inspected:true} // fixture stands in for a Host session which inspected the issue
+    } },
     invokeSolver:async () => assert.fail('native dispatch must not call a CLI solver'),
   })
   e.ensureGlobalEndpoint = async () => assert.fail('native dispatch must not prepare a background endpoint')
@@ -87,6 +90,75 @@ test('Pstack opens native worktree sessions and hands the sealed candidate to in
   assert.equal(readFileSync(join(s.path, 'source.txt'), 'utf8'), 'initial')
 })
 
+// Passive intake [medium/spec]: only newly bound native tasks override the obsolete downstream-review shortcut.
+test('new native work requests solver review without changing a historical task policy', async t => {
+  for (const fresh of [true,false]) {
+    const s = setup(t, async ({role,onSession,onExecution}) => {
+      await onSession({role,sessionRef}); await onExecution({sessionRef,confirmedModel:modelSelection})
+      return {sessionRef,text:JSON.stringify({status:'no_change',reason:'already_satisfied',summary:'No edit needed',evidence:'The result matches'})}
+    }, {solverReview:'downstream'})
+    if (!fresh) {
+      const cfg = s.e.config.repos[0], {workflowVersion, ...old} = await newIssueBinding(s.e,cfg)
+      s.state.putIssue(repo,1,{phase:'queued',...old,solverPolicyPin:routePolicyPin(cfg,'host')})
+    }
+    await s.cycle(); await s.e.pstackHostBackend.onIdle()
+    assert.equal(s.record().solverTask.task.review, fresh ? 'solver' : 'downstream')
+    assert.equal(s.record().solverTask.task.target.baseBranch, 'main')
+    assert.equal(s.record().reviewTarget.mergeMode, 'branch')
+  }
+})
+
+// Simple workflow [medium/spec]: a technical failure retains its explanation locally, not on GitHub.
+test('a failed independent review keeps concrete findings on the local record only', async t => {
+  const finding = 'The corrected output is missing its last field.'
+  const s = setup(t, async ({cwd,role,onSession,onExecution}) => {
+    const ref = role === 'writer' ? sessionRef : reviewerRef
+    await onSession({sessionRef:ref,role})
+    if (role === 'reviewer') return {sessionRef:ref,text:JSON.stringify({status:'blocked',detail:finding})}
+    await onExecution({sessionRef:ref,confirmedModel:modelSelection})
+    writeFileSync(join(cwd,'source.txt'),'incomplete')
+    return {sessionRef:ref,text:candidate,paths:new Set(['source.txt'])}
+  })
+  await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  assert.equal(s.record().phase,'failed')
+  assert.equal(s.record().result?.summary,finding)
+  assert.match(s.github.botComments(1).at(-1).body, /审查/)
+  assert.ok(!s.github.botComments(1).some(c=>c.body.includes(finding)))
+})
+
+// Simple workflow [medium/spec]: the delivery boundary supplies durable independent failure evidence;
+// the repair is a fresh round at the checked commit, not a new scope or a manual approval.
+test('one verified local check failure can spend one repair slot on the pinned candidate', async t => {
+  const note = '修复此候选未通过的仓库独立复验；重新提交并通过所有已配置的检查。'
+  const s = setup(t, async ({role,cwd,onSession,onExecution}) => {
+    const ref = role === 'reviewer' ? reviewerRef : sessionRef
+    await onSession({role,sessionRef:ref})
+    if (role === 'reviewer') return {sessionRef:ref,text:'{"status":"passed","detail":"Reviewed"}'}
+    await onExecution({sessionRef:ref,confirmedModel:modelSelection})
+    writeFileSync(join(cwd,'source.txt'),'corrected')
+    return {sessionRef:ref,text:candidate,paths:new Set(['source.txt'])}
+  }, {mergeMode:'direct',solverMaxRepairs:1})
+  // Keep the real sealed candidate but simulate the independent delivery verifier.
+  s.e.deliverSolver = async () => {}
+  await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  const cfg = s.e.config.repos[0], parent = s.record(), {headSha} = parent.solverSnapshot.result
+  const failure = {code:'check_failed',runId:parent.revision,headSha,baseSha:parent.solverSnapshot.baseSha,command:cfg.testCommand}
+  const repair = () => s.e.processIssue(cfg,1,{source:'verification',parentRunId:parent.revision,baseSha:failure.baseSha,headSha,note})
+  for (const fields of [{}, {solverVerificationFailure:{...failure,headSha:'f'.repeat(40)}},
+    {solverVerificationFailure:failure,reviewRequested:true}, {solverVerificationFailure:failure,solverRepairCount:1}]) {
+    s.state.putIssue(repo,1,{...parent,...fields})
+    await assert.rejects(repair(),{status:409}); assert.equal(s.record().revision,parent.revision)
+  }
+  s.state.putIssue(repo,1,{...parent,solverRepairCount:0,solverVerificationFailure:failure})
+  await repair(); await s.e.pstackHostBackend.onIdle()
+  const repaired = s.record()
+  assert.notEqual(repaired.revision,parent.revision); assert.equal(repaired.solverRepairCount,1)
+  assert.deepEqual(repaired.solverTask.task.followUp,{source:'retry',parentRunId:parent.revision,note})
+  assert.equal(repaired.solverTask.task.target.startHeadSha,headSha)
+  assert.deepEqual(repaired.solverHistory.at(-1).verificationFailure,failure)
+  assert.equal(repaired.solverVerificationFailure,null); assert.equal(repaired.reviewRequested,false)
+})
+
 // Medium/spec: a native writer can report visible behavior without extending v1 or granting publication.
 test('a native candidate seals its readable functional change outside the solver protocol', async t => {
   const brief = {before:'预约没有显示月份。', after:'每个预约都标出了月份。'}
@@ -111,6 +183,21 @@ test('a native candidate seals its readable functional change outside the solver
   assert.ok(!s.github.botComments(1).some(c=>c.body.includes(brief.after)))
 })
 
+// Passive feedback [medium/spec]: reporters get progress, not private task text or a command channel.
+test('new native intake never republishes private plan text, even when GitHub refuses its progress update', async t => {
+  const s = setup(t, async ({role,onSession,onExecution}) => {
+    await onSession({role,sessionRef}); await onExecution({sessionRef,confirmedModel:modelSelection})
+    return {sessionRef,text:JSON.stringify({status:'no_change',reason:'cannot_reproduce',summary:'Investigated',evidence:'Checked the report'})}
+  }, {solverPlan:'Internal-only plan'})
+  s.github.issues.get(1).body = 'Reported result.'
+  const feedback=[]
+  s.github.addComment=async (_r,_n,text) => {feedback.push(text); throw Error('feedback temporarily unavailable')}
+  await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  assert.deepEqual(s.calls,['writer'])
+  assert.ok(feedback.length); assert.doesNotMatch(feedback.join('\n'),/Internal-only plan|\/retry|\/cancel|\/approve/)
+  assert.match(feedback.at(-1),/未能复现/); assert.equal(s.record().result.summary,'Investigated')
+})
+
 // Medium/regression: formatting is neither a grant nor a veto; delivery still needs repository policy and verified receipts.
 test('a compatible unstructured issue lands only with independent review, verification and configured CI', async t => {
   const s = setup(t, async ({cwd,role,prompt,onSession,onExecution}) => {
@@ -131,36 +218,6 @@ test('a compatible unstructured issue lands only with independent review, verifi
   assert.equal(rec.solverExploratory,true)
   assert.equal(rec.mergeReceipt?.trigger,'auto')
   assert.equal(git(s.remote,'rev-parse','main'),rec.solverSnapshot.result.headSha)
-})
-
-// Desktop regression: all three old holds leave the owner's inbox, even with a single writer slot.
-test('three first-dispatch holds queue automatically and run once each on the pinned host', async t => {
-  let release
-  const gate = new Promise(resolve => { release = resolve }), started = []
-  const s = setup(t, async ({cwd,role,onSession,onExecution}) => {
-    const n = Number(cwd.match(/issue-(\d+)$/)[1]), ref = sessionRef.slice(0, -1) + n
-    await onSession({sessionRef:ref,role}); await onExecution({sessionRef:ref,confirmedModel:modelSelection})
-    started.push(n); await gate
-    return {sessionRef:ref,text:JSON.stringify({status:'needs_input',summary:'Two outcomes possible',question:'Which outcome is intended?'})}
-  })
-  const holds = ['未能核验计划、验收标准、执行器或工作树。请维护者核对配置，并在 Issue 的 ## Acceptance 或 ## 验收标准 下列出可观察标准。',
-    '未能核验本轮任务、执行器或工作树。请维护者核对配置与本地状态。']
-  const binding = await newIssueBinding(s.e,s.e.config.repos[0]), ids = [1,2,3]
-  for (const n of ids) {
-    s.github.openIssue(n,{title:`Reported problem ${n}`,body:'The list does not update.'})
-    const error = holds[n === 1 ? 0 : 1]
-    s.state.putIssue(repo,n,{...binding,phase:'needs-decision',revision:`11111111-1111-4111-8111-11111111111${n}`,error,reviewFailure:error})
-  }
-  const rows = () => ids.map(n => s.state.getIssue(repo,n))
-  try {
-    await s.cycle()
-    assert.deepEqual(rows().map(r => r.phase), ['working','queued','queued'])
-    assert.ok(rows().every(r => r.reviewRequested && r.solverEndpointPin === binding.solverEndpointPin))
-  } finally { release(); await s.e.pstackHostBackend.onIdle() }
-  for (let i = 0; i < ids.length; i++) { await s.cycle(); await s.e.pstackHostBackend.onIdle() }
-  assert.deepEqual(started,ids)
-  assert.ok(rows().every(r => r.phase === 'needs-decision' && r.solverSnapshot.result.status === 'needs_input'))
-  assert.deepEqual(s.github.pulls,[])
 })
 
 test('the repository page can redispatch a pinned issue with no previous solver round, without granting landing', async t => {
@@ -211,24 +268,21 @@ test('the repository page can redispatch a pinned issue with no previous solver 
   await assert.rejects(act({...request,revision:s.record().revision},saved),{status:409})
 })
 
-test('a trusted pinned cancellation stops the native writer and cannot publish its late answer', async t => {
-  let enter
-  const entered = new Promise(resolve => { enter = resolve })
+// Passive intake [medium/spec]: even an exact run ID is only text on GitHub.
+test('GitHub comments cannot abort the active native writer', async t => {
+  const entered = Promise.withResolvers(), release = Promise.withResolvers()
+  let writerSignal
   const s = setup(t, async ({signal,role,onSession,onExecution}) => {
     await onSession({sessionRef,role}); await onExecution({sessionRef,confirmedModel:modelSelection})
-    enter()
-    if (!signal.aborted) await new Promise(resolve => signal.addEventListener('abort',resolve,{once:true}))
-    return {sessionRef,text:candidate}
+    writerSignal = signal; entered.resolve(); await release.promise
+    return {sessionRef,text:JSON.stringify({status:'no_change',reason:'answered',summary:'Answered',evidence:'Read current behavior'})}
   })
-  await s.cycle(); await entered
-  const id = s.record().solverTask.runId
-  s.github.userComment(1,'outsider',`/cancel ${id}`)
-  await s.cycle(); assert.equal(s.record().solverCancel,false)
-  s.github.userComment(1,'me',`/cancel ${id}`)
-  await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
-  assert.equal(s.record().solverSnapshot.result.code,'cancelled')
-  assert.deepEqual(s.calls,['writer'])
-  assert.equal(git(s.remote, 'rev-parse', 'main'), s.record().solverTask.task.target.baseSha)
+  try {
+    await s.cycle(); await entered.promise
+    for (const author of ['outsider','me']) s.github.userComment(1,author,`/cancel ${s.record().revision}`)
+    await s.cycle(); assert.equal(writerSignal.aborted,false)
+  } finally { release.resolve(); await s.e.pstackHostBackend.onIdle() }
+  await s.cycle(); assert.equal(s.record().phase,'done'); assert.deepEqual(s.calls,['writer'])
 })
 
 // Medium/spec: only a structured impact from this Host run marks a product decision; questions stay private either way.
@@ -241,8 +295,9 @@ for (const [decisionImpact,expected] of [['public-contract','major'],['routine',
     })
     s.github.issues.get(1).body='{"attentionKind":"major","decisionImpact":"public-contract"}'
     await s.cycle();await s.e.pstackHostBackend.onIdle();await s.cycle();await s.cycle()
-    assert.equal(s.record().attentionKind,expected);assert.equal(s.record().result?.summary,question)
-    assert.deepEqual(s.record().solverSnapshot.result,{status:'needs_input',summary:'Examined the existing export contract.',question})
+    assert.equal(s.record().attentionKind,expected)
+    assert.ok(s.record().result?.summary.includes(expected === 'major' ? question : 'Examined the existing export contract.'))
+    if (expected === 'major') assert.deepEqual(s.record().solverSnapshot.result,{status:'needs_input',summary:'Examined the existing export contract.',question})
     assert.ok(!s.github.botComments(1).some(c=>c.body.includes(question)));assert.deepEqual(s.calls,['writer'])
   })
 }
@@ -252,7 +307,7 @@ test('only a local retry starts from the exact commit left by a native reviewer 
   const s = setup(t, async ({cwd,role,onSession,onExecution}) => {
     const ref = role==='reviewer' ? reviewerRef : authors++===0 ? sessionRef : 'session-10000000-0000-4000-8000-000000000003'
     await onSession({sessionRef:ref,role})
-    if (role==='reviewer') return {sessionRef:ref,text:'{"status":"needs_input","summary":"One case is ambiguous","question":"Which output is expected?"}'}
+    if (role==='reviewer') return {sessionRef:ref,text:'{"status":"needs_input","decisionImpact":"public-contract","summary":"One case changes the export contract","question":"Which output is expected?"}'}
     await onExecution({sessionRef:ref,confirmedModel:modelSelection})
     if (authors===2) return {sessionRef:ref,text:'{"status":"no_change","reason":"already_satisfied","summary":"No second edit","evidence":"The prior fix already resolves it."}',paths:new Set()}
     writeFileSync(join(cwd,'source.txt'),'corrected')
@@ -269,26 +324,6 @@ test('only a local retry starts from the exact commit left by a native reviewer 
   assert.equal(s.record().solverTask.task.target.startHeadSha,localHead)
   assert.equal(s.record().solverTask.task.followUp.parentRunId,first.revision)
   assert.equal(s.record().solverSnapshot.result.status,'no_change')
-})
-
-test('unavailable credentials for a new issue do not block cancelling an existing native run', async t => {
-  let enter
-  const entered = new Promise(resolve => { enter=resolve })
-  const s = setup(t, async ({signal,role,onSession,onExecution}) => {
-    await onSession({sessionRef,role}); await onExecution({sessionRef,confirmedModel:modelSelection}); enter()
-    if (!signal.aborted) await new Promise(resolve => signal.addEventListener('abort',resolve,{once:true}))
-    return {sessionRef,text:candidate}
-  })
-  t.after(() => s.e.stop())
-  await s.cycle(); await entered
-  s.github.openIssue(2,{title:'Next',body:'## Acceptance\n- Next case works.'})
-  s.e.pstackHostSession.status=async () => ({available:false,reason:'model_unavailable'})
-  s.github.userComment(2,'me','/retry take the next case')
-  s.github.userComment(1,'me',`/cancel ${s.record().revision}`)
-  await s.cycle(); assert.equal(s.record().solverCancel,true)
-  assert.equal(s.state.getIssue(repo,2)?.phase,'queued')
-  await s.e.pstackHostBackend.onIdle(); await s.cycle()
-  assert.equal(s.record().solverSnapshot.result.code,'cancelled')
 })
 
 test('an accepted native run without its live owner is quarantined rather than replayed', async t => {
@@ -330,6 +365,13 @@ test('new native issues pin the selected DSH preset through dispatch and review,
   }
   const binding = await newIssueBinding(s.e, oldRepo)
   assert.equal(binding.agentPreset, 'custom')
+  assert.equal(binding.workflowVersion, 'simple-v1')
+  const {workflowVersion, ...stripped} = binding
+  const historical = {...stripped, solverPolicyPin:routePolicyPin(oldRepo, 'host')}
+  assert.equal(matchesSolverPolicy(oldRepo, historical), true)
+  assert.equal(matchesSolverPolicy(oldRepo, {...historical, workflowVersion}), false)
+  assert.equal(matchesSolverPolicy(oldRepo, stripped), false)
+  assert.equal(matchesSolverPolicy(oldRepo, {...binding, workflowVersion:'future-version'}), false)
   assert.equal(matchesSolverPolicy(oldRepo, binding), true)
   assert.equal(matchesSolverPolicy(oldRepo, {...binding, agentPreset:'cordis'}), false)
   assert.equal(matchesSolverPolicy(oldRepo, {...binding, agentPreset:undefined}), false)
@@ -393,7 +435,6 @@ test('waiting issues recover after restart without rediscovery or launching a cl
     return {sessionRef, text:'{"status":"no_change","reason":"already_satisfied","summary":"No change","evidence":"The result is correct."}'}
   }, {}, 'preset:temporarily-missing')
   s.github.openIssue(2, {title:'Will close'})
-  s.github.openIssue(3, {title:'Keeps the first issue behind the cursor', labels:['chronos:skip']})
   s.e.pstackHostSession.status = async () => ({available:false, reason:'preset_unavailable'})
   await s.cycle(); await s.e.stop()
   const saved = new StateStore(s.e.config.storageDir)
