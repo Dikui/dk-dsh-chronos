@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { routePolicyPin } from '../lib/pstack-dispatch.js'
 import { normalizeConfig } from '../lib/config.js'
+import { buildIssuePage } from '../lib/status.js'
 import { registerReviews } from '../lib/reviews.js'
 import { StateStore } from '../lib/state.js'
 
@@ -45,6 +46,38 @@ function candidate(f, stage) {
     solverPublishHold: stage === 'publish' ? revision : null, solverPublishGrant: stage === 'merge' ? revision : null, publishedSha,
     review: { baseSha, headSha, publishedSha, verification: { status: 'passed', headSha, command: f.repo.testCommand } } }
 }
+
+// Simplified-flow panel [small/spec]: a completed investigation and an externally closed issue are not merge receipts.
+test('workspace and repository views distinguish a sealed no-change outcome from a closed issue',async t=>{
+  const f=fixture(t,solverSettings), seed=candidate(f,'publish')
+  const result={status:'no_change',reason:'already_satisfied',summary:'The existing list refreshes.',evidence:'Observed the restored item.'}
+  const snap={...seed.solverSnapshot,result}
+  f.add(1,{...seed,workflowVersion:'simple-v1',solverRoute:'host',phase:'done',attempt:1,solverSnapshot:snap,solverHostSnapshot:snap,
+    result:{summary:result.summary},review:null,solverPublishHold:null})
+  const page=()=>buildIssuePage({config:f.engine.config,watcher:{engine:f.engine}},f.repo.repo,1).records[0]
+  const list=async()=>(await f.post({action:'list',sessionId:'ordinary'})).data
+  const {completed,merged}=await list()
+  assert.deepEqual(merged,[]); assert.equal(completed?.length,1)
+  const summary=page().workflowSummary
+  assert.deepEqual(summary,{state:'no-change',candidateSha:'',verification:'not-run',target:'main',mergedSha:'',attempt:1,approved:false})
+  assert.deepEqual(completed[0],{repo:f.repo.repo,number:1,title:'Issue 1',phase:'done',summary:result.summary,workflowSummary:summary})
+  for(const solverSnapshot of [{...snap,runId:'older'},{...snap,result:{...result,reason:'cannot_reproduce'}},null]) {
+    f.engine.state.putIssue(f.repo.repo,1,{solverSnapshot});assert.equal((await list()).completed,undefined);assert.equal(page().workflowSummary,undefined)
+  }
+})
+
+// Simplified-flow card [small/regression]: a valid-looking receipt from a different attempt must not populate the legacy merged list either.
+test('an old receipt cannot present a simple-workflow card as merged on either surface',async t=>{
+  const f=fixture(t,solverSettings), seed=candidate(f,'merge')
+  const receipt={revision:'old-attempt',repo:f.repo.repo,number:1,workflowVersion:'simple-v1',trigger:'auto',method:'direct',headSha,baseSha,baseBranch:'main',sha:headSha,at:'2026-10-01T00:00:00Z'}
+  f.add(1,{...seed,workflowVersion:'simple-v1',solverRoute:'host',phase:'done',solverHostSnapshot:seed.solverSnapshot,solverHostLocalHead:headSha,mergeReceipt:receipt})
+  const list=async()=>(await f.post({action:'list',sessionId:'ordinary'})).data
+  const page=()=>buildIssuePage({config:f.engine.config,watcher:{engine:f.engine}},f.repo.repo,1).records[0]
+  for(const patch of [{revision:'old-attempt'},{revision,baseSha:headSha}]) {
+    f.engine.state.putIssue(f.repo.repo,1,{mergeReceipt:{...receipt,...patch}})
+    assert.deepEqual((await list()).merged,[]);assert.equal(page().merge,undefined)
+  }
+})
 
 // Global execution mode, small/regression. Neither changing the global default nor
 // editing a different repository grants a new approval path for a sealed candidate.

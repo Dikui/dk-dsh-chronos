@@ -259,11 +259,28 @@ test('simple-v1: a stale grant cannot land a candidate when CI becomes ready',as
   f.set({solverDeliveryGrant:{...f.rec().solverDeliveryGrant,headSha:f.base},solverPublishGrant:f.rec().revision})
   f.ci('success');await f.poll();assert.equal(f.rec().attentionKind,'blocked');assert.equal(f.tip(),f.base)
 })
+// Approved workflow card [medium/spec]: these are read-only observations of real Git/queue transitions, not action permissions.
+test('a local decision appears on the current candidate only, and merging appears only after the remote receipt',async t=>{
+  const f=await fixture(t,{...simple,path:'src/auth/session.js',policy:{solverRequiredChecks:['123:test']},conclusion:null})
+  const row=async()=>(await ownerPanel(f).row()).workflowSummary
+  await f.run()
+  const before=await row(); assert.equal(before?.state,'review'); assert.equal(before.candidateSha,f.head);assert.equal(before.verification,'passed');assert.equal(before.approved,false);assert.equal(before.mergedSha,'')
+  await f.approve({stage:'publish-merge'});const granted=await row();assert.equal(granted.state,'verifying');assert.equal(granted.approved,true); assert.equal(granted.mergedSha,'')
+  const grant=f.rec().solverDeliveryGrant;f.set({solverDeliveryGrant:{...grant,endpointPin:'retired'}});assert.equal((await row()).approved,false);f.set({solverDeliveryGrant:grant})
+  f.ci('success');await f.poll();const done=await row();assert.equal(done.state,'merged');assert.equal(done.mergedSha,f.tip());assert.equal(done.approved,true)
+  f.set({mergeReceipt:{...f.rec().mergeReceipt,revision:'retired'}});assert.notEqual((await row())?.state,'merged')
+})
 test('simple-v1: approval rechecks independent verification before publishing',async t=>{
   const f=await fixture(t,{...simple,path:'src/auth/session.js'});await f.run()
   f.e.verifySolverCommit=async()=>({ok:false,code:'check_failed',tail:''});f.e.processIssue=assert.fail
   await assert.rejects(f.approve({stage:'publish-merge'}));assert.equal(f.rec().attentionKind,'blocked')
+  const card=await ownerPanel(f).row()
+  assert.equal(card.workflowSummary.state,'blocked');assert.equal(card.workflowSummary.verification,'failed');assert.equal(card.review.verification,'failed')
+  assert.equal(card.review.approvalStage,undefined)
   await assert.rejects(f.approve({stage:'publish-merge'}));assert.equal(await f.fix(),'');assert.equal(f.tip(),f.base)
+  // Simulate a restart after recording the failed recheck but before updating the phase.
+  f.set({phase:'awaiting-approval',attentionKind:'major'});const interrupted=await ownerPanel(f).row()
+  assert.equal(interrupted.workflowSummary.state,'blocked');assert.equal(interrupted.review.approvalStage,undefined)
 })
 for(const [outcome,method] of [['publication','publishFix'],['merge','pushPinnedBase']])test(`simple-v1: an uncertain ${outcome} attempt is never submitted again`,async t=>{
   const f=await fixture(t,{...simple,path:'src/auth/session.js'});let attempts=0

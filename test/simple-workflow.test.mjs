@@ -12,6 +12,7 @@ import { normalizeConfig } from '../lib/config.js'
 import { Git } from '../lib/git.js'
 import { StateStore } from '../lib/state.js'
 import { JobQueue } from '../lib/queue.js'
+import { buildIssuePage } from '../lib/status.js'
 import { FakeGitHub } from './fixtures/fake-github.mjs'
 
 // The incorrect first candidate deliberately carries a passing reviewer claim. Only the independent command detects it.
@@ -55,6 +56,8 @@ test('an empty outsider report reaches main only after its failing candidate is 
   assert.equal(attempts[1].parent,attempts[0].run)
   assert.ok(attempts.every(a=>a.base===initial),'no previous candidate may update main')
   assert.equal(row.mergeReceipt.trigger,'auto'); assert.equal(row.mergeReceipt.sha,git(remote,'rev-parse','main'))
+  const {workflowSummary}=buildIssuePage({config,watcher:{engine:e}},repo,1).records[0]
+  assert.deepEqual(workflowSummary,{state:'merged',candidateSha:row.mergeReceipt.headSha,verification:'passed',target:'main',mergedSha:git(remote,'rev-parse','main'),attempt:2,approved:false})
   assert.equal(git(remote,'show','main:value.txt'),'verified')
   assert.equal(github.issues.get(1).state,'closed')
 })
