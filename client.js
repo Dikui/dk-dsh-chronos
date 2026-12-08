@@ -915,7 +915,8 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (!data || busy || error || draft || sending || blocked) return
         const refresh = () => { if (!document.hidden) void load(page.current, true) }
-        const id = setInterval(refresh, 15000)
+        const warming = data.watcherWaitingForPrevious === true || awaitingEngine(data.records ?? [])
+        const id = setInterval(refresh, warming ? STARTUP_POLL_MS : POLL_MS)
         window.addEventListener('focus', refresh)
         document.addEventListener('visibilitychange', refresh)
         return () => {
@@ -1331,7 +1332,9 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (!snapshot || view || busy || error) return
         const refresh = () => { if (!document.hidden) void run('list', undefined, undefined, true) }
-        const id = setInterval(refresh, 15000)
+        // 'starting' covers both a fresh watcher and a handover from the previous one.
+        const warming = snapshot.status?.phase === 'starting'
+        const id = setInterval(refresh, warming ? STARTUP_POLL_MS : POLL_MS)
         window.addEventListener('focus', refresh)
         document.addEventListener('visibilitychange', refresh)
         return () => {
@@ -1406,6 +1409,14 @@ window.__ModuleLoader__.load({
     }
   },
 })
+
+// While the watcher is still coming up, actionable rows carry an explicit
+// reason instead of decisions. Polling at the idle cadence makes the owner wait
+// up to a full interval for a state the host already resolved.
+const POLL_MS = 15000
+const STARTUP_POLL_MS = 2500
+const awaitingEngine = rows => rows.some(row => ['starting', 'handover'].includes(row?.unavailableReason)
+  || ['starting', 'handover'].includes(row?.review?.unavailableReason))
 
 function acceptedInstruction(data, number) {
   return data?.ok === true && data.action === 'instruction' && data.number === number
