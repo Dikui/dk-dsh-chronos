@@ -32,6 +32,13 @@ test('runs a non-login bash command on platforms with mandatory isolation', asyn
   assert.equal(typeof result.tail, 'string')
 })
 
+// simple-v1 repair: only an actual isolated check failure can spend an automatic repair slot.
+test('distinguishes a failing check from an unavailable check command', { skip: !isolated }, async t=>{
+  const {run}=await fixture(t)
+  assert.equal((await run('exit 7')).code,'check_failed')
+  for(const command of ['chronos-command-does-not-exist','exit 126','kill -TERM $$'])assert.equal((await run(command)).code,undefined)
+})
+
 test('uses the specified commit rather than export rules, index or work files', { skip: !isolated }, async t => {
   const { checkout, git, run } = await fixture(t)
   await writeFile(join(checkout, '.gitattributes'), 'check.txt export-ignore\n')
