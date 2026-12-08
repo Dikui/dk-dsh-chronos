@@ -169,6 +169,17 @@ test('the management card approves only the displayed stage without reading a di
   assert.ok(!card.requests.some(p => p.action.includes('diff')))
 })
 
+// Simple workflow [small/spec]: the new action is explicit and cannot be mistaken for a publication-only grant.
+test('one local decision approves publishing and merging only the displayed major change', async () => {
+  const card = await issueCard({...solverReview,approvalStage:'publish-merge'}, accepted)
+  const label = 'Approve publication and merge', button = card.button(label)
+  assert.ok(button && !button.disabled, label)
+  assert.match(card.visible(), /publish.*merge.*main/i)
+  assert.equal(card.button(card.t('approvePublish')), undefined)
+  button.onClick(trustedClick); button.onClick(trustedClick); await card.tick()
+  assert.deepEqual(card.requests.filter(p=>p.action.startsWith('approve-')), [{action:'approve-publish-merge',...card.scope,...pins}])
+})
+
 // small/spec — the owner decides on behavior; missing evidence never becomes an observed result.
 const featureEvidence = { before:'Empty exports return an error.', after:'An empty report opens.', expected:'No rows should be created.', reason:'Choose how to handle an empty export.' }
 test('a management review leads with the behavior change and keeps commit details optional', async () => {

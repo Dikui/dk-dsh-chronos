@@ -5,8 +5,8 @@
   config:
     pollIntervalSec: 120
     concurrency: 1
-    sessionBackend: cli          # host requires isolated native workspace membership (unavailable on 0.2.2-rc.5)
-    sessionProfile: headless
+    # Choose the native task mode from the current DSH catalog in Chronos.
+    # New issues use the standard native mode unless an explicit mode/old endpoint is configured.
     permissionMode: workspace-write
     startFrom: now
     repos:
@@ -14,11 +14,11 @@
         path: /Users/you/Project/your-repo
         baseBranch: main
         mergeMode: direct        # direct | pr | branch
-        # Example only: choose IDs from the DSH catalog that this headless profile can use.
+        # Example only: choose IDs from the current DSH catalog.
         modelSelection:
           provider: qoder-local
           model: deepseek-v4-flash
           # reasoningEffort: max   # optional; only if listed for this route
-        testCommand: npm test
-        trustedAuthors: []       # repo creator is always trusted
-        excludeLabels: [wontfix]
+        # Configure once: a trusted check that can run offline in the read-only verification sandbox.
+        # Example for a project with a standalone Node verification entry point; replace it with your project's check.
+        testCommand: node scripts/verify.mjs

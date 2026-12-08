@@ -7,8 +7,9 @@ window.__ModuleLoader__.load({
     const modes = ['branch', 'direct', 'pr']
     const messages = {
       en: {
-        reviews: 'Chronos issues', reviewIntro: 'View work in progress, review fixes and see confirmed merges for this workspace.', pending: 'Major changes to review', merged: 'Merged', noPending: 'No major changes need your review.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'Action not accepted. Refresh to check the current commit and waiting reason.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Instructions accepted. Check the issue for the outcome.', reviewPaused: 'The watcher is not active.', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Commit for review', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Trusted author; automatic fix checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', noCommit: 'No reviewed changes to merge.', mergeHeld: 'The remote outcome is unknown. Instructions are locked to avoid a duplicate merge.', unavailable: 'Not recorded',
+        reviews: 'Chronos issues', reviewIntro: 'View work in progress, review fixes and see confirmed merges for this workspace.', pending: 'Major changes to review', merged: 'Merged', noPending: 'No major changes need your review.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'Action not accepted. Refresh to check the current commit and waiting reason.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Instructions accepted. Check the issue for the outcome.', reviewPaused: 'The watcher is not active.', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Commit for review', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Automatic delivery checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', noCommit: 'No reviewed changes to merge.', mergeHeld: 'The remote outcome is unknown. Instructions are locked to avoid a duplicate merge.', unavailable: 'Not recorded',
         'awaiting-ci': 'Waiting for CI', 'needs-input': 'Backend needs input', remoteCi: 'GitHub CI', ciNotRequired: 'Not required by the repository policy',
+        approvePublishMerge: 'Approve publication and merge', publishMergeHint: 'Chronos may publish this exact version and merge it into {target} after checks pass. A changed version needs a new decision.',
         approvePublish: 'Approve push to fix branch only', approveMerge: 'Approve merge into target branch',
         publishHint: 'This approval allows the fix to be published for checks. It does not allow a merge into {target}; that requires a separate decision.',
         mergeHint: 'This approval allows Chronos to merge this version into {target} if the required checks still pass. Approval is not a merge receipt.',
@@ -61,10 +62,10 @@ window.__ModuleLoader__.load({
         loadingModels: 'Reading the Web model catalog…', noModels: 'No selectable models in the Web catalog.', modelsFailed: 'Could not read the Web model catalog.', partialModels: 'Some providers could not be listed.',
         staleModel: 'This selection is no longer in the Web catalog. Edit the model or effort before saving or enabling.', refreshModels: 'Refresh model catalog',
         branch: 'Branch · approval required', direct: 'Direct push', pr: 'Pull request',
-        branchHint: 'Push the fix branch and wait for approval before merging.', directHint: 'Eligible trusted fixes go directly to the base branch after local verification and required checks. This does not bypass repository approval rules.', prHint: 'Eligible trusted fixes can be merged automatically through a pull request.',
+        branchHint: 'Push the fix branch and wait for approval before merging.', directHint: 'Routine changes to main are pushed after independent local verification and all required checks. Major changes need local approval.', prHint: 'Routine changes to main can merge through a pull request after verification, subject to branch rules.',
         addHint: 'A new repository starts paused.', editTitle: 'Edit {repo}', editHint: 'Wait for outstanding tasks to finish before changing these settings.',
         pauseTitle: 'Pause {repo}?', pauseHint: 'Stop picking up new work for this repository. Work already in progress may finish.',
-        enableTitle: 'Enable {repo}?', enableHint: 'Chronos can pick up issues and start local DSH sessions for this repository.',
+        enableTitle: 'Enable {repo}?', enableHint: 'Every new issue starts a local investigation. Configure the repository’s testCommand in plugin settings so Chronos can verify changes before delivery.',
         removeTitle: 'Remove {repo}?', removeHint: 'Remove this entry from the configuration, not the local checkout or GitHub repository. Work already in progress may finish.',
         failed: 'Could not load the repository list.', rejected: 'Could not save these settings.', localOnly: 'Use the local owner’s DSH window with remote access disabled to manage repositories.',
         stale: 'Settings changed elsewhere. Reload the list and review the latest version before trying again. Reloading discards this draft.',
@@ -84,8 +85,9 @@ window.__ModuleLoader__.load({
         repoGone: 'This repository is no longer configured.', previous: 'Previous', next: 'Next', pageOf: 'Page {page} of {pages}',
       },
       zh: {
-        reviews: 'Chronos 议题', reviewIntro: '查看当前工作区进行中的议题、待处理的修复和已确认的合入记录。', pending: '重大改动待审核', merged: '已合入', noPending: '没有需要你审核的重大改动。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '审批要求已受理，请查看议题进展。', reviewPaused: '监听器当前未运行。', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '本次提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '可信作者，修复满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '本轮没有可供核对的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受审批要求。', unavailable: '未记录',
+        reviews: 'Chronos 议题', reviewIntro: '查看当前工作区进行中的议题、待处理的修复和已确认的合入记录。', pending: '重大改动待审核', merged: '已合入', noPending: '没有需要你审核的重大改动。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '审批要求已受理，请查看议题进展。', reviewPaused: '监听器当前未运行。', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '本次提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '独立验证通过，满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '本轮没有可供核对的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受审批要求。', unavailable: '未记录',
         'awaiting-ci': '等待 CI', 'needs-input': '后台需要输入', remoteCi: 'GitHub CI', ciNotRequired: '仓库策略不要求',
+        approvePublishMerge: '同意发布并合入', publishMergeHint: '同意后，Chronos 可发布本次版本，通过检查后合入 {target}，不再重复询问。版本变化须重新审核。',
         approvePublish: '仅准许推送修复分支', approveMerge: '准许合入目标分支',
         publishHint: '本次只允许发布修复分支，发布可能触发自动检查。是否合入 {target} 需要另行决定。',
         mergeHint: '本次允许 Chronos 在重新核对版本和必需检查后，将这次改动合入 {target}。批准不等于已合入。',
@@ -138,10 +140,10 @@ window.__ModuleLoader__.load({
         loadingModels: '正在读取 Web 模型目录…', noModels: 'Web 目录中没有可选模型。', modelsFailed: '无法读取 Web 模型目录。', partialModels: '部分提供商的目录读取失败。',
         staleModel: '此选择已不在 Web 目录中。请在保存或启用前编辑模型或推理强度。', refreshModels: '刷新模型目录',
         branch: '推送分支 · 需审批', direct: '直接推送', pr: '拉取请求',
-        branchHint: '推送修复分支，等待审批后再合入。', directHint: '符合条件的可信修复通过本地复验和仓库要求的检查后，可自动进入基线分支；不会跳过仓库的审批规则。', prHint: '符合条件的可信修复可通过拉取请求自动合入。',
+        branchHint: '推送修复分支，等待审批后再合入。', directHint: '普通改动通过独立复验和仓库要求的检查后自动推送到 main；重大改动先在本机审核。', prHint: '普通改动通过验证后可通过 PR 自动合入 main；仍须满足分支保护规则。',
         addHint: '新仓库默认暂停。', editTitle: '编辑 {repo}', editHint: '请等尚未结束的任务完成后，再修改这些设置。',
         pauseTitle: '暂停 {repo}？', pauseHint: '停止接收此仓库的新任务。已开始的任务仍可能继续执行至完成。',
-        enableTitle: '启用 {repo}？', enableHint: 'Chronos 将可处理此仓库的议题，并启动本地 DSH 会话。',
+        enableTitle: '启用 {repo}？', enableHint: '每个新议题都会启动本地调查。请在插件设置中为此仓库配置一次独立复验命令 testCommand，否则只调查、不交付。',
         removeTitle: '移除 {repo}？', removeHint: '仅从配置中移除该条目，不会删除本地检出目录或 GitHub 仓库。已开始的任务仍可能继续执行至完成。',
         failed: '无法读取仓库列表。', rejected: '无法保存这些设置。', localOnly: '请在禁用远程访问后，通过本机所有者的 DSH 界面管理仓库。',
         stale: '仓库配置已在别处更改。请重新加载列表，核对最新配置后再操作。重新加载将放弃本次草稿。',
@@ -388,7 +390,7 @@ window.__ModuleLoader__.load({
       if (!response.ok) throw httpError(payload.action, response.status, data)
       if (payload.action === 'models') return modelCatalog(data)
       if (['diff', 'remote-diff'].includes(payload.action)) return data
-      if (['approve-publish', 'approve-merge', 'request-changes'].includes(payload.action)) {
+      if (['approve-publish', 'approve-merge', 'approve-publish-merge', 'request-changes'].includes(payload.action)) {
         if (data?.ok !== true || data.action !== payload.action || data.number !== payload.number) throw new Error('Invalid decision response')
         return data
       }
@@ -593,7 +595,7 @@ window.__ModuleLoader__.load({
     function FunctionalChange({ row, kind, waitingReason, t }) {
       const change = row.functionalChange, before = recordedText(change?.before), after = recordedText(change?.after), expected = recordedText(change?.expected)
       const reason = recordedText(change?.reason) || recordedText(waitingReason) || t(kind === 'policy' ? 'policyReason'
-        : row.approvalStage === 'publish' ? 'publishReason' : row.approvalStage === 'merge' ? 'mergeReason' : 'decisionReasonUnknown')
+        : row.approvalStage === 'publish' ? 'publishReason' : ['merge', 'publish-merge'].includes(row.approvalStage) ? 'mergeReason' : 'decisionReasonUnknown')
       const fact = (label, text) => h('div', null, h('dt', null, t(label)), h('dd', null, text))
       return h('section', { className: 'dc-change', 'aria-label': t('functionalChange') }, h('h3', null, t('functionalChange')),
         h('dl', null, fact('before', before || t('beforeUnknown')), fact(after ? 'after' : expected ? 'expected' : 'outcome', after || expected || t('outcomeUnknown')),
@@ -1077,7 +1079,7 @@ window.__ModuleLoader__.load({
     }
 
     function approvableCandidate(row) {
-      return boundIssue(row) && row.phase === 'awaiting-approval' && ['publish', 'merge'].includes(row.approvalStage) && row.canInstruct === false
+      return boundIssue(row) && row.phase === 'awaiting-approval' && ['publish', 'merge', 'publish-merge'].includes(row.approvalStage) && (row.approvalStage !== 'publish-merge' || row.target === 'main') && row.canInstruct === false
         && !row.remoteCandidate && row.hasCommits === true && fullSha(row.baseSha) && fullSha(row.headSha) && row.baseSha !== row.headSha
         && row.verification === 'passed' && row.verificationSha === row.headSha && row.branch === `fix/issue-${row.number}`
         && typeof row.target === 'string' && !!row.target.trim() && row.branch !== row.target
@@ -1100,9 +1102,10 @@ window.__ModuleLoader__.load({
       return { action: 'request-changes', repo, number, revision, note }
     }
     function ApprovalDecision({ row, t, disabled, approve }) {
-      const publish = row.approvalStage === 'publish'
-      return h('div', { className: 'dc-stack' }, h('p', null, t(publish ? 'publishHint' : 'mergeHint', { target: row.target })),
-        h(Button, { disabled, primary: true, onClick: e => { if (!disabled && e?.nativeEvent?.isTrusted === true) approve() } }, t(publish ? 'approvePublish' : 'approveMerge')))
+      const [hint, label] = row.approvalStage === 'publish-merge' ? ['publishMergeHint', 'approvePublishMerge']
+        : row.approvalStage === 'publish' ? ['publishHint', 'approvePublish'] : ['mergeHint', 'approveMerge']
+      return h('div', { className: 'dc-stack' }, h('p', null, t(hint, { target: row.target })),
+        h(Button, { disabled, primary: true, onClick: e => { if (!disabled && e?.nativeEvent?.isTrusted === true) approve() } }, t(label)))
     }
 
     function sessionReviews(sessionId) {
