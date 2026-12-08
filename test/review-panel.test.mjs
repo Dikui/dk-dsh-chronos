@@ -79,6 +79,19 @@ test('an old receipt cannot present a simple-workflow card as merged on either s
   }
 })
 
+// Live card [small/regression]: initial verification can fail before the review envelope exists.
+test('a first failed check without a reviewed commit keeps the issue history renderable', async t=>{
+  const f=fixture(t,solverSettings), seed=candidate(f,'publish')
+  f.add(1,{...seed,workflowVersion:'simple-v1',solverRoute:'host',phase:'failed',solverHostSnapshot:seed.solverSnapshot,
+    solverHostLocalHead:headSha,solverLastVerification:{runId:revision,headSha,baseSha,status:'failed'}})
+  f.engine.state.putIssue(f.repo.repo,1,{review:null})
+  const row=buildIssuePage({config:f.engine.config,watcher:{engine:f.engine}},f.repo.repo,1).records[0]
+  assert.equal(row.workflowSummary.verification,'failed');assert.equal(row.workflowSummary.candidateSha,headSha)
+  assert.equal(row.review.headSha,'');assert.equal(row.review.verification,'not-run');assert.equal(row.review.verificationSha,'');assert.equal(row.review.canDiff,false)
+  const [side]=(await f.post({action:'list',sessionId:'ordinary'})).data.pending
+  assert.deepEqual(side.workflowSummary,row.workflowSummary);assert.equal(side.verification,'not-run');assert.equal(side.verificationSha,'')
+})
+
 // Global execution mode, small/regression. Neither changing the global default nor
 // editing a different repository grants a new approval path for a sealed candidate.
 test('managed Pstack candidate remains reviewable without a per-repository solver setting',async t=>{
