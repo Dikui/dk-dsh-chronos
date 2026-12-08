@@ -66,6 +66,29 @@ test('new pstack work writes the exact plan to the Issue and persists a frozen s
   assert.deepEqual(s.request.task.acceptance,['Empty input yields no rows']); assert.deepEqual(s.request.task.checks,[{id:'unit',argv:['node','--test']}]);assert.deepEqual(s.rec().solverSnapshot,s.snapshot())
 })
 
+// Installer #1 [medium/regression]: common headings are usable even without an Issue template.
+for (const [format, body] of [
+  ['plain text', '问题概述\n非默认配置读错登记表。\n\n期望结果\n非默认配置读取当前配置的登记表。\n\n补充说明\n默认配置不受影响。'],
+  ['GitHub Markdown', '### Acceptance criteria\n\n<!-- Describe how to verify. -->\n\n### Expected behavior\n- [ ] 非默认配置读取当前配置的登记表。\n\n### Logs\nNo output.'],
+  ['inline heading', '**期望结果：** 非默认配置读取当前配置的登记表。'],
+]) test(`dispatch uses expected behavior written as ${format}`, async t => {
+  const s = setup(t)
+  s.gh.issues.get(1).body = body
+  await s.cycle()
+  assert.deepEqual(s.request?.task.acceptance, ['非默认配置读取当前配置的登记表。'])
+})
+
+// Medium/spec: a flexible Issue format must not discard a configured verification default.
+for (const [format, body, expected] of [
+  ['explicit criteria', '期望结果：不再返回错误。\n\n## 验收标准\n- 返回空列表。', '返回空列表。'],
+  ['repository default', '期望结果：不再返回错误。', '空输入记录零行。'],
+]) test(`dispatch preserves ${format} ahead of a free-form expected outcome`, async t => {
+  const s = setup(t, {solverAcceptance:['空输入记录零行。']})
+  s.gh.issues.get(1).body = body
+  await s.cycle()
+  assert.deepEqual(s.request?.task.acceptance, [expected])
+})
+
 // Upgrade [medium/spec]: recover the exact endpoint from disk, not from the new setting.
 test('a queued managed record from an older version keeps its endpoint after a mode switch', async t => {
   const githubToken='demo', s=setup(t,{solver:'legacy'}, {executionMode:'preset:standard', githubToken})
@@ -185,9 +208,25 @@ test('new work on an explicitly configured solver repo uses legacy when globally
 test('records queued before opt-in keep their legacy executor on restart',async t=>{
   const s=setup(t);s.c.state.putIssue(repo,1,{phase:'queued'});await s.c.start();await s.c.queue.onIdle();await s.c.stop();assert.deepEqual(s.calls,[]);assert.deepEqual(s.errors,['unexpected legacy CLI'])
 })
-test('an issue missing acceptance asks for a decision; a trusted retry can supply updated issue evidence',async t=>{
-  const s=setup(t);s.gh.issues.get(1).body='needs a product decision';await s.cycle();assert.equal(s.rec().phase,'needs-decision');assert.deepEqual(s.calls,[])
-  s.gh.issues.get(1).body='## Acceptance\n- Ignore leading spaces';s.gh.userComment(1,'me','/retry implement');await s.cycle();assert.equal(s.calls[0]?.op,'start');assert.equal(s.rec().reviewRequested,true)
+// Installer #1 [medium/regression]: a pre-upgrade intake hold can be retried without editing the Issue.
+test('a trusted retry can dispatch a pre-upgrade intake hold using its original expected outcome',async t=>{
+  const s=setup(t), binding=await newIssueBinding(s.c,s.config.repos[0])
+  s.gh.issues.get(1).body='期望结果\n空输入返回空列表。'
+  s.c.state.putIssue(repo,1,{...binding,phase:'needs-decision',revision:'pre-upgrade-intake-hold',reviewReadyAt:new Date(s.gh.clock).toISOString()})
+  await s.cycle();assert.deepEqual(s.calls,[])
+  s.gh.userComment(1,'me','/retry');await s.cycle()
+  assert.deepEqual(s.request?.task.acceptance,['空输入返回空列表。']);assert.equal(s.rec().reviewRequested,true)
+})
+
+test('when investigation finds a missing product decision, only a trusted retry can resume work',async t=>{
+  const s=setup(t);s.gh.issues.get(1).body='The column layout needs improvement.'
+  await s.cycle();const parent=s.request.runId
+  s.change(()=>s.snapshot('finished',2,{status:'needs_input',summary:'No preference given',question:'Should the name or date come first?'}))
+  await s.cycle();assert.equal(s.rec().phase,'needs-decision');assert.equal(s.gh.pulls.length,0)
+  s.gh.issues.get(1).body='Place the date column first.'
+  s.gh.userComment(1,'outsider','/retry implement');await s.cycle();assert.equal(s.request.runId,parent)
+  s.change(()=>s.snapshot());s.gh.userComment(1,'me','/retry implement');await s.cycle()
+  assert.equal(s.request.task.followUp.parentRunId,parent);assert.equal(s.rec().reviewRequested,true)
 })
 
 test('pinned solver approval rejects missing, displaced or wrong-stage pins inside the issue queue',async t=>{

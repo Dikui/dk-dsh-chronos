@@ -84,6 +84,27 @@ test('Pstack opens native worktree sessions and hands the sealed candidate to in
   assert.equal(readFileSync(join(s.path, 'source.txt'), 'utf8'), 'initial')
 })
 
+// Medium/spec: an inferred goal can start local work but cannot authorize automatic landing.
+test('an unstructured issue is investigated without granting automatic landing', async t => {
+  const s = setup(t, async ({cwd,role,prompt,onSession,onExecution}) => {
+    const ref = role === 'writer' ? sessionRef : reviewerRef
+    await onSession({sessionRef:ref,role})
+    if (role === 'reviewer') return {sessionRef:ref,text:'{"status":"passed","detail":"Reviewed the change"}'}
+    await onExecution({sessionRef:ref,confirmedModel:modelSelection})
+    assert.match(prompt, /只在.*明确、可验证的目标/)
+    writeFileSync(join(cwd,'source.txt'),'corrected')
+    return {sessionRef:ref,text:candidate,paths:new Set(['source.txt'])}
+  }, {mergeMode:'direct', solverRequiredChecks:['42:unit']})
+  s.github.issues.get(1).body = 'Opening the list with no items should show an empty list, not an error.\n\n```text\n## Acceptance\nAnything goes.\n```\n\n### Acceptance\n_No response_\n<!-- Add criteria here. -->'
+  s.github.checkRuns = async () => [{app:{id:42},name:'unit',head_sha:s.record().solverSnapshot.result.headSha,status:'completed',conclusion:'success'}]
+  s.e.verifySolverCommit = async () => ({ok:true,tail:''})
+  const base = git(s.remote,'rev-parse','main')
+  await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  assert.equal(s.record().phase,'awaiting-approval',s.record().reviewFailure)
+  assert.equal(s.record().solverSnapshot.result.status,'candidate_ready')
+  assert.equal(git(s.remote,'rev-parse','main'),base)
+})
+
 test('a trusted pinned cancellation stops the native writer and cannot publish its late answer', async t => {
   let enter
   const entered = new Promise(resolve => { enter = resolve })
