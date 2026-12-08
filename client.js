@@ -9,6 +9,10 @@ window.__ModuleLoader__.load({
       en: {
         reviews: 'Chronos issues', reviewIntro: 'View work in progress, review fixes and see confirmed merges for this workspace.', pending: 'Major changes to review', merged: 'Merged', noPending: 'No major changes need your review.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'Action not accepted. Refresh to check the current commit and waiting reason.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Instructions accepted. Check the issue for the outcome.', reviewPaused: 'The watcher is not active.', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Commit for review', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Automatic delivery checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', noCommit: 'No reviewed changes to merge.', mergeHeld: 'The remote outcome is unknown. Instructions are locked to avoid a duplicate merge.', unavailable: 'Not recorded',
         'awaiting-ci': 'Waiting for CI', 'needs-input': 'Backend needs input', remoteCi: 'GitHub CI', ciNotRequired: 'Not required by the repository policy',
+        verifyingStage: 'Verification', noDecisionNow: 'No decision needed now', runNumber: 'Run {number}', candidateCommit: 'Candidate commit',
+        independentCheck: 'Independent verification', mergeUnconfirmed: 'Merge not confirmed', mergeConfirmed: 'Merge confirmed', currentStage: 'Current stage',
+        majorChange: 'Major change', ownerDecision: 'Your decision is needed', technicalBlocker: 'Technical blocker', noBypass: 'Resolve the blocker first. Approval cannot bypass this blocker.',
+        readOnly: 'Read-only', noChange: 'No change needed', checkPolicy: 'Check the repository policy', candidateApproved: 'Approval recorded for this candidate',
         approvePublishMerge: 'Approve publication and merge', publishMergeHint: 'Chronos may publish this exact version and merge it into {target} after checks pass. A changed version needs a new decision.',
         approvePublish: 'Approve push to fix branch only', approveMerge: 'Approve merge into target branch',
         publishHint: 'This approval allows the fix to be published for checks. It does not allow a merge into {target}; that requires a separate decision.',
@@ -91,6 +95,10 @@ window.__ModuleLoader__.load({
       zh: {
         reviews: 'Chronos 议题', reviewIntro: '查看当前工作区进行中的议题、待处理的修复和已确认的合入记录。', pending: '重大改动待审核', merged: '已合入', noPending: '没有需要你审核的重大改动。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '审批要求已受理，请查看议题进展。', reviewPaused: '监听器当前未运行。', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '本次提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '独立验证通过，满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '本轮没有可供核对的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受审批要求。', unavailable: '未记录',
         'awaiting-ci': '等待 CI', 'needs-input': '后台需要输入', remoteCi: 'GitHub CI', ciNotRequired: '仓库策略不要求',
+        verifyingStage: '验证中', noDecisionNow: '暂不需要你决定', runNumber: '第 {number} 轮处理', candidateCommit: '候选提交',
+        independentCheck: '独立复验', mergeUnconfirmed: '未确认合入', mergeConfirmed: '已确认合入', currentStage: '当前阶段',
+        majorChange: '重大改动待审核', ownerDecision: '需要你决定', technicalBlocker: '技术受阻', noBypass: '需先排障，不能通过批准跳过',
+        readOnly: '只读', noChange: '无需改动', checkPolicy: '请核对仓库策略', candidateApproved: '本机授权已绑定此候选',
         approvePublishMerge: '同意发布并合入', publishMergeHint: '同意后，Chronos 可发布本次版本，通过检查后合入 {target}，不再重复询问。版本变化须重新审核。',
         approvePublish: '仅准许推送修复分支', approveMerge: '准许合入目标分支',
         publishHint: '本次只允许发布修复分支，发布可能触发自动检查。是否合入 {target} 需要另行决定。',
@@ -286,6 +294,12 @@ window.__ModuleLoader__.load({
 .dk-chronos .dc-identity [data-phase=failed]::before {background:var(--dsw-alias-state-error-primary)}
 .dk-chronos .dc-identity [data-phase=done]::before {background:var(--dsw-alias-state-success-primary)}
 .dk-chronos .dc-issue-card h2 {font-size:clamp(15px,2.4cqi,18px);line-height:1.45;margin-top:.4rem}
+.dk-chronos .dc-workflow {min-width:0;padding:.65rem .85rem;background:var(--dsw-alias-bg-base);border-inline-start:3px solid var(--dsw-alias-border-l4)}
+.dk-chronos .dc-workflow[data-state=review],.dk-chronos .dc-workflow[data-state=policy] {border-color:var(--dsw-alias-state-warn-primary)}
+.dk-chronos .dc-workflow[data-state=blocked] {border-color:var(--dsw-alias-state-error-primary)}
+.dk-chronos .dc-workflow[data-state=merged],.dk-chronos .dc-workflow[data-state=no-change] {border-color:var(--dsw-alias-state-success-primary)}
+.dk-chronos .dc-workflow dl {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:.45rem .85rem;margin-top:.45rem}
+.dk-chronos .dc-workflow small {color:var(--dsw-alias-label-secondary)}
 .dk-chronos .dc-change {margin-block:1rem;padding-inline-start:.85rem;border-inline-start:2px solid var(--dsw-alias-state-warn-primary);max-width:80ch}
 .dk-chronos .dc-change dl {display:grid;gap:.5rem;margin-top:.4rem}
 .dk-chronos .dc-change dd {white-space:pre-line}
@@ -334,6 +348,7 @@ window.__ModuleLoader__.load({
         && Object.values(repos).every(r => !!r && typeof r === 'object' && typeof r.paused === 'boolean')
     }
 
+    const recordedTime = value => typeof value === 'string' && Number.isFinite(Date.parse(value))
     const fullSha = value => typeof value === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value)
     function validReview(rec) {
       const r = rec.review, merge = rec.merge
@@ -619,12 +634,36 @@ window.__ModuleLoader__.load({
         hasChoices && h('details', null, h('summary', null, t('options')), choices.map((s, i) => h('p', { key: i }, s))))
     }
 
+    // A snapshot of this run, never a sequence of guessed past or future events.
+    const workflowStages = {
+      queued: ['phaseQueued', 'noDecisionNow'], working: ['phaseWorking', 'noDecisionNow'], verifying: ['verifyingStage', 'noDecisionNow'],
+      review: ['majorChange', 'ownerDecision'], blocked: ['technicalBlocker', 'noBypass'], policy: ['policyHold', 'checkPolicy'],
+      reconciling: ['reconciling', 'noDecisionNow'], merged: ['mergeConfirmed', 'noDecisionNow'], 'no-change': ['noChange', 'noDecisionNow'],
+    }
+    function WorkflowSummary({ summary, readOnly, t }) {
+      if (!summary || !Object.hasOwn(workflowStages, summary.state)) return null
+      const [stage, next] = workflowStages[summary.state], candidate = fullSha(summary.candidateSha)
+      const target = recordedText(summary.target), merged = summary.state === 'merged' && candidate && !!target && fullSha(summary.mergedSha)
+      const check = candidate && summary.verification === 'passed' ? 'passed' : candidate && summary.verification === 'failed' ? 'testFailed' : 'unconfirmed'
+      const title = summary.state === 'merged' && !merged ? 'mergeUnconfirmed' : stage
+      const action = ['review', 'policy'].includes(summary.state) && readOnly ? 'readOnly' : next
+      const fact = (label, value) => h('div', null, h('dt', null, t(label)), h('dd', null, value))
+      const commit = sha => h('code', { title: sha }, sha.slice(0, 12))
+      return h('section', { className: 'dc-workflow', 'data-state': summary.state, 'aria-label': t('currentStage') },
+        h('div', { className: 'dc-controls' }, h('h3', null, t(title), ' · ', t(action)),
+          Number.isSafeInteger(summary.attempt) && summary.attempt > 0 && h('small', null, t('runNumber', { number: summary.attempt }))),
+        h('dl', null, fact('candidateCommit', candidate ? commit(summary.candidateSha) : t('unavailable')),
+          fact('independentCheck', t(check)),
+          fact('target', h('span', null, target || t('unavailable'), ' · ', merged ? commit(summary.mergedSha) : t('mergeUnconfirmed')))),
+        candidate && summary.approved === true && h('p', null, t('candidateApproved')))
+    }
+
     function ReviewChecks({ row, reasons, t, repositories, disabled }) {
       const fact = (key, value) => h('div', null, h('dt', null, t(key)), h('dd', null, value))
       const test = value => t(value === 'failed' ? 'testFailed' : value)
       return h('details', null, h('summary', null, t('technicalDetails')), h('div', { className: 'dc-checks dc-stack' },
         h('dl', null, fact('target', row.branch ? `${row.branch} → ${row.target}` : row.target), fact('agentTest', test(row.agentTest)),
-          fact('verification', [test(row.verification), row.verificationSha].filter(Boolean).join(' · ')),
+          !row.workflowSummary && fact('verification', [test(row.verification), row.verificationSha].filter(Boolean).join(' · ')),
           row.solverCiStatus === 'not-required' && fact('remoteCi', t('ciNotRequired')), row.hasCommits && fact('reviewed', row.headSha),
           row.baseSha && fact('baseCommit', row.baseSha)),
         row.canDiff && h(DiffPreview, { row, t, repositories, disabled }),
@@ -632,7 +671,7 @@ window.__ModuleLoader__.load({
     }
 
     const cardKey = row => `${row.repo}#${row.number}`
-    const issueRow = (rec, repo) => ({ ...rec.review, unavailableReason: rec.review?.unavailableReason ?? rec.unavailableReason, solverWait: rec.solverWait, solverCiStatus: rec.solverCiStatus, repo: rec.repo ?? repo, number: rec.number, revision: rec.revision, phase: rec.review?.phase ?? rec.phase,
+    const issueRow = (rec, repo) => ({ ...rec.review, workflowSummary: rec.workflowSummary, unavailableReason: rec.review?.unavailableReason ?? rec.unavailableReason, solverWait: rec.solverWait, solverCiStatus: rec.solverCiStatus, repo: rec.repo ?? repo, number: rec.number, revision: rec.revision, phase: rec.review?.phase ?? rec.phase,
       canRedispatch: rec.canRedispatch === true && rec.phase === 'needs-decision' && !rec.review && !rec.sessionId && attemptRevision.test(rec.revision) })
     function reconcileRemote(current, records, repo) {
       if (!current) return null
@@ -748,6 +787,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dc-identity' }, h('span', null, `${row.repo} · #${row.number}`),
             h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(waiting ? 'dispatchWaiting' : issuePhaseKey(row.phase, rec.solverWait, rec.attentionKind)))),
           h('h2', null, rec.title || t('untitled')),
+          h(WorkflowSummary, { summary: rec.workflowSummary, readOnly: watcherHandover || !!row.unavailableReason, t }),
           waiting && h('p', { className: 'dc-caption' }, t(waiting === 'checking' ? 'dispatchChecking' : (waiting === 'git_read_unavailable' || modeReasons.has(waiting)) ? waiting : 'probe_failed')),
           feature ? h(FunctionalChange, { row, kind: rec.attentionKind, waitingReason: primaryReason, t })
             : primaryReason && h('p', { className: 'dc-caption' }, primaryReason),
@@ -779,7 +819,7 @@ window.__ModuleLoader__.load({
             rec.sessionId && !canPreview && h('span', null, t('sessionHistoryUnbound')),
             filtered && !rec.sessionId && h('span', null, t('noSession')),
             rec.issueUrl && h('a', { className: 'dc-link', href: rec.issueUrl, target: '_blank', rel: 'noopener noreferrer' }, t('viewIssue'), ' ↗'),
-            rec.updatedAt && h('time', { dateTime: rec.updatedAt }, new Date(rec.updatedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })), rec.author && h('span', null, rec.author)),
+            recordedTime(rec.updatedAt) && h('time', { dateTime: rec.updatedAt }, new Date(rec.updatedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })), rec.author && h('span', null, rec.author)),
           view && h(SessionHistoryPreview, { view, t, open: openSession && (() => openSession(rec.sessionId)),
             opening: !!sessionOpening, disabled: controls.noInteractive, failed: sessionError === rec.sessionId, warnWriter: !localOnly }))
       }))
@@ -1096,7 +1136,10 @@ window.__ModuleLoader__.load({
     }
 
     function approvableCandidate(row) {
-      return boundIssue(row) && row.phase === 'awaiting-approval' && ['publish', 'merge', 'publish-merge'].includes(row.approvalStage) && (row.approvalStage !== 'publish-merge' || row.target === 'main') && row.canInstruct === false
+      const flow = row?.workflowSummary
+      // The summary never grants permission. Contradictory displayed evidence vetoes an otherwise valid decision.
+      return (!flow || (['review', 'policy'].includes(flow.state) && flow.candidateSha === row.headSha && flow.target === row.target && flow.verification === 'passed'))
+        && boundIssue(row) && row.phase === 'awaiting-approval' && ['publish', 'merge', 'publish-merge'].includes(row.approvalStage) && (row.approvalStage !== 'publish-merge' || row.target === 'main') && row.canInstruct === false
         && !row.remoteCandidate && row.hasCommits === true && fullSha(row.baseSha) && fullSha(row.headSha) && row.baseSha !== row.headSha
         && row.verification === 'passed' && row.verificationSha === row.headSha && row.branch === `fix/issue-${row.number}`
         && typeof row.target === 'string' && !!row.target.trim() && row.branch !== row.target
@@ -1131,7 +1174,8 @@ window.__ModuleLoader__.load({
           headers: { 'Content-Type': 'application/json', 'x-dk-chronos': '1' }, body: JSON.stringify({ ...action, sessionId }) })
         const data = await res.json().catch(() => null)
         if (!res.ok) throw httpError(action.action, res.status, data)
-        if (action.action === 'list' ? !(typeof data?.tracked === 'boolean' && Array.isArray(data.active) && Array.isArray(data.pending) && Array.isArray(data.merged))
+        if (action.action === 'list' ? !(typeof data?.tracked === 'boolean' && Array.isArray(data.active) && Array.isArray(data.pending) && Array.isArray(data.merged)
+          && (data.completed === undefined || (Array.isArray(data.completed) && data.completed.every(r => r?.phase === 'done' && r.workflowSummary?.state === 'no-change'))))
           : !(data?.ok === true && data.number === action.number && data.action === action.action)) throw new Error('Invalid review response')
         return data
       }
@@ -1145,26 +1189,28 @@ window.__ModuleLoader__.load({
       const merge = !!row.trigger
       const header = h('div', { className: 'dc-controls' }, h('h3', null, `${row.repo} #${row.number} · ${row.title}`),
         h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(merge ? row.trigger : issuePhaseKey(row.phase, row.solverWait, row.attentionKind))))
-      if (row.phase === 'queued' || row.phase === 'working') return h('li', { className: 'dc-card' }, header)
+      const flow = h(WorkflowSummary, { summary: row.workflowSummary, readOnly: !!row.unavailableReason, t })
+      if (row.phase === 'queued' || row.phase === 'working' || row.phase === 'done' && !merge) return h('li', { className: 'dc-card' }, header, flow,
+        row.phase === 'done' && row.summary && h('p', null, row.summary))
       const feature = !merge && isFeatureReview(row, row.attentionKind), decision = !merge && approvableCandidate(row), editable = !merge && editableNote(row)
       const reasons = Array.isArray(row.reasons) ? row.reasons.filter(recordedText) : []
       const reasonList = reasons.length > 0 && h('ul', null, reasons.map((s, i) => h('li', { key: i }, s)))
       const facts = h('dl', null, value('target', row.branch ? `${row.branch} → ${row.target || '—'}` : row.target), value('agentTest', test(row.agentTest)),
-          value('verification', [test(row.verification), row.testCommand, row.verification !== 'not-run' && row.verificationSha].filter(Boolean).join(' · ')),
+          !row.workflowSummary && value('verification', [test(row.verification), row.testCommand, row.verification !== 'not-run' && row.verificationSha].filter(Boolean).join(' · ')),
           row.solverCiStatus === 'not-required' && value('remoteCi', t('ciNotRequired')),
           row.requestedModel && value('requestedModel', modelLabel(row.requestedModel)),
           row.requestedModel && value('confirmedModel', row.confirmedModel ? modelLabel(row.confirmedModel) : t('unconfirmed')),
           row.baseSha && value('baseCommit', row.baseSha), value('reviewed', row.headSha), row.prNumber && h('div', null, h('dt', null, 'PR'), h('dd', null, row.prUrl ? h('a', { href: row.prUrl, target: '_blank', rel: 'noopener noreferrer' }, `#${row.prNumber}`) : `#${row.prNumber}`)),
-          merge && value('basis', row.trigger === 'auto' ? [t('trustedFix'), row.author].filter(Boolean).join(' · ') : `${t('approvedBy')} · ${row.source === 'gui' ? t('localOwner') : row.actor || t('unavailable')}`),
-          merge && value('finalCommit', row.sha), merge && value('mergeTime', new Date(row.at).toLocaleString()))
-      return h('li', { className: 'dc-card' }, header,
+          merge && value('basis', row.trigger === 'auto' ? [t(row.workflowSummary ? 'auto' : 'trustedFix'), row.author].filter(Boolean).join(' · ') : `${t('approvedBy')} · ${row.source === 'gui' ? t('localOwner') : row.actor || t('unavailable')}`),
+          merge && value('finalCommit', row.sha), merge && recordedTime(row.at) && value('mergeTime', new Date(row.at).toLocaleString()))
+      return h('li', { className: 'dc-card' }, header, flow,
         feature && h(FunctionalChange, { row, kind: row.attentionKind, waitingReason: reasons[0], t }),
         !feature && row.summary && h('p', null, row.summary), !feature && reasonList,
         !merge && (row.phase === 'reconciling' || !row.hasCommits) && h('p', { className: 'dc-caption' }, t(row.phase === 'reconciling' ? 'mergeHeld' : 'noCommit')),
         !merge && !editable && !decision && (feature || row.unavailableReason) && h(NoLocalDecision, { row, t }),
         decision && h(ApprovalDecision, { row, t, disabled: disabled || !!note, approve }),
         editable && h(InstructionForm, { t, disabled, changesOnly: canRequestChanges(row), needsAnswer: row.solverWait === 'needs-input', note, change, submit, discard: () => change('') }),
-        merge ? facts : h('details', null, h('summary', null, t('technicalDetails')), facts,
+        merge && !row.workflowSummary ? facts : h('details', null, h('summary', null, t('technicalDetails')), facts,
           feature && row.summary && h(Report, { review: { summary: row.summary }, t }),
           feature && reasonList,
           decision && h(DiffPreview, { row, t, repositories, disabled })))
@@ -1214,7 +1260,7 @@ window.__ModuleLoader__.load({
       const sameIssue = (a, b) => a && noteKey(a) === noteKey(b)
       const group = (key, rows = view[key]) => h(key === 'held' ? 'details' : 'section', { className: 'dc-stack',
         ...(key === 'held' && rows.some(row => isFeatureReview(row, row.attentionKind)) && { open: true }) },
-        h(key === 'held' ? 'summary' : 'h2', null, `${t(key === 'active' ? 'phaseActive' : key === 'held' ? 'phaseHeld' : key)} · ${rows.length}`),
+        h(key === 'held' ? 'summary' : 'h2', null, `${t(key === 'active' ? 'phaseActive' : key === 'held' ? 'phaseHeld' : key === 'completed' ? 'noChange' : key)} · ${rows.length}`),
         rows.length ? h('ul', { className: 'dc-list' }, rows.map(row => h(ReviewCard, { key: localBinding(row), row, t,
           note: sameIssue(draft?.row, row) ? draft.note : unsent[noteKey(row)] ?? '', change: note => change(row, note),
           approve: () => run({ row, approve: true }), submit: note => run({ row, note }), disabled: busy || blocked || (!!draft && !sameIssue(draft.row, row)) })))
@@ -1224,7 +1270,8 @@ window.__ModuleLoader__.load({
         h('p', { className: 'dc-caption' }, t('reviewIntro')), h('p', { role: blocked ? 'alert' : 'status' }, feedback ? t(feedback) : busy && !view ? t('loadingReviews') : ''),
         h(UnsentNotes, { t, notes: unsent, editable: new Set(view?.pending.filter(editableNote).map(noteKey)) }),
         !view ? null : !view.tracked ? h('p', null, t('untracked')) : h('div', { className: 'dc-stack' }, view.active.length > 0 && group('active'), group('pending', view.pending.filter(r => r.attentionKind === 'major')),
-          view.pending.some(r => r.attentionKind !== 'major') && group('held', view.pending.filter(r => r.attentionKind !== 'major')), group('merged'))))
+          view.pending.some(r => r.attentionKind !== 'major') && group('held', view.pending.filter(r => r.attentionKind !== 'major')), group('merged'),
+          view.completed?.length > 0 && group('completed'))))
     }
 
     function Panel({ t, repositories, openSession, sessionCatalog }) {
