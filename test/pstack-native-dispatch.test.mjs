@@ -276,13 +276,14 @@ test('GitHub comments cannot abort the active native writer', async t => {
     await onSession({sessionRef,role}); await onExecution({sessionRef,confirmedModel:modelSelection})
     writerSignal = signal; entered.resolve(); await release.promise
     return {sessionRef,text:JSON.stringify({status:'no_change',reason:'answered',summary:'Answered',evidence:'Read current behavior'})}
-  })
+  }, {mergeMode:'direct'})
   try {
     await s.cycle(); await entered.promise
     for (const author of ['outsider','me']) s.github.userComment(1,author,`/cancel ${s.record().revision}`)
     await s.cycle(); assert.equal(writerSignal.aborted,false)
   } finally { release.resolve(); await s.e.pstackHostBackend.onIdle() }
   await s.cycle(); assert.equal(s.record().phase,'done'); assert.deepEqual(s.calls,['writer'])
+  assert.equal(buildIssuePage({config:s.e.config,watcher:{engine:s.e}},repo,1).records[0].workflowSummary.state,'no-change')
 })
 
 // Medium/spec: only a structured impact from this Host run marks a product decision; questions stay private either way.
@@ -419,6 +420,7 @@ test('intake records the whole batch before the first mode check and shares its 
     const { records } = buildIssuePage({config:s.e.config, watcher:{engine:s.e}}, repo, 1)
     assert.deepEqual(records.map(({number, phase, dispatchWait}) => [number, phase, dispatchWait]), [[2, 'queued', 'checking'], [1, 'queued', 'checking']])
     assert.equal(saved.repo(repo).issuesSince, s.github.issues.get(2).updated_at)
+    assert.equal(saved.getIssue(repo,2).workspacePath,s.path,'queued cards belong to the original checkout before a writer exists')
     assert.deepEqual(s.calls, [])
   } finally {
     release.resolve({available:false, reason:'pstack_unavailable'})

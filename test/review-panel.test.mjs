@@ -53,7 +53,7 @@ test('workspace and repository views distinguish a sealed no-change outcome from
   const result={status:'no_change',reason:'already_satisfied',summary:'The existing list refreshes.',evidence:'Observed the restored item.'}
   const snap={...seed.solverSnapshot,result}
   f.add(1,{...seed,workflowVersion:'simple-v1',solverRoute:'host',phase:'done',attempt:1,solverSnapshot:snap,solverHostSnapshot:snap,
-    result:{summary:result.summary},review:null,solverPublishHold:null})
+    result:{summary:result.summary},solverNoChangeRun:revision,review:null,solverPublishHold:null})
   const page=()=>buildIssuePage({config:f.engine.config,watcher:{engine:f.engine}},f.repo.repo,1).records[0]
   const list=async()=>(await f.post({action:'list',sessionId:'ordinary'})).data
   const {completed,merged}=await list()
@@ -61,8 +61,11 @@ test('workspace and repository views distinguish a sealed no-change outcome from
   const summary=page().workflowSummary
   assert.deepEqual(summary,{state:'no-change',candidateSha:'',verification:'not-run',target:'main',mergedSha:'',attempt:1,approved:false})
   assert.deepEqual(completed[0],{repo:f.repo.repo,number:1,title:'Issue 1',phase:'done',summary:result.summary,workflowSummary:summary})
+  f.engine.state.putIssue(f.repo.repo,1,{solverNoChangeRun:null,solverQuarantined:true}) // Externally closed after final local checks rejected the run.
+  assert.equal((await list()).completed,undefined);assert.notEqual(page().workflowSummary?.state,'no-change')
+  f.engine.state.putIssue(f.repo.repo,1,{solverNoChangeRun:revision,solverQuarantined:false})
   for(const solverSnapshot of [{...snap,runId:'older'},{...snap,result:{...result,reason:'cannot_reproduce'}},null]) {
-    f.engine.state.putIssue(f.repo.repo,1,{solverSnapshot});assert.equal((await list()).completed,undefined);assert.equal(page().workflowSummary,undefined)
+    f.engine.state.putIssue(f.repo.repo,1,{solverSnapshot});assert.equal((await list()).completed,undefined);assert.equal(page().workflowSummary?.state,'unconfirmed')
   }
 })
 
@@ -77,6 +80,8 @@ test('an old receipt cannot present a simple-workflow card as merged on either s
     f.engine.state.putIssue(f.repo.repo,1,{mergeReceipt:{...receipt,...patch}})
     assert.deepEqual((await list()).merged,[]);assert.equal(page().merge,undefined)
   }
+  f.engine.state.putIssue(f.repo.repo,1,{reviewTarget:null,mergeReceipt:receipt})
+  assert.deepEqual((await list()).merged,[]);assert.equal(page().merge,undefined)
 })
 
 // Live card [small/regression]: initial verification can fail before the review envelope exists.
@@ -90,6 +95,26 @@ test('a first failed check without a reviewed commit keeps the issue history ren
   assert.equal(row.review.headSha,'');assert.equal(row.review.verification,'not-run');assert.equal(row.review.verificationSha,'');assert.equal(row.review.canDiff,false)
   const [side]=(await f.post({action:'list',sessionId:'ordinary'})).data.pending
   assert.deepEqual(side.workflowSummary,row.workflowSummary);assert.equal(side.verification,'not-run');assert.equal(side.verificationSha,'')
+})
+
+// Live card [small/regression]: incomplete or moved evidence cannot revive old green review fields.
+test('both owner views discard review evidence when the current target or run cannot be confirmed',async t=>{
+  const f=fixture(t,solverSettings), seed=candidate(f,'publish'), original={...seed,workflowVersion:'simple-v1',solverRoute:'host',solverHostSnapshot:seed.solverSnapshot,solverHostLocalHead:headSha}
+  for (const damage of ['run','target','pins']) {
+    f.repo.baseBranch='main';const row=structuredClone(original); f.add(1,row)
+    if (damage==='run') f.engine.state.putIssue(f.repo.repo,1,{revision:'old-attempt'})
+    if (damage==='target') f.repo.baseBranch='release' // admin changed the target after the freeze
+    if (damage==='pins') {
+      delete row.solverTask.task.target.baseSha; delete row.solverSnapshot.baseSha; delete row.review.baseSha
+      f.engine.state.putIssue(f.repo.repo,1,{solverTask:row.solverTask,solverSnapshot:row.solverSnapshot,solverHostSnapshot:row.solverSnapshot})
+    }
+    const main=buildIssuePage({config:f.engine.config,watcher:{engine:f.engine}},f.repo.repo,1).records[0]
+    const [side]=(await f.post({action:'list',sessionId:'ordinary'})).data.pending
+    for (const card of [main,side]) {
+      assert.equal(card.workflowSummary?.state,'unconfirmed',damage); assert.equal(card.workflowSummary.candidateSha,'')
+      assert.notEqual((card.review ?? card).verification,'passed');assert.equal((card.review ?? card).approvalStage,undefined)
+    }
+  }
 })
 
 // Global execution mode, small/regression. Neither changing the global default nor

@@ -171,6 +171,7 @@ test('the live issue replaces its run evidence as the next step changes', async 
     ['failed','blocked','Technical blocker','Approval cannot bypass this blocker'],
     ['needs-decision','policy','Repository policy hold','Check the repository policy'],
     ['needs-decision','reconciling','Checking remote merge','Merge not confirmed'],
+    ['needs-decision','unconfirmed','Not confirmed','Read-only'],
     ['done','merged','Merge confirmed','No decision needed now'],
     ['done','no-change','No change needed','No decision needed now'],
   ]

@@ -636,7 +636,7 @@ window.__ModuleLoader__.load({
 
     // A snapshot of this run, never a sequence of guessed past or future events.
     const workflowStages = {
-      queued: ['phaseQueued', 'noDecisionNow'], working: ['phaseWorking', 'noDecisionNow'], verifying: ['verifyingStage', 'noDecisionNow'],
+      unconfirmed: ['unconfirmed', 'readOnly'], queued: ['phaseQueued', 'noDecisionNow'], working: ['phaseWorking', 'noDecisionNow'], verifying: ['verifyingStage', 'noDecisionNow'],
       review: ['majorChange', 'ownerDecision'], blocked: ['technicalBlocker', 'noBypass'], policy: ['policyHold', 'checkPolicy'],
       reconciling: ['reconciling', 'noDecisionNow'], merged: ['mergeConfirmed', 'noDecisionNow'], 'no-change': ['noChange', 'noDecisionNow'],
     }
