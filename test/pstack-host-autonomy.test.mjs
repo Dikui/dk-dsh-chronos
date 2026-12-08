@@ -10,12 +10,15 @@ import { createPstackHostBackend } from '../lib/pstack-host-backend.js'
 const modelSelection = {provider:'offline',model:'fixture'}
 const candidate = {status:'candidate_ready',summary:'Fixed display',classification:'bug',publicApiChanged:false,
   reproduction:{status:'reproduced',detail:'Display showed the wrong result.'},acceptanceEvidence:['Small input displays correctly.','Large input displays correctly.']}
+const decisionEvidence = {sources:['result.txt'],observed:'A stored number is exported as text with its leading zero.',
+  compatibleAttempt:'Checked a dual-format export against the fixed one-column contract.',whyInsufficient:'An extra column is rejected by the current importer.',
+  unavoidableImpact:'Changing the sole column to a numeric value drops leading zeros for old consumers.'}
 const git = (cwd,...args) => execFileSync('git',args,{cwd,encoding:'utf8',stdio:'pipe'}).trim()
-function fixture(t, respond, {workflowVersion='simple-v1', ...overrides} = {}) {
+function fixture(t, respond, {workflowVersion='simple-v1', benchmarks, initial='before', ...overrides} = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(),'chronos-self-verify-')))
   t.after(()=>rmSync(root,{recursive:true,force:true}))
   const checkout = join(root,'repo'), worktree = join(root,'issue-1')
-  git(root,'init','-b','main',checkout); writeFileSync(join(checkout,'result.txt'),'before')
+  git(root,'init','-b','main',checkout); writeFileSync(join(checkout,'result.txt'),initial)
   git(checkout,'add','result.txt'); git(checkout,'-c','user.name=Fixture','-c','user.email=fixture-noreply@example.invalid','commit','-m','seed')
   git(checkout,'worktree','add','-b','issue-1',worktree)
   const baseSha = git(checkout,'rev-parse','HEAD'), roles = [], feedback = []
@@ -25,15 +28,15 @@ function fixture(t, respond, {workflowVersion='simple-v1', ...overrides} = {}) {
   const solverTask = {protocol:'issue-solver/v1',op:'start',runId:'fixture',task}
   const row = {solverTask}
   // Stand-in for one authenticated Host session; only the adapter can report reads/writes, not draft JSON.
-  const backend = createPstackHostBackend({async run({role,prompt,onSession,onExecution,onDraft}) {
+  const backend = createPstackHostBackend({async run({role,prompt,onSession,onExecution,onDraft,runCheck}) {
     roles.push(role)
     const sessionRef = `session-00000000-0000-4000-8000-${String(roles.length).padStart(12,'0')}`
     onSession({role,sessionRef}); if (role==='writer') onExecution({sessionRef,confirmedModel:modelSelection})
     const paths = new Set(); let message = prompt
     for(let turn=1;turn<=5;turn++) {
       const write = text => {writeFileSync(join(worktree,'result.txt'),text); paths.add('result.txt')}
-      const {value,inspected=true} = respond({role,turn,message,worktree,write})
-      const answer = {sessionRef,text:typeof value==='string'?value:JSON.stringify(value),paths,inspected}
+      const {value,inspected=true,readPaths=new Set(['result.txt'])} = await respond({role,turn,message,worktree,write,runCheck})
+      const answer = {sessionRef,text:typeof value==='string'?value:JSON.stringify(value),paths,inspected,readPaths}
       message = await onDraft?.(answer)
       if (!message) return answer
       feedback.push(message)
@@ -41,7 +44,7 @@ function fixture(t, respond, {workflowVersion='simple-v1', ...overrides} = {}) {
     throw Error('unbounded feedback')
   }},Date.now)
   return {row,roles,feedback,baseSha,worktree, async run() {
-    await backend.invoke(solverTask,{read:()=>row,write:patch=>Object.assign(row,patch),writable:true,workflowVersion})
+    await backend.invoke(solverTask,{read:()=>row,write:patch=>Object.assign(row,patch),writable:true,workflowVersion,benchmarks})
     await backend.onIdle(); return row.solverHostSnapshot.result
   }}
 }
@@ -63,6 +66,21 @@ test('a failed frozen check can be repaired by the original writer; receipts bin
   assert.equal(git(s.worktree,'rev-parse','HEAD'),r.headSha)
 })
 
+test('a native writer can measure a delegated baseline and candidate without changing the frozen checks', {skip:process.platform!=='darwin'}, async t => {
+  const s = fixture(t, async ({write,runCheck,message}) => {
+    assert.match(message,/archive-open/)
+    assert.deepEqual(await runCheck('archive-open',AbortSignal.timeout(2000)),{exitCode:0,metrics:{open_ms:180,sessions:1000}})
+    await assert.rejects(async () => runCheck('invented',AbortSignal.timeout(2000)))
+    write('{"open_ms":60,"sessions":1000}')
+    assert.deepEqual(await runCheck('archive-open',AbortSignal.timeout(2000)),{exitCode:0,metrics:{open_ms:60,sessions:1000}})
+    return {value:{...candidate,summary:'Archive open: 180 ms before, 60 ms after (1000 sessions).'}}
+  },{initial:'{"open_ms":180,"sessions":1000}',benchmarks:[{id:'archive-open',argv:['/bin/cat','result.txt'],metrics:['open_ms','sessions']}]})
+  const r = await s.run()
+  assert.equal(r.status,'candidate_ready',JSON.stringify(r))
+  assert.deepEqual(r.checks,[])
+  assert.deepEqual(s.row.solverTask.task.checks,[])
+})
+
 test('an independent blocking finding returns to the same writer and requires a new independent review', async t => {
   let reviews = 0
   const s = fixture(t, ({role,turn,write}) => {
@@ -81,6 +99,8 @@ for (const [label, value, expected] of [
   ['invalid JSON','no evidence yet',/JSON object/],
   ['forged verification receipt',{...candidate,checks:[]},/unexpected field.*checks/],
   ['ordinary clarification',{status:'needs_input',summary:'Opening failed',question:'Which file?'},/Opening failed/],
+  ['performance question labeled public-contract',{status:'needs_input',summary:'Archive loads slowly',question:'What latency target in milliseconds?',decisionImpact:'public-contract'},/Archive loads slowly/],
+  ['decision citing an unread source',{status:'needs_input',summary:'Confirmed incompatible formats',question:'Change export compatibility?',decisionImpact:'public-contract',decisionEvidence:{...decisionEvidence,sources:['unread.txt']}},/未核对/],
   ['unreproduced report',{status:'no_change',reason:'cannot_reproduce',summary:'Display could not start',evidence:'Fixture data is absent'},/Fixture data is absent/],
   ['unknown public impact',{...candidate,publicApiChanged:null},/契约/],
 ]) test(`an unresolved ${label} ends in a specific verification block, without redispatch`, async t => {
@@ -97,7 +117,7 @@ test('an empty or unreadable repository can report its observed blocker without 
 })
 
 test('a verified public-contract decision remains private and does not become a candidate', async t=>{
-  const s=fixture(t,()=>({value:{status:'needs_input',summary:'Confirmed incompatible formats',question:'Change export compatibility?',decisionImpact:'public-contract'}}))
+  const s=fixture(t,()=>({value:{status:'needs_input',summary:'Confirmed incompatible formats',question:'Change export compatibility?',decisionImpact:'public-contract',decisionEvidence}}))
   assert.deepEqual(await s.run(),{status:'needs_input',summary:'Confirmed incompatible formats',question:'Change export compatibility?'})
   assert.equal(s.row.solverHostDecisionImpact,'public-contract'); assert.deepEqual(s.feedback,[])
 })

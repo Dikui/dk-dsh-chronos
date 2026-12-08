@@ -163,6 +163,7 @@ test('native writer keeps its bound session and observed reads across a supervis
   const {host,cwd} = await setup(t, async function* (request) {
     if (!request.messages.some(m => m.role === 'tool')) {
       yield toolCall('read','chronos_read',{path:'main.txt'})
+      yield toolCall('missing','chronos_read',{path:'missing.txt'})
       yield {type:'finish', reason:{kind:'tool-calls'}}; return
     }
     const corrected = JSON.stringify(request.messages).includes('Recheck the empty input')
@@ -173,6 +174,7 @@ test('native writer keeps its bound session and observed reads across a supervis
     onSession({sessionRef}) {assert.equal(ref,undefined); ref=sessionRef}, onExecution(){executions++},
     onDraft(answer) {
       assert.equal(answer.sessionRef,ref); assert.equal(answer.inspected,true)
+      assert.deepEqual(answer.readPaths,new Set(['main.txt']))
       if (answer.text==='Incomplete evidence') return 'Recheck the empty input'
     },
   })

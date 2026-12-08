@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { normalizeConfig, newIssueMode, hasIssueSolverRoute } from '../lib/config.js'
-import { matchesSolverPolicy } from '../lib/pstack-dispatch.js'
+import { matchesSolverPolicy, routePolicyPin } from '../lib/pstack-dispatch.js'
 const base = { repo:'me/proj', path:'/repos/project', modelSelection:{ provider:'fixture', model:'model' } }
 const settings = { solver:'pstack', solverCommand:'/runtime/issue-solver', solverConfigFile:'/control/lab.json', solverRequiredChecks:['15368:unit'] }
 const config = row => normalizeConfig({ repos:[{ ...base, ...row }] }).repos[0]
@@ -11,6 +11,28 @@ test('pstack has an explicit provider, bounded repair budget and app-bound requi
   const repo = config(settings)
   assert.equal(repo.solver, 'pstack'); assert.equal(repo.solverMaxRepairs, 3); assert.deepEqual(repo.solverRequiredChecks, ['15368:unit'])
   for (const patch of [{ solver:'fallback' }, {solverCommand:'issue-solver'}, {solverConfigFile:'lab.json'}, {solverMaxRepairs:4}, {solverMaxRepairs:-1}, {solverRequiredChecks:['unit']}, {solverRequiredChecks:['15368:unit','15368:unit']}, {solverChecks:[{id:'unit', argv:[' ']}]}]) assert.throws(() => config({...settings,...patch}))
+})
+
+const benchmark = {id:'archive-open',argv:['/opt/bench/archive-open','fixture.json'],metrics:['cold_ms','sessions']}
+
+test('benchmark grants are explicit, bounded, and cannot shadow a frozen check', () => {
+  assert.deepEqual(config({}).solverBenchmarks,[])
+  assert.deepEqual(config({solverBenchmarks:[benchmark]}).solverBenchmarks,[benchmark])
+  for (const patch of [
+    {solverBenchmarks:null}, {solverBenchmarks:[benchmark,benchmark]},
+    {solverChecks:[{id:benchmark.id,argv:['/bin/cat']}]},
+    ...[{argv:['bench']},{argv:['/opt/bench','\x00']},{metrics:[]},{metrics:['ms','ms']},{metrics:['bad name']},
+      {metrics:Array.from({length:9},(_,i)=>`metric_${i}`)},{shell:true}].map(change=>({solverBenchmarks:[{...benchmark,...change}]})),
+    {solverBenchmarks:Array.from({length:9},(_,i)=>({...benchmark,id:`bench-${i}`}))},
+  ]) assert.throws(() => config({solverBenchmarks:[benchmark],...patch}),undefined,JSON.stringify(patch))
+})
+
+test('benchmark grants pin only the new native workflow, not external or historical native rounds', () => {
+  const before = config({}), after = config({solverBenchmarks:[benchmark]})
+  assert.notEqual(routePolicyPin(before,'host','simple-v1'),routePolicyPin(after,'host','simple-v1'))
+  assert.notEqual(routePolicyPin(after,'host','simple-v1'),routePolicyPin(config({solverBenchmarks:[{...benchmark,metrics:['warm_ms']}]}),'host','simple-v1'))
+  for (const route of ['host','repository','managed']) assert.equal(routePolicyPin(before,route),routePolicyPin(after,route))
+  assert.equal(routePolicyPin(before,'host','simple-v1'),routePolicyPin(config({solverBenchmarks:[]}),'host','simple-v1'))
 })
 
 // Per-repository CI [small/spec]: only a repository's explicit PR policy may waive remote checks.

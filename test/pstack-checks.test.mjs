@@ -14,4 +14,28 @@ test('isolated checks can read ordinary files below a hidden profile directory, 
   const check = file => runCheck({argv:['/bin/cat',file]},worktree,new AbortController().signal)
   assert.equal(await check('source.txt'),0)
   assert.notEqual(await check('.env'),0)
+  writeFileSync(join(worktree,'.env'),'{"ms":123}')
+  const hidden = await runCheck({argv:['/bin/cat','.env'],metrics:['ms']},worktree,AbortSignal.timeout(2000))
+  assert.notEqual(hidden.exitCode,0)
+  assert.equal(hidden.metrics,null)
+})
+
+test('isolated benchmarks return only successful, bounded, allowlisted numeric output', {skip:process.platform!=='darwin'}, async t => {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(),'pstack-bench-')))
+  t.after(() => rmSync(cwd,{recursive:true,force:true}))
+  const check = (argv = ['/bin/cat','metrics.json']) => runCheck({argv,metrics:['open_ms','sessions']},cwd,AbortSignal.timeout(2000))
+  for (const [stdout,exitCode,metrics] of [
+    ['{"open_ms":17.5,"sessions":0}\n',0,{open_ms:17.5,sessions:0}],
+    ['{"open_ms":17.5,"sessions":10,"private":"never return this"}',0,null],
+    ['{"open_ms":"17.5","sessions":10}',0,null],
+    ['{"open_ms":1e309,"sessions":10}',0,null],
+    ['{"open_ms":-1,"sessions":10}',0,null],
+    ['{"open_ms":17.5}',0,null],
+    ['{"open_ms":17.5,"sessions":10}'+ ' '.repeat(4096),null,null],
+  ]) {
+    writeFileSync(join(cwd,'metrics.json'),stdout)
+    assert.deepEqual(await check(),exitCode===null?null:{exitCode,metrics})
+  }
+  writeFileSync(join(cwd,'metrics.json'),'{"open_ms":17.5,"sessions":10}')
+  assert.deepEqual(await check(['/bin/cat','metrics.json','missing']),{exitCode:1,metrics:null})
 })

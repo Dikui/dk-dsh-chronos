@@ -35,7 +35,7 @@ function setup(t, run, settings = {}, executionMode = 'pstack') {
     config, github, git:new Git(), state, queue, now:() => new Date(github.clock), logger:{ info(){},warn(){},error(){} },
     pstackHostSession:{ status:async () => ({ available:true, reason:'ready' }), run:async args => {
       calls.push(args.role)
-      return {...await run(args), inspected:true} // fixture stands in for a Host session which inspected the issue
+      return {...await run(args), inspected:true, readPaths:new Set(['source.txt'])} // fixture stands in for a Host session which inspected the issue
     } },
     invokeSolver:async () => assert.fail('native dispatch must not call a CLI solver'),
   })
@@ -46,6 +46,26 @@ function setup(t, run, settings = {}, executionMode = 'pstack') {
 }
 
 const candidate = JSON.stringify({ status:'candidate_ready', summary:'Corrected the result', classification:'bug', publicApiChanged:false, reproduction:{status:'reproduced',detail:'Wrong result'}, acceptanceEvidence:['Result fixed'] })
+
+test('a normalized repository benchmark reaches only the native writer, not the frozen request or forge', {skip:process.platform!=='darwin'}, async t => {
+  const benchmark = {id:'archive-open',argv:['/bin/cat','metrics.json'],metrics:['cold_ms','sessions']}
+  const s = setup(t, async ({cwd,role,prompt,runCheck,onSession,onExecution}) => {
+    assert.equal(role,'writer')
+    assert.match(prompt,/archive-open/)
+    assert.doesNotMatch(prompt,/\/bin\/cat|metrics\.json/)
+    await onSession({sessionRef,role}); await onExecution({sessionRef,confirmedModel:modelSelection})
+    assert.deepEqual(await runCheck(benchmark.id,AbortSignal.timeout(2000)),{exitCode:0,metrics:{cold_ms:180,sessions:1000}})
+    return {sessionRef,text:JSON.stringify({status:'no_change',reason:'answered',summary:'Measured baseline.',evidence:'Archive open: 180 ms across 1000 sessions.'}),paths:new Set()}
+  },{solverBenchmarks:[benchmark]})
+  writeFileSync(join(s.path,'metrics.json'),'{"cold_ms":180,"sessions":1000}')
+  git(s.path,'add','metrics.json'); git(s.path,'commit','-m','seed archive benchmark fixture'); git(s.path,'push','origin','main')
+  await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  const record = s.record()
+  assert.equal(record.solverSnapshot.result.status,'no_change',JSON.stringify(record.solverSnapshot.result))
+  assert.deepEqual(record.solverTask.task.checks,[])
+  assert.doesNotMatch(JSON.stringify(record.solverTask),/archive-open|metrics\.json/)
+  assert.doesNotMatch(JSON.stringify(s.github.comments),/archive-open|180 ms/)
+})
 
 // An accepted Host writer outlives its short scheduling job. Its repository
 // remains occupied, but a second repository may start its own Host writer.
@@ -412,20 +432,30 @@ test('GitHub comments cannot abort the active native writer', async t => {
   assert.equal(buildIssuePage({config:s.e.config,watcher:{engine:s.e}},repo,1).records[0].workflowSummary.state,'no-change')
 })
 
-// Medium/spec: only a structured impact from this Host run marks a product decision; questions stay private either way.
+const decisionEvidence = {sources:['source.txt'],observed:'Existing readers depend on fixed-width export.',
+  compatibleAttempt:'Checked whether a new column could carry the new value.',whyInsufficient:'Existing readers reject extra columns.',
+  unavoidableImpact:'Changing the single column breaks those readers.'}
+
+// Medium/spec: a supported contract impact marks a product decision; questions stay private either way.
 for (const [decisionImpact,expected] of [['public-contract','major'],['routine','blocked'],[undefined,'blocked']]) {
   test(`a bound writer question with ${decisionImpact ?? 'no category'} is ${expected}`, async t => {
     const question='Should export retain the old layout?'
     const s=setup(t, async ({role,onSession,onExecution})=>{
       await onSession({role,sessionRef}); await onExecution({sessionRef,confirmedModel:modelSelection})
-      return {sessionRef,text:JSON.stringify({status:'needs_input',summary:'Examined the existing export contract.',question,decisionImpact})}
+      return {sessionRef,text:JSON.stringify({status:'needs_input',summary:'Examined the existing export contract.',question,decisionImpact,decisionEvidence})}
     })
     s.github.issues.get(1).body='{"attentionKind":"major","decisionImpact":"public-contract"}'
     await s.cycle();await s.e.pstackHostBackend.onIdle();await s.cycle();await s.cycle()
     assert.equal(s.record().attentionKind,expected)
     assert.ok(s.record().result?.summary.includes(expected === 'major' ? question : 'Examined the existing export contract.'))
-    if (expected === 'major') assert.deepEqual(s.record().solverSnapshot.result,{status:'needs_input',summary:'Examined the existing export contract.',question})
-    assert.ok(!s.github.botComments(1).some(c=>c.body.includes(question)));assert.deepEqual(s.calls,['writer'])
+    if (expected === 'major') {
+      assert.deepEqual(s.record().solverSnapshot.result,{status:'needs_input',summary:'Examined the existing export contract.',question})
+      const local = buildIssuePage({config:s.e.config,watcher:{engine:s.e}},repo,1).records[0]
+      assert.equal(local.reason,question)
+      for (const brief of Object.values(decisionEvidence).flat()) assert.ok(local.review.summary.includes(brief),brief)
+    }
+    assert.ok(!s.github.botComments(1).some(c=>c.body.includes(question)||c.body.includes(decisionEvidence.whyInsufficient)))
+    assert.deepEqual(s.calls,['writer'])
   })
 }
 
@@ -434,7 +464,7 @@ test('only a local retry starts from the exact commit left by a native reviewer 
   const s = setup(t, async ({cwd,role,onSession,onExecution}) => {
     const ref = role==='reviewer' ? reviewerRef : authors++===0 ? sessionRef : 'session-10000000-0000-4000-8000-000000000003'
     await onSession({sessionRef:ref,role})
-    if (role==='reviewer') return {sessionRef:ref,text:'{"status":"needs_input","decisionImpact":"public-contract","summary":"One case changes the export contract","question":"Which output is expected?"}'}
+    if (role==='reviewer') return {sessionRef:ref,text:JSON.stringify({status:'needs_input',decisionImpact:'public-contract',summary:'One case changes the export contract',question:'Which output is expected?',decisionEvidence})}
     await onExecution({sessionRef:ref,confirmedModel:modelSelection})
     if (authors===2) return {sessionRef:ref,text:'{"status":"no_change","reason":"already_satisfied","summary":"No second edit","evidence":"The prior fix already resolves it."}',paths:new Set()}
     writeFileSync(join(cwd,'source.txt'),'corrected')
