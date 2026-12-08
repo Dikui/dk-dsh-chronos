@@ -158,6 +158,27 @@ test('native Helm Pstack writer starts in its standalone worktree and seals its 
   assert.equal(readFileSync(join(cwd, 'main.txt'), 'utf8'), 'revised')
 })
 
+// Medium/regression: a queued owner dispatch must not hit the model after its authorization is withdrawn.
+test('native writer makes no model request if dispatch is withdrawn while persisting execution', { skip: !enabled }, async t => {
+  let modelRequests = 0
+  const { ctx, host, cwd, repo } = await setup(t, async function* () {
+    modelRequests++
+    yield { type: 'text-delta', index: 0, text: '{"status":"no_change"}' }
+    yield finish
+  })
+  let sessionRef, withdrew = false, executionBound = false
+  await assert.rejects(host.run({ cwd, checkout: repo, modelSelection: model, role: 'writer', prompt: 'Fixture queued dispatch',
+    onSession(value) { sessionRef = value.sessionRef },
+    async onExecution() { executionBound = true; withdrew = true },
+    assertStartAllowed() { if (withdrew) throw Error('fixture authorization withdrawn') },
+  }))
+  assert.equal(executionBound, true)
+  assert.equal(modelRequests, 0)
+  assert.equal(ctx.agents.get(sessionRef), undefined)
+  assert.ok(ctx.workspaceRegistry.archivedSessionIds.includes(sessionRef))
+  assert.equal(readFileSync(join(cwd, 'main.txt'), 'utf8'), 'original')
+})
+
 // Medium/spec: only the Host can admit a correction into the same task session.
 test('native writer keeps its bound session and observed reads across a supervisor correction', { skip: !enabled }, async t => {
   const {host,cwd} = await setup(t, async function* (request) {

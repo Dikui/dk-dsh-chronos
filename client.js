@@ -34,11 +34,13 @@ window.__ModuleLoader__.load({
         decisionUnavailable: 'The record gives no reason. Monitoring may be inactive or this version may no longer be current. Refresh to check.',
         changeNote: 'Request changes', answerNote: 'Answer for the next run', changeHint: 'Describe what the next run should change.', answerHint: 'Answer the question above so work can continue.', sendChanges: 'Start a new run with these changes', sendAnswer: 'Continue with this answer', changeScope: 'This starts a new run that may edit the worktree. It does not approve pushing or merging the current candidate.', changesSent: 'New run requested. Check the refreshed status for progress.', changesQueued: 'New run queued. It will start when this repository is free.',
         decisionHint: 'Describe everything you want the original session to do…',
-        redispatch: 'Dispatch again', redispatchHint: 'Starts work on this issue. This does not approve a merge.',
-        redispatching: 'Waiting for dispatch confirmation…', redispatchAccepted: 'Dispatch accepted. Check the issue status for progress.',
+        redispatch: 'Dispatch again', redispatchHint: 'Starts work on this issue. If the repository is busy, the request queues. This does not approve a merge.',
+        redispatching: 'Waiting for dispatch confirmation…', redispatchAccepted: 'Dispatch accepted. Check the issue status for progress.', redispatchQueued: 'Dispatch queued.',
         redispatchRefused: 'No new run was confirmed. Refresh to check the issue and its waiting reason before trying again.',
-        resetRerun: 'Reset and rerun', resetRerunHint: 'Start a new run from the latest target branch. Previous session and edits are kept; nothing is approved or published.',
-        resetRerunning: 'Waiting for reset confirmation…', resetRerunAccepted: 'Reset accepted. Check the issue status for progress.',
+        resetRerun: 'Reset and rerun', resetRerunHint: 'Start a new run from the latest target branch once this repository is free. If it is busy, the request queues. Previous session and edits are kept; nothing is approved or published.',
+        resetRerunning: 'Waiting for reset confirmation…', resetRerunAccepted: 'Reset accepted. Check the issue status for progress.', resetRerunQueued: 'Reset and rerun queued.',
+        ownerDispatchWait: 'Waiting for this repository to become free. Chronos will recheck this issue before starting.',
+        queuedNotRefreshed: 'The list could not be refreshed. Refresh to check progress; do not submit again.', queuedOffList: 'See “In progress” for the latest status.',
         baseAdvanced: 'The target branch has moved. Refresh and use Reset and rerun.',
         retryBaseAdvanced: 'The target branch has moved. This run is bound to its original version; no worktree changes were made.',
         resetWorktreeChanged: 'The worktree cannot safely move to the latest target. Existing work was preserved. Check the local branch and remote fix branch before retrying.',
@@ -129,11 +131,13 @@ window.__ModuleLoader__.load({
         decisionUnavailable: '记录未说明原因。可能尚未恢复监听，或这已不是当前版本；请刷新核对。',
         changeNote: '要求修改', answerNote: '给下一轮处理的答复', changeHint: '写下希望下一轮修改的内容。', answerHint: '回答上面的问题，以便继续处理。', sendChanges: '按此要求开始新一轮', sendAnswer: '按此答复继续处理', changeScope: '新一轮处理可能修改工作树；此操作不批准推送或合入当前候选。', changesSent: '已受理新一轮处理请求，请查看刷新后的议题状态。', changesQueued: '已排队，等本仓库空闲后自动开始。',
         decisionHint: '写下希望原会话如何处理这个议题，可包含条件或多项要求…',
-        redispatch: '重新派工', redispatchHint: '启动这个议题的处理，不会批准合入。',
-        redispatching: '正在等待派工确认…', redispatchAccepted: '重新派工已受理，请查看议题状态。',
+        redispatch: '重新派工', redispatchHint: '启动这个议题的处理；本仓库忙时，请求会排队。此操作不批准合入。',
+        redispatching: '正在等待派工确认…', redispatchAccepted: '重新派工已受理，请查看议题状态。', redispatchQueued: '重新派工已排队。',
         redispatchRefused: '未能确认新一轮派工。请刷新并查看议题状态和等待原因，再决定是否重试。',
-        resetRerun: '重置并重跑', resetRerunHint: '从最新目标分支开始新一轮，保留旧会话和改动，不会批准或发布任何内容。',
-        resetRerunning: '正在等待重置确认…', resetRerunAccepted: '重置已受理，请查看议题进展。',
+        resetRerun: '重置并重跑', resetRerunHint: '本仓库忙时，请求会排队；执行时从最新目标分支开始新一轮，保留旧会话和改动，不会批准或发布任何内容。',
+        resetRerunning: '正在等待重置确认…', resetRerunAccepted: '重置已受理，请查看议题进展。', resetRerunQueued: '重置重跑已排队。',
+        ownerDispatchWait: '等待本仓库空闲。开始前 Chronos 会重新核对议题。',
+        queuedNotRefreshed: '列表未能更新。请刷新查看进度，不要重复提交。', queuedOffList: '请在「进行中」查看最新状态。',
         baseAdvanced: '目标分支已更新。请刷新后选择「重置并重跑」。',
         retryBaseAdvanced: '目标分支已更新。本轮仍绑定旧版本，未修改工作树。',
         resetWorktreeChanged: '工作树无法安全更新到最新目标，原有工作已保留。请核对本地工作树和远端修复分支。',
@@ -450,7 +454,8 @@ window.__ModuleLoader__.load({
         return data
       }
       if (['redispatch', 'reset-rerun'].includes(payload.action)) {
-        if (data?.ok !== true || data.action !== payload.action || data.number !== payload.number) throw new Error('Invalid dispatch response')
+        if (data?.ok !== true || data.action !== payload.action || data.number !== payload.number ||
+            (data.queued !== undefined && typeof data.queued !== 'boolean')) throw new Error('Invalid dispatch response')
         return data
       }
       if (payload.action === 'issues') return issuePage(data, payload)
@@ -703,9 +708,11 @@ window.__ModuleLoader__.load({
       canRedispatch: rec.canRedispatch === true && rec.phase === 'needs-decision' && !rec.review && !rec.sessionId && attemptRevision.test(rec.revision),
       canResetRerun: rec.canResetRerun === true && ['needs-decision', 'failed'].includes(rec.phase) && !rec.review?.hasCommits && !rec.review?.approvalStage && attemptRevision.test(rec.revision) })
     const dispatchActions = {
-      redispatch: { field: 'canRedispatch', label: 'redispatch', hint: 'redispatchHint', pending: 'redispatching', accepted: 'redispatchAccepted' },
-      'reset-rerun': { field: 'canResetRerun', label: 'resetRerun', hint: 'resetRerunHint', pending: 'resetRerunning', accepted: 'resetRerunAccepted' },
+      redispatch: { field: 'canRedispatch', label: 'redispatch', hint: 'redispatchHint', pending: 'redispatching', accepted: 'redispatchAccepted', queued: 'redispatchQueued' },
+      'reset-rerun': { field: 'canResetRerun', label: 'resetRerun', hint: 'resetRerunHint', pending: 'resetRerunning', accepted: 'resetRerunAccepted', queued: 'resetRerunQueued' },
     }
+    const ownerDispatchQueued = rec => rec.phase === 'queued' &&
+      (rec.queuedDispatchAction === 'redispatch' || rec.queuedDispatchAction === 'reset-rerun')
     function reconcileRemote(current, records, repo) {
       if (!current) return null
       const rec = records.find(r => (r.repo ?? repo) === current.row.repo && r.number === current.row.number)
@@ -803,9 +810,12 @@ window.__ModuleLoader__.load({
         failed && h('p', { className: 'dc-alert', role: 'alert' }, t('openSessionFailed')))
     }
 
-    function IssueActionStatus({ statuses, t }) {
+    function IssueActionStatus({ statuses, t, offList }) {
       const messages = alert => statuses.filter(status => !!status.alert === alert)
-        .map(status => `${cardKey(status.row)} — ${t(status.key)}`).join('\n')
+        .map(status => {
+          const hint = status.queuedDispatch && (status.refreshFailed ? 'queuedNotRefreshed' : offList && 'queuedOffList')
+          return `${cardKey(status.row)} — ${t(status.key)}${hint ? ` ${t(hint)}` : ''}`
+        }).join('\n')
       return h('div', { className: 'dc-action-status' },
         h('p', { className: 'dc-status', role: 'status' }, messages(false)),
         h('p', { className: 'dc-alert', role: 'alert' }, messages(true)))
@@ -828,16 +838,17 @@ window.__ModuleLoader__.load({
         const remoteOnly = !localOnly && (remote || r?.remoteCandidate === true)
         const primaryReason = r?.reasons.find(recordedText) || rec.reason || ''
         const feature = !remoteOnly && isFeatureReview(row, rec.attentionKind)
-        const waiting = row.phase === 'queued' && rec.dispatchWait
+        const ownerQueued = ownerDispatchQueued(rec), waiting = !ownerQueued && row.phase === 'queued' && rec.dispatchWait
         return h('li', { key: localBinding(row), className: 'dc-card dc-issue-card' },
           h('div', { className: 'dc-identity' }, h('span', null, `${row.repo} · #${row.number}`),
-            h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(waiting ? 'dispatchWaiting' : issuePhaseKey(row.phase, rec.solverWait, rec.attentionKind)))),
+            h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(ownerQueued ? 'phaseQueued' : waiting ? 'dispatchWaiting' : issuePhaseKey(row.phase, rec.solverWait, rec.attentionKind)))),
           h('h2', null, rec.title || t('untitled')),
           h(IssueActionStatus, { statuses: action ? [action] : [], t }),
           h(WorkflowSummary, { summary: rec.workflowSummary, readOnly: watcherHandover || !!row.unavailableReason, t }),
+          ownerQueued && h('p', { className: 'dc-caption' }, t('ownerDispatchWait')),
           waiting && h('p', { className: 'dc-caption' }, t(waiting === 'checking' ? 'dispatchChecking' : (waiting === 'git_read_unavailable' || modeReasons.has(waiting)) ? waiting : 'probe_failed')),
           feature ? h(FunctionalChange, { row, kind: rec.attentionKind, waitingReason: primaryReason, t })
-            : primaryReason && h('p', { className: 'dc-caption' }, primaryReason),
+            : !ownerQueued && primaryReason && h('p', { className: 'dc-caption' }, primaryReason),
           !watcherHandover && (restart ? h('div', { className: 'dc-controls' },
             h(Button, { primary: true, disabled: disabled || (dispatch !== 'reset-rerun' && !!draft), onClick: () => controls.dispatch(row, dispatch),
               'aria-describedby': `chronos-${dispatch}-${row.revision}` }, t(restart.label)),
@@ -955,11 +966,17 @@ window.__ModuleLoader__.load({
         const ctl = new AbortController(), read = { ctl, interactive }; pending.current = read
         const completed = actionState.current
         const settleActions = records => {
-          const shown = records && new Set(records.map(rec => cardKey(issueRow(rec, repo))))
+          const shown = records && new Map(records.map(rec => [cardKey(issueRow(rec, repo)), rec]))
           let next = actionState.current
           for (const [key, status] of Object.entries(completed)) {
             if (status !== next[key]) continue // A read started before a response cannot clear it.
-            if (status.accepted && status.needsRefresh) {
+            if (status.queuedDispatch) {
+              const rec = shown?.get(key)
+              if (rec && (!ownerDispatchQueued(rec) || rec.queuedDispatchAction !== status.queuedDispatch || rec.revision !== status.row.revision)) {
+                next = { ...next }; delete next[key]
+              } else if (shown && status.needsRefresh) next = { ...next, [key]: { ...status, needsRefresh: false, refreshFailed: false } }
+              else if (!shown && status.needsRefresh && !status.refreshFailed) next = { ...next, [key]: { ...status, refreshFailed: true } }
+            } else if (status.accepted && status.needsRefresh) {
               if (shown) next = { ...next, [key]: { ...status, key: status.accepted, needsRefresh: false } }
               else if (status.key !== 'acceptedNotRefreshed') next = { ...next, [key]: { ...status, key: 'acceptedNotRefreshed' } }
             }
@@ -1036,15 +1053,19 @@ window.__ModuleLoader__.load({
         if (navigation.current?.issue === key) cancelNavigation()
         editDraft(row, note)
       }
-      const run = async (row, action, send, accepted, { note, view } = {}) => {
+      const run = async (row, action, send, accepted, { note, view, dispatch } = {}) => {
         const key = cardKey(row), ctl = new AbortController()
+        let queuedDispatch
         writes.current.set(key, ctl)
         if (navigation.current?.issue === key) cancelNavigation()
         const feedback = (keyValue, extra) => updateActions({ ...actionState.current, [key]: { row, key: keyValue, ...extra } })
         feedback(action, { pending: true })
         try {
           const response = await send(ctl.signal)
-          if (response?.queued === true) accepted = 'changesQueued'
+          if (response?.queued === true) {
+            queuedDispatch = dispatch
+            accepted = dispatch ? dispatchActions[dispatch].queued : 'changesQueued'
+          }
         } catch (err) {
           if (!ctl.signal.aborted) {
             if (note !== undefined && !draftState.current[issueDraftKey(row)]) editDraft(row, note)
@@ -1058,7 +1079,7 @@ window.__ModuleLoader__.load({
         }
         if (ctl.signal.aborted) return
         if (note !== undefined) { editDraft(row, ''); remoteReview.clear(row) }
-        feedback(accepted, { accepted, needsRefresh: true })
+        feedback(accepted, { accepted, queuedDispatch, needsRefresh: true })
         await load(page.current, 'action')
       }
       const submit = (row, note, view) => {
@@ -1074,7 +1095,7 @@ window.__ModuleLoader__.load({
       const dispatch = (row, action) => {
         const current = currentDecision(row), restart = dispatchActions[action]
         if (!current?.[restart.field] || locked(cardKey(row)) || (action !== 'reset-rerun' && draftState.current[issueDraftKey(row)])) return
-        void run(current, restart.pending, signal => repositories.dispatch(action, current, signal), restart.accepted)
+        void run(current, restart.pending, signal => repositories.dispatch(action, current, signal), restart.accepted, { dispatch: action })
       }
       const approve = row => {
         const current = currentDecision(row)
@@ -1086,7 +1107,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dc-trail' }, h(Button, { onClick: () => { if (confirmLeave()) back() } }, '← ', t('backToRepos')), h('span', { 'aria-hidden': true }, '/'), repo ?? t('scopeAll')),
         h('div', { className: 'dc-issue-toolbar' }, h('h1', { ref: heading, tabIndex: -1 }, t(group?.label ?? 'issueHistory')),
           h(Button, { disabled: busy, onClick: () => load(page.current, 'refresh') }, t('refresh'))),
-        h(IssueActionStatus, { statuses: Object.values(actions).filter(status => !visible.has(cardKey(status.row))), t }),
+        h(IssueActionStatus, { statuses: Object.values(actions).filter(status => !visible.has(cardKey(status.row))), t, offList: true }),
         busy && h('p', { role: 'status' }, t('loadingReviews')), error && h('p', { className: 'dc-alert', role: 'alert' }, t(error)),
         data?.watcherWaitingForPrevious === true && h('p', { className: 'dc-status', role: 'status' }, t('watcherHandover')),
         data && h(IssueRecords, { records: data.records, repo, repositories, t, openSession: openSession && openOriginalSession,

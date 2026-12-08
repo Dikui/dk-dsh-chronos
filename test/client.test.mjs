@@ -79,7 +79,7 @@ function componentHost() {
 }
 
 // Drive the main slot, the card’s controlled textarea and its actual form without a DOM.
-async function issueCard(overrides = {}, reply = () => ({}), services = {}, issuePage = (record, page) => ({json:{repo:entry.repo,page,pageCount:1,records:[record]}}), filtered = false) {
+async function issueCard(overrides = {}, reply = () => ({}), services = {}, issuePage = (record, page) => ({json:{repo:entry.repo,page,pageCount:1,records:[record]}}), filtered = false, locale = 'en') {
   const ui = componentHost(), scope = { repo:entry.repo, number:3, revision:'11111111-1111-4111-8111-111111111111' }
   const review = { phase:'needs-decision', summary:'', reasons:[], target:'main', headSha:'a'.repeat(40), hasCommits:true,
     canRemote:true, canInstruct:true, canDiff:true, agentTest:'unknown', verification:'not-run', verificationSha:'', ...overrides }
@@ -89,7 +89,7 @@ async function issueCard(overrides = {}, reply = () => ({}), services = {}, issu
   const m = mount(p => p.action === 'list' ? {json:list} : p.action === 'issues'
     ? issuePage(record, p.page)
     : reply(p), true, ui.react, services)
-  const t = (key, args = {}) => m.messages.en[key].replace(/\{(\w+)\}/g, (_, name) => args[name])
+  const t = (key, args = {}) => m.messages[locale][key].replace(/\{(\w+)\}/g, (_, name) => args[name])
   let nodes
   const render = async () => { nodes = await ui.render(m.components.get('main'), { ...m.slots.get('main').inject(), t }) }
   const buttons = label => nodes.filter(n => n.type === 'button' &&
@@ -435,6 +435,59 @@ test('redispatch from the blocked filter keeps confirmation when the card leaves
   assert.match(card.message('status'), /Dispatch accepted/)
   assert.equal(card.button('Dispatch again'),undefined)
   assert.deepEqual(card.requests.slice(-2),[{action:'redispatch',...card.scope},{action:'issues',repo:null,phases,attention:'held',page:1}])
+})
+
+for (const [action,label,locale,badge,receipt,wait,destination] of [
+  ['redispatch','Dispatch again','en','Queued',/Dispatch queued/,/Waiting for this repository to become free/,/In progress/],
+  ['reset-rerun','重置并重跑','zh','排队中',/重置重跑已排队/,/等待本仓库空闲/,/进行中/],
+]) test(`a queued ${action} stays confirmed after refresh fails and the issue leaves the blocked filter`, async () => {
+  let submitted = false, failedRead = false
+  const card = await issueCard({}, request => {
+    submitted = true
+    return {json:{...accepted(request).json,queued:true}}
+  }, {}, (record,page) => {
+    const {json} = redispatchPage(record,page,action === 'redispatch' ? true : undefined)
+    if (submitted && !failedRead) { failedRead = true; return {status:503} }
+    return {json:{...json,repo:null,phases:['awaiting-approval','needs-decision','failed'],attention:'held',
+      records:submitted ? [] : json.records.map(row => ({...row,attentionKind:'blocked',canResetRerun:action === 'reset-rerun'}))}}
+  }, true, locale)
+  assert.match(card.visible(), locale === 'en' ? /request queues/ : /请求会排队/)
+  await card.click(label)
+  assert.match(card.message('status'), receipt)
+  assert.ok(card.message('status').includes(card.t('queuedNotRefreshed')))
+  assert.equal(card.button(label).disabled, true)
+  await card.click(card.t('refresh'))
+  assert.match(card.message('status'), /acme\/example#3/)
+  assert.match(card.message('status'), receipt)
+  assert.match(card.message('status'), destination)
+  assert.equal(card.button(label), undefined)
+  assert.equal(card.requests.filter(p => p.action === action).length, 1)
+
+  // Opening the list again has no local receipt; only the persisted status is available.
+  const reopened = await issueCard({}, undefined, {}, (record,page) => {
+    const {review,...row} = record
+    return {json:{repo:entry.repo,page,pageCount:1,records:[{...row,phase:'queued',queuedDispatchAction:action}]}}
+  }, false, locale)
+  assert.ok(reopened.visible().includes(badge))
+  assert.match(reopened.visible(), wait)
+  assert.equal(reopened.button(label), undefined)
+})
+
+test('a queue receipt stops describing a wait once the card shows a newer outcome', async () => {
+  let next
+  const card = await issueCard({}, request => {
+    next = 'queued'
+    return {json:{...accepted(request).json,queued:true}}
+  }, {}, (record,page) => {
+    const {json} = redispatchPage(record,page,true), [row] = json.records
+    return {json:{...json,records:[next ? {...row,canRedispatch:undefined,phase:next,
+      ...(next === 'queued' ? {queuedDispatchAction:'redispatch'} : {attentionKind:'blocked',reason:'Repository settings changed.'})} : row]}}
+  })
+  await card.click('Dispatch again')
+  assert.match(card.visible(), /Queued.*Waiting for this repository to become free/)
+  next = 'needs-decision'; await card.click(card.t('refresh'))
+  assert.match(card.visible(), /Blocked.*Repository settings changed/)
+  assert.doesNotMatch(card.visible(), /Dispatch queued|Waiting for this repository to become free/)
 })
 
 // small/regression — owners reported that one action locks the entire blocked/held list.
