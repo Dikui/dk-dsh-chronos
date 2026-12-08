@@ -32,6 +32,10 @@ window.__ModuleLoader__.load({
         redispatch: 'Dispatch again', redispatchHint: 'Starts work on this issue. This does not approve a merge.',
         redispatching: 'Checking and dispatching the issue…', redispatchAccepted: 'Dispatch accepted. Check the issue status for progress.',
         redispatchRefused: 'No new run was confirmed. Refresh to check the issue and its waiting reason before trying again.',
+        rerunFailed: 'Run this issue again', rerunFailedHint: 'Uncommitted work from the failed run is stashed first, so the next run starts clean.',
+        rerunFailedConfirm: 'Run this issue again? Uncommitted changes left by the failed run will be saved to git stash (recover them with "git stash list"), then a new run starts.',
+        rerunFailedNote: 'Fix the problems reported by the previous run, then submit a new candidate.',
+        stashKept: 'Work left by the failed run is kept as {ref} (see git stash list).',
         title: 'Chronos', repositories: 'Repositories', intro: 'Routine fixes run automatically within repository policy. Only major decisions appear in the review queue.',
         add: 'Add repository', edit: 'Edit settings', pause: 'Pause', enable: 'Enable', remove: 'Remove', refresh: 'Refresh', cancel: 'Cancel', backToRepos: 'Back to repositories', save: 'Save changes',
         executionMode: 'Task execution mode', standardMode: 'Standard', ptcMode: 'PTC', minimalMode: 'Minimal', creatorMode: 'Creator', saveMode: 'Save mode', modeSaved: 'Task execution mode saved.',
@@ -109,6 +113,10 @@ window.__ModuleLoader__.load({
         redispatch: '重新派工', redispatchHint: '启动这个议题的处理，不会批准合入。',
         redispatching: '正在核对议题并派工…', redispatchAccepted: '重新派工已受理，请查看议题状态。',
         redispatchRefused: '未能确认新一轮派工。请刷新并查看议题状态和等待原因，再决定是否重试。',
+        rerunFailed: '重新执行此议题', rerunFailedHint: '会先暂存失败轮留下的未提交改动，再在干净的工作树上开始新一轮。',
+        rerunFailedConfirm: '重新执行此议题？失败轮留下的未提交改动会先保存到 git stash（可用 "git stash list" 找回），然后开始新一轮。',
+        rerunFailedNote: '修复上一轮报告的问题后，重新提交候选。',
+        stashKept: '失败轮留下的工作已暂存为 {ref}（见 git stash list）。',
         title: 'Chronos 议题自愈', repositories: '仓库', intro: '普通修复按仓库策略自动处理。只有需要你决定的重大改动才列入待审核。',
         add: '添加仓库', edit: '编辑配置', pause: '暂停', enable: '启用', remove: '移除', refresh: '刷新', cancel: '取消', backToRepos: '返回仓库列表', save: '保存更改',
         executionMode: '任务执行模式', standardMode: '标准', ptcMode: 'PTC', minimalMode: '极简', creatorMode: '创造', saveMode: '保存模式', modeSaved: '任务执行模式已保存。',
@@ -746,6 +754,11 @@ window.__ModuleLoader__.load({
               'aria-describedby': `chronos-redispatch-${row.revision}` }, t('redispatch')),
             h('small', { id: `chronos-redispatch-${row.revision}`, className: 'dc-caption' }, t('redispatchHint')))
             : !decision && !changesOnly && !r?.canInstruct && (feature || row.unavailableReason) && h(NoLocalDecision, { row, t })),
+          !watcherHandover && row.phase === 'failed' && changesOnly && h('div', { className: 'dc-controls' },
+            h(Button, { disabled: disabled || controls.blocked, onClick: () => controls.rerun(row),
+              'aria-describedby': `chronos-rerun-${row.revision}` }, t('rerunFailed')),
+            h('small', { id: `chronos-rerun-${row.revision}`, className: 'dc-caption' }, t('rerunFailedHint'))),
+          rec.solverStash && h('p', { className: 'dc-caption' }, t('stashKept', { ref: rec.solverStash.ref })),
           decision && h(ApprovalDecision, { row, t, disabled: disabled || controls.blocked || !!draft?.note || !!saved, approve: () => controls.approve(row) }),
           !localOnly && r?.canRemote && h(RemoteReview, { row, t, view: remote, disabled: disabled || controls.blocked,
             open: controls.openRemote, collapse: controls.collapse, returnLocal: controls.returnLocal }),
@@ -903,6 +916,10 @@ window.__ModuleLoader__.load({
           }
         } finally { if (intent.current === ctl) { intent.current = null; if (!ctl.signal.aborted) setSending(false) } }
       }
+      const rerun = row => {
+        if (!window.confirm(t('rerunFailedConfirm'))) return
+        submit(row, t('rerunFailedNote'))
+      }
       const decide = async (row, approve) => {
         const current = currentDecision(row)
         if (intent.current || blocked || busy || draft || !current || (approve ? !pageApprovable(current) || saved[noteKey(row)] || !remoteReview.matches(row, undefined) : !current.canRedispatch)) return
@@ -947,7 +964,7 @@ window.__ModuleLoader__.load({
         data?.watcherWaitingForPrevious === true && h('p', { className: 'dc-status', role: 'status' }, t('watcherHandover')),
         data && h(IssueRecords, { records: data.records, repo, repositories, t, openSession: openSession && openOriginalSession,
           sessionOpening, sessionError, history, toggleHistory, watcherHandover: data.watcherWaitingForPrevious === true, filtered: !!group,
-          draft, saved, discard, submit, redispatch: row => decide(row, false), approve: row => decide(row, true), change, disabled: busy || sending, blocked, noInteractive,
+          draft, saved, discard, submit, rerun, redispatch: row => decide(row, false), approve: row => decide(row, true), change, disabled: busy || sending, blocked, noInteractive,
           remote, openRemote: remoteReview.open, collapse: remoteReview.collapse, returnLocal: remoteReview.returnLocal }),
         h(UnsentNotes, { t, notes: saved, editable: new Set(data?.records.map(rec => issueRow(rec, repo)).filter(editableNote).map(noteKey)) }),
         data?.pageCount > 1 && h('div', { className: 'dc-controls dc-pager' },
