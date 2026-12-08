@@ -1,0 +1,131 @@
+// Medium/spec and regression: new native rounds investigate and correct their own drafts without redispatch.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createPstackHostBackend } from '../lib/pstack-host-backend.js'
+
+const modelSelection = {provider:'offline',model:'fixture'}
+const candidate = {status:'candidate_ready',summary:'Fixed display',classification:'bug',publicApiChanged:false,
+  reproduction:{status:'reproduced',detail:'Display showed the wrong result.'},acceptanceEvidence:['Small input displays correctly.','Large input displays correctly.']}
+const git = (cwd,...args) => execFileSync('git',args,{cwd,encoding:'utf8',stdio:'pipe'}).trim()
+function fixture(t, respond, {workflowVersion='simple-v1', ...overrides} = {}) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(),'chronos-self-verify-')))
+  t.after(()=>rmSync(root,{recursive:true,force:true}))
+  const checkout = join(root,'repo'), worktree = join(root,'issue-1')
+  git(root,'init','-b','main',checkout); writeFileSync(join(checkout,'result.txt'),'before')
+  git(checkout,'add','result.txt'); git(checkout,'-c','user.name=Fixture','-c','user.email=fixture-noreply@example.invalid','commit','-m','seed')
+  git(checkout,'worktree','add','-b','issue-1',worktree)
+  const baseSha = git(checkout,'rev-parse','HEAD'), roles = [], feedback = []
+  const task = {issue:{repo:'example/project',number:1,title:'Display problem',body:''},plan:'Investigate',
+    acceptance:['Small input works','Large input works'],checks:[],review:'downstream',deadlineMs:Date.now()+30000,modelSelection,
+    target:{checkout,worktree,baseSha,startHeadSha:baseSha,branch:'issue-1',baseBranch:'main'},...overrides}
+  const solverTask = {protocol:'issue-solver/v1',op:'start',runId:'fixture',task}
+  const row = {solverTask}
+  // Stand-in for one authenticated Host session; only the adapter can report reads/writes, not draft JSON.
+  const backend = createPstackHostBackend({async run({role,prompt,onSession,onExecution,onDraft}) {
+    roles.push(role)
+    const sessionRef = `session-00000000-0000-4000-8000-${String(roles.length).padStart(12,'0')}`
+    onSession({role,sessionRef}); if (role==='writer') onExecution({sessionRef,confirmedModel:modelSelection})
+    const paths = new Set(); let message = prompt
+    for(let turn=1;turn<=5;turn++) {
+      const write = text => {writeFileSync(join(worktree,'result.txt'),text); paths.add('result.txt')}
+      const {value,inspected=true} = respond({role,turn,message,worktree,write})
+      const answer = {sessionRef,text:typeof value==='string'?value:JSON.stringify(value),paths,inspected}
+      message = await onDraft?.(answer)
+      if (!message) return answer
+      feedback.push(message)
+    }
+    throw Error('unbounded feedback')
+  }},Date.now)
+  return {row,roles,feedback,baseSha,worktree, async run() {
+    await backend.invoke(solverTask,{read:()=>row,write:patch=>Object.assign(row,patch),writable:true,workflowVersion})
+    await backend.onIdle(); return row.solverHostSnapshot.result
+  }}
+}
+
+test('a clarification on an empty issue leads to investigation on the same writer, not an owner decision', async t => {
+  const s = fixture(t, ({turn}) => turn===1 ? {inspected:false,value:{status:'needs_input',summary:'No details',question:'Which file?'}}
+    : {value:{status:'no_change',reason:'already_satisfied',summary:'Display already handles empty input',evidence:'Existing fixture expects an empty result.'}})
+  assert.equal((await s.run()).status,'no_change'); assert.deepEqual(s.roles,['writer']); assert.match(s.feedback[0],/chronos_read/)
+})
+
+test('a failed frozen check can be repaired by the original writer; receipts bind only the corrected HEAD', {skip:process.platform!=='darwin'}, async t => {
+  const s = fixture(t, ({turn,write,worktree}) => {
+    if (turn===2) assert.equal(readFileSync(join(worktree,'result.txt'),'utf8'),'still wrong')
+    write(turn===1 ? 'still wrong' : 'correct'); return {value:candidate}
+  },{checks:[{id:'display',argv:['/usr/bin/grep','-qx','correct','result.txt']}]})
+  const r = await s.run(); assert.equal(r.status,'candidate_ready',JSON.stringify(r))
+  assert.match(s.feedback[0],/display/); assert.deepEqual(s.roles,['writer'])
+  assert.equal(r.checks.length,1); assert.equal(r.checks[0].exitCode,0); assert.equal(r.checks[0].headSha,r.headSha)
+  assert.equal(git(s.worktree,'rev-parse','HEAD'),r.headSha)
+})
+
+test('an independent blocking finding returns to the same writer and requires a new independent review', async t => {
+  let reviews = 0
+  const s = fixture(t, ({role,turn,write}) => {
+    if (role==='reviewer') return {value:++reviews === 1 ? {status:'blocked',detail:'Empty input is still wrong.'} : {status:'passed',detail:'Empty input is now handled.'}}
+    write(turn===1 ? 'small input' : 'small and empty input'); return {value:candidate}
+  },{review:'solver'})
+  const r = await s.run(); assert.equal(r.status,'candidate_ready',JSON.stringify(r))
+  assert.match(s.feedback[0],/Empty input is still wrong/); assert.deepEqual(s.roles,['writer','reviewer','reviewer'])
+  assert.equal(r.review.headSha,r.headSha); assert.equal(r.review.reviewerRef,s.row.solverHostReviewer)
+  assert.equal(git(s.worktree,'show',`${r.headSha}:result.txt`),'small and empty input')
+})
+
+// A repeated defect cannot be mistaken for Host unavailability, an approved decision, or successful no-change.
+for (const [label, value, expected] of [
+  ['bad evidence count',{...candidate,acceptanceEvidence:[]},/acceptanceEvidence.*2.*0/],
+  ['invalid JSON','no evidence yet',/JSON object/],
+  ['forged verification receipt',{...candidate,checks:[]},/unexpected field.*checks/],
+  ['ordinary clarification',{status:'needs_input',summary:'Opening failed',question:'Which file?'},/Opening failed/],
+  ['unreproduced report',{status:'no_change',reason:'cannot_reproduce',summary:'Display could not start',evidence:'Fixture data is absent'},/Fixture data is absent/],
+  ['unknown public impact',{...candidate,publicApiChanged:null},/契约/],
+]) test(`an unresolved ${label} ends in a specific verification block, without redispatch`, async t => {
+  const s=fixture(t,()=>({value})); const r=await s.run()
+  assert.equal(r.code,'review_blocked'); assert.match(r.summary,expected); assert.equal(r.retryable,false)
+  assert.equal(s.feedback.length,2); assert.deepEqual(s.roles,['writer']); assert.equal(s.row.solverHostDecisionImpact,null)
+  assert.equal(git(s.worktree,'rev-parse','HEAD'),s.baseSha)
+})
+
+test('an empty or unreadable repository can report its observed blocker without pretending a source read succeeded', async t=>{
+  const s=fixture(t,()=>({inspected:false,value:{status:'blocked',detail:'No readable files listed; the source tree for this build is missing.'}}))
+  const r=await s.run(); assert.equal(r.code,'review_blocked'); assert.match(r.summary,/source tree for this build is missing/)
+  assert.equal(s.row.solverHostDecisionImpact,null)
+})
+
+test('a verified public-contract decision remains private and does not become a candidate', async t=>{
+  const s=fixture(t,()=>({value:{status:'needs_input',summary:'Confirmed incompatible formats',question:'Change export compatibility?',decisionImpact:'public-contract'}}))
+  assert.deepEqual(await s.run(),{status:'needs_input',summary:'Confirmed incompatible formats',question:'Change export compatibility?'})
+  assert.equal(s.row.solverHostDecisionImpact,'public-contract'); assert.deepEqual(s.feedback,[])
+})
+
+test('unversioned native rounds retain one-shot v1 acceptance semantics', async t=>{
+  const s=fixture(t,()=>({value:{...candidate,acceptanceEvidence:[]}}),{workflowVersion:null})
+  assert.equal((await s.run()).code,'session_unavailable'); assert.deepEqual(s.feedback,[]); assert.deepEqual(s.roles,['writer'])
+})
+
+test('an unchanged rejected candidate cannot shop the same HEAD to a fresh reviewer', async t=>{
+  let reviews=0
+  const s=fixture(t,({turn,role,write})=>{
+    if(role==='reviewer') return {value:++reviews===1 ? {status:'blocked',detail:'Missing guard on empty input.'} : {status:'passed',detail:'No issue found.'}}
+    if(turn===1) write('still broken')
+    return {value:candidate}
+  },{review:'solver'})
+  const r=await s.run(); assert.equal(r.code,'review_blocked'); assert.match(r.summary,/Missing guard/)
+  assert.deepEqual(s.roles,['writer','reviewer'])
+})
+
+test('a writer corrects an acceptance-count mismatch on its original worktree before sealing the candidate', async t => {
+  const s = fixture(t, ({turn,write,worktree}) => {
+    if (turn===1) {write('after'); return {value:{...candidate,acceptanceEvidence:['Only the first item']}}}
+    assert.equal(readFileSync(join(worktree,'result.txt'),'utf8'),'after')
+    assert.equal(git(worktree,'rev-parse','HEAD'),s.baseSha)
+    return {value:candidate}
+  })
+  const result = await s.run()
+  assert.equal(result.status,'candidate_ready',JSON.stringify(result)); assert.deepEqual(result.acceptanceEvidence,candidate.acceptanceEvidence)
+  assert.deepEqual(s.roles,['writer']); assert.match(s.feedback[0],/acceptanceEvidence.*2.*1/)
+})
