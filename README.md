@@ -93,9 +93,9 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 
 **已有仓库升级**：没有指定模型的仓库会停止领取任务，不会继承当前对话或全局的默认模型。旧配置的启用开关不变：若原来已启用，保存有效模型后就会恢复监听；想稍后再运行，请先暂停。修改模型用于之后的处理；不会切换已在运行的会话，也不会自动重试先前失败的 issue。
 
-**目录可见 ≠ 后台可调用**：列表来自当前 DSH，后台任务使用仓库的 `sessionProfile`。若该 profile 缺少所选服务商、模型或凭据，请配置后台环境，或回到仓库设置改选可用模型，再从本机卡片核对可用操作。Chronos 不复制桌面端凭据，不替换成其他路由。右侧「Chronos 议题」会区分本次指定的模型和后台已确认的模型；确认路由不等于首个模型请求成功。
+**旧 CLI 任务：目录可见 ≠ 后台可调用。** 列表来自当前 DSH，旧 CLI 后台任务使用仓库的 `sessionProfile`。若该 profile 缺少所选服务商、模型或凭据，请配置后台环境，或回到仓库设置改选可用模型，再从本机卡片核对可用操作。Chronos 不复制桌面端凭据，不替换成其他路由。右侧「Chronos 议题」会区分本次指定的模型和后台已确认的模型；确认路由不等于首个模型请求成功。
 
-在已验证的 DSH `0.2.2-rc.5` 上，每个任务从所选 headless profile 的配置创建独立临时 profile，不改共享默认模型。CLI 结束后回收该临时目录；会话仍保留，可在本机支持续接的卡片中恢复。任务不用另一个模型生成会话标题。自定义 profile 若依赖其目录内的相对资源，请先用临时仓库验证；不能确认所选模型时，Chronos 不会放行任务使用默认模型。
+在已验证的 DSH `0.2.2-rc.5` 上，旧 CLI 任务从所选 headless profile 的配置创建独立临时 profile，不改共享默认模型。CLI 结束后回收该临时目录；会话仍保留，可在本机支持续接的卡片中恢复。任务不用另一个模型生成会话标题。自定义 profile 若依赖其目录内的相对资源，请先用临时仓库验证；不能确认所选模型时，Chronos 不会放行任务使用默认模型。
 
 ## 在原仓库会话里处理议题
 
@@ -120,7 +120,8 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 | `pollIntervalSec` | 120 | 最小 10 |
 | `concurrency` | 1 | 同时处理的 issue 数 |
 | `dshCommand` | `dsh` | 插件在桌面 App 里运行时 PATH 可能找不到 dsh，建议填绝对路径，例如 `/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh` |
-| `sessionBackend` | `cli` | 默认沿用独立 CLI；`host` 要求原仓库归属及独立沙箱，当前不支持，会停止监听 |
+| `executionMode` | 标准原生模式（显式外部执行器除外） | 通过 Chronos 的「任务执行模式」设置；只影响新任务 |
+| `sessionBackend` | `cli` | 仅旧 CLI 配置；不要为新原生模式设置 `host`，旧版原仓库归组不受支持 |
 | `sessionProfile` | `headless` | 使用受信任的 headless profile，需提供所用技能；不能选 desktop/web 等交互 profile |
 | `permissionMode` | `workspace-write` | 仅允许 `workspace-write` 或 `read-only`；需要写修复时请选前者 |
 | `startFrom` | `now` | `now`：首次启动只处理之后新开的 issue；`all-open`：处理所有打开的 issue |
