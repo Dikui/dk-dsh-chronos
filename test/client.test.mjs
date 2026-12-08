@@ -149,6 +149,60 @@ const accepted = ({ action, number }) => ({ json:{ok:true,action,number} })
 const pins = {headSha:'a'.repeat(40),baseSha:'b'.repeat(40)}
 const preview = {...pins,baseBranch:'main',branch:'fix/issue-3',commitsAhead:1,text:'+actual',truncated:false}
 
+// small/spec — the live workflow card reports the current attempt, not a simulated history.
+const workflow = (state, facts = {}) => ({ state, attempt:null, candidateSha:'', verification:'not-run', target:'main', mergedSha:'', approved:false, ...facts })
+const issueProjection = fields => (rec,page) => ({json:{repo:entry.repo,page,pageCount:1,records:[{...rec,...fields}]}})
+test('a verifying issue names the current attempt, candidate and target without claiming a merge', async () => {
+  const card = await issueCard({}, undefined, {}, issueProjection({phase:'working',review:undefined,updatedAt:'missing time',
+    workflowSummary:workflow('verifying',{attempt:2,candidateSha:pins.headSha,target:'main'})}))
+  const text = card.visible()
+  for (const fact of ['Verification','No decision needed now','Run 2','Candidate commit',pins.headSha.slice(0,12),
+    'Independent verification','Not confirmed','main','Merge not confirmed']) assert.ok(text.includes(fact), fact)
+  assert.doesNotMatch(text, /Run 1|Invalid Date|Approve publication|Passed|Merged commit/)
+})
+
+// small/spec — a refreshed card is a single snapshot; no old candidate, approval or receipt carries over.
+test('the live issue replaces its run evidence as the next step changes', async () => {
+  const stages = [
+    ['queued','queued','Queued','No decision needed now'],
+    ['working','working','Processing','No decision needed now'],
+    ['needs-decision','review','Major change','Your decision is needed'],
+    ['working','verifying','Verification','Approval recorded for this candidate'],
+    ['failed','blocked','Technical blocker','Approval cannot bypass this blocker'],
+    ['needs-decision','policy','Repository policy hold','Check the repository policy'],
+    ['needs-decision','reconciling','Checking remote merge','Merge not confirmed'],
+    ['done','merged','Merge confirmed','No decision needed now'],
+    ['done','no-change','No change needed','No decision needed now'],
+  ]
+  let row
+  const page = (record,p) => issueProjection(row)(record,p)
+  const card = await issueCard({}, undefined, {}, page)
+  for (const [phase,state,title,next] of stages) {
+    const facts = ['verifying','blocked','merged'].includes(state) ? {candidateSha:pins.headSha,
+      verification:state === 'blocked' ? 'failed' : 'passed',approved:state === 'verifying'} : {}
+    row = {phase,review:undefined,workflowSummary:workflow(state,{...facts,...(state === 'merged' && {mergedSha:'c'.repeat(40)})})}
+    await card.tick()
+    for (const value of [title,next]) assert.ok(card.visible().includes(value), `${state}: ${value}`)
+    assert.equal(card.visible().includes(pins.headSha.slice(0,12)), !!facts.candidateSha, state)
+    assert.equal(card.visible().includes('Independent verification Passed'), facts.verification === 'passed', state)
+    assert.equal(card.visible().includes('Independent verification Failed'), facts.verification === 'failed', state)
+    assert.equal(card.visible().includes('Approval recorded for this candidate'), facts.approved === true, state)
+    assert.equal(card.visible().includes('c'.repeat(12)), state === 'merged', state)
+    assert.equal(card.button(card.t('approvePublishMerge')), undefined, 'a workflow summary never grants approval')
+  }
+})
+
+// small/regression — the authority to act is not implied by the recorded stage (paused or stale rows stay read-only).
+test('a paused major review names the local limit instead of calling for an unavailable decision', async () => {
+  const card = await issueCard({phase:'awaiting-approval',hasCommits:false,headSha:'',canDiff:false,canInstruct:false,canRemote:false,unavailableReason:'stopped'},
+    undefined,{},issueProjection({attentionKind:'major',workflowSummary:workflow('review')}))
+  assert.match(card.visible(),/Major change\s*·\s*Read-only.*No local decision is available/)
+  assert.match(card.visible(),/Monitoring is paused or stopped/)
+  assert.doesNotMatch(card.visible(),/Your decision is needed|Approve publication and merge/)
+  assert.doesNotMatch(card.message(),/Chronos test run Not run/, 'missing evidence is not proof of non-execution')
+  assert.equal(card.field(),undefined)
+})
+
 // small/spec — issue-solver/v1 §6: the management card reviews local commits, not a remote preview or a session.
 const solverReview = { ...pins, phase:'awaiting-approval', approvalStage:'publish', branch:'fix/issue-3',
   canInstruct:false, verification:'passed', verificationSha:pins.headSha }
@@ -177,6 +231,24 @@ test('one local decision approves publishing and merging only the displayed majo
   assert.match(card.visible(), /publish.*merge.*main/i)
   assert.equal(card.button(card.t('approvePublish')), undefined)
   button.onClick(trustedClick); button.onClick(trustedClick); await card.tick()
+  assert.deepEqual(card.requests.filter(p=>p.action.startsWith('approve-')), [{action:'approve-publish-merge',...card.scope,...pins}])
+})
+
+// small/regression — a valid old approval envelope cannot override a mismatched current snapshot.
+test('simple approval stays pinned on refresh and still permits an explicitly requested policy review', async () => {
+  const ready = {candidateSha:pins.headSha,verification:'passed'}
+  let summary = workflow('review',ready)
+  const card = await issueCard({...solverReview,approvalStage:'publish-merge'}, accepted, {}, (rec,p) => issueProjection({workflowSummary:summary})(rec,p))
+  const label = card.t('approvePublishMerge'), old = card.button(label)
+  assert.ok(old && !old.disabled)
+  for (const invalid of [workflow('blocked',ready), workflow('review',{...ready,candidateSha:'c'.repeat(40)}),
+    workflow('review',{...ready,verification:'not-run'}), workflow('review',{...ready,target:'stable'})]) {
+    summary = invalid; await card.tick(); old.onClick(trustedClick)
+    assert.equal(card.button(label), undefined, 'no approve button when evidence does not match')
+    assert.ok(!card.requests.some(p=>p.action.startsWith('approve-')), 'the old click must not send')
+  }
+  summary = workflow('policy',ready); await card.tick()
+  card.button(label).onClick(trustedClick); await card.tick()
   assert.deepEqual(card.requests.filter(p=>p.action.startsWith('approve-')), [{action:'approve-publish-merge',...card.scope,...pins}])
 })
 
@@ -536,6 +608,22 @@ test('the native right tab scopes requests to its own session and displayed revi
   const seat = slots.get('sidebar.right.pane.tab'); assert.equal(seat.key, reviewTab.id); assert.ok(reviewTab.guide[0].title())
   const { reviews } = seat.inject('session-two'); assert.equal((await reviews.list()).active[0].phase, 'working'); await reviews.instruct({ number: 17, repo: 'owner/app', revision: 'review-4', path: '/foreign' }, 'add a test')
   assert.deepEqual(requests, [{ sessionId: 'session-two', action: 'list' }, { sessionId: 'session-two', repo: 'owner/app', number: 17, revision: 'review-4', action: 'instruction', note: 'add a test' }])
+})
+
+// small/spec — the workspace tab uses the same evidence cards, including the distinct no-change terminal group.
+test('the workspace tab distinguishes active work, technical holds, confirmed merges and completed investigations', async () => {
+  const ui = componentHost(), base = {repo:entry.repo,title:'示例'}, merged = workflow('merged',{candidateSha:pins.headSha,mergedSha:pins.baseSha})
+  const m = mount(() => ({json:{tracked:true,active:[{...base,number:1,phase:'working',workflowSummary:workflow('working')}],
+    pending:[{...base,number:2,phase:'failed',attentionKind:'blocked',verification:'not-run',workflowSummary:workflow('blocked')}],
+    merged:[{...base,number:3,trigger:'auto',at:null,sha:pins.baseSha,target:'main',workflowSummary:merged}],
+    completed:[{...base,number:4,phase:'done',summary:'现有实现符合要求。',workflowSummary:workflow('no-change')}]}}),true,ui.react)
+  const slot = 'sidebar.right.pane.tab', {reviews} = m.slots.get(slot).inject('ordinary')
+  const nodes = await ui.render(m.components.get(slot),{reviews,t:key=>m.messages.zh[key]}), text = visibleText(nodes)
+  for (const value of ['无需改动 · 1','现有实现符合要求。','已合入 · 1','已确认合入','独立复验 未确认','暂不需要你决定']) assert.ok(text.includes(value),value)
+  assert.ok(nodes.some(n=>n.type === 'h3' && n.props.children.includes('技术受阻')), 'the collapsed holds group contains a technical blocker')
+  const details = nodes.filter(n=>n.type !== 'style').flatMap(n=>n.props.children.flat(Infinity)).filter(s=>typeof s === 'string').join(' ')
+  assert.doesNotMatch(details,/1970|Invalid Date|Chronos 独立复跑 未运行|独立验证通过|同意发布并合入/)
+  assert.deepEqual(m.requests.map(p=>p.action),['list'])
 })
 
 // small/spec — issue-solver/v1 §6: the sidebar has a decision, not an instruction session.
