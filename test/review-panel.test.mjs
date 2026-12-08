@@ -96,9 +96,12 @@ test('a sealed solver question can be answered in the plugin without a candidate
   const request={...act,action:'request-changes',note:'Keep the old format.'};update()
   const row=await list();assert.equal(row.canRequestChanges,true);assert.equal(row.approvalStage,undefined);assert.equal(row.solverWait,'needs-input')
   assert.equal((await f.post(request)).status,200);assert.deepEqual(f.calls[0],[act.repo,{action:'retry',revision,number:1,note:request.note},'local'])
-  update({phase:'failed',solverSnapshot:{...snapshot,result:{status:'failed',retryable:false}}})
+  update({phase:'failed',solverStash:{ref:'stash@{0}',sha:'a'.repeat(40)},solverSnapshot:{...snapshot,result:{status:'failed',retryable:false,code:'session_unavailable'}}})
+  const failedRow=await list();assert.equal(failedRow.canRequestChanges,true);assert.equal(failedRow.solverStash.ref,'stash@{0}');assert.equal((await f.post(request)).status,200)
+  assert.deepEqual(f.calls[1],[act.repo,{action:'retry',revision,number:1,note:request.note},'local'])
+  update({phase:'failed',solverSnapshot:{...snapshot,result:{status:'failed',retryable:false,code:'review_blocked'}}})
   assert.equal((await list()).canRequestChanges,undefined);assert.equal((await f.post(request)).status,409)
-  update({solverQuarantined:true});assert.equal((await f.post(request)).status,409);assert.equal(f.calls.length,1)
+  update({solverQuarantined:true});assert.equal((await f.post(request)).status,409);assert.equal(f.calls.length,2)
 })
 
 test('a stale or uncertain Pstack decision cannot acquire merge, chat, or remote authority', async t => {

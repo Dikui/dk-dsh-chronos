@@ -19,7 +19,7 @@ function mount(respond = () => { throw new Error('Registration must not access c
   vm.runInNewContext(client, {
     URL, AbortController,
     setInterval: fn => { timers.set(++timer, fn); return timer }, clearInterval: id => timers.delete(id), document: { addEventListener() {}, removeEventListener() {} },
-    window: { addEventListener() {}, removeEventListener() {}, __ModuleLoader__: { load: value => { module = value } } },
+    window: { addEventListener() {}, removeEventListener() {}, confirm: () => true, __ModuleLoader__: { load: value => { module = value } } },
     fetch: async (url, options) => {
       const payload = JSON.parse(options.body)
       assert.equal(url, payload.action === undefined ? '/api/dk-dsh-chronos/issue-session-history'
@@ -578,6 +578,20 @@ test('the session review sends sealed feedback through its local scoped action, 
   nodes.find(n=>n.type==='form').props.onSubmit({preventDefault(){}}); nodes = await render()
   assert.deepEqual(m.requests[1],{action:'request-changes',repo:entry.repo,number:3,revision,sessionId,note})
   assert.ok(nodes.some(n=>n.props.role==='status' && n.props.children.includes(t('changesSent'))))
+})
+
+test('a failed round offers an explicit rerun that stashes its leftovers first', async () => {
+  const page = (record, n) => ({ json: { repo: entry.repo, page: n, pageCount: 1,
+    records: [{ ...record, solverStash: { ref: 'stash@{0}', sha: 'a'.repeat(40) } }] } })
+  const card = await issueCard({ phase: 'failed', canRequestChanges: true, canInstruct: false, canRemote: false, canDiff: false, hasCommits: false, headSha: '' }, accepted, {}, page)
+  const visible = card.visible()
+  assert.match(visible, /Run this issue again/)
+  assert.match(visible, /stash@\{0\}/)
+  const button = card.button(card.t('rerunFailed')); assert.ok(button && !button.disabled)
+  button.onClick({ nativeEvent: { isTrusted: true } })
+  const sent = card.requests.at(-1)
+  assert.equal(sent.action, 'request-changes'); assert.equal(sent.note, card.t('rerunFailedNote'))
+  assert.equal(sent.number, 3); assert.equal(sent.revision, card.scope.revision)
 })
 
 test('read-only waiting cards name pending CI and the backend input still needed', async () => {
