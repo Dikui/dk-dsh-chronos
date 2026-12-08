@@ -27,7 +27,7 @@ function mount(respond = () => { throw new Error('Registration must not access c
       assert.equal(options.method, 'POST')
       assert.deepEqual(Object.fromEntries(new Headers(options.headers)), { 'content-type': 'application/json', 'x-dk-chronos': '1' })
       requests.push(payload)
-      const { status = 200, json } = respond(payload)
+      const { status = 200, json } = await respond(payload)
       return { ok: status < 300, status, json: async () => json }
     },
   })
@@ -92,13 +92,18 @@ async function issueCard(overrides = {}, reply = () => ({}), services = {}, issu
   const t = (key, args = {}) => m.messages.en[key].replace(/\{(\w+)\}/g, (_, name) => args[name])
   let nodes
   const render = async () => { nodes = await ui.render(m.components.get('main'), { ...m.slots.get('main').inject(), t }) }
-  const button = label => nodes.find(n => n.type === 'button' &&
-    (n.props.children.flat(Infinity).includes(label) || n.props['aria-label'] === label))?.props
-  const click = async label => { const b = button(label); assert.ok(b && !b.disabled, label); b.onClick({}); await render() }
-  const field = () => nodes.find(n => n.type === 'textarea')?.props
+  const buttons = label => nodes.filter(n => n.type === 'button' &&
+    (n.props.children.flat(Infinity).includes(label) || n.props['aria-label'] === label)).map(n => n.props)
+  const button = label => buttons(label)[0]
+  const click = async (label, index = 0) => { const b = buttons(label)[index]; assert.ok(b && !b.disabled, label); b.onClick({}); await render() }
+  const fields = () => nodes.filter(n => n.type === 'textarea').map(n => n.props)
+  const field = () => fields()[0]
   await render(); await click(filtered ? `${t('sessionListTitle', {scope:t('scopeAll'),status:t('phaseHeld')})}: 1` : t('issueHistory'))
-  return { scope, record, click, button, t, field, requests:m.requests, async tick() { m.tick(); await render() },
-    async type(note) { assert.ok(field() && !field().disabled, 'issue card must offer a writable input'); field().onChange({ target:{value:note} }); await render() },
+  return { scope, record, click, button, buttons, t, field, fields, render, requests:m.requests, async tick() { m.tick(); await render() },
+    async type(note, index = 0) {
+      const textarea = fields()[index]; assert.ok(textarea && !textarea.disabled && !textarea.readOnly, 'issue card must offer a writable input')
+      textarea.onChange({ target:{value:note} }); await render()
+    },
     submitButton: () => nodes.find(n => n.type === 'button' && n.props.type === 'submit')?.props,
     async send(repeat = false) { const form = nodes.find(n => n.type === 'form').props; form.onSubmit({preventDefault(){}}); if (repeat) form.onSubmit({preventDefault(){}}); await render() },
     visible: () => visibleText(nodes),
@@ -374,7 +379,7 @@ test('an unstarted issue offers redispatch, not approval; a double click sends o
   assert.ok(button && !button.disabled)
   assert.match(card.message(), /does not approve a merge/)
   assert.equal(card.field(),undefined)
-  button.onClick({}); button.onClick({}); await card.tick()
+  button.onClick({}); button.onClick({}); await card.render()
   assert.deepEqual(card.requests.slice(2), [{action:'redispatch',...card.scope},{action:'issues',repo:entry.repo,page:1}])
   assert.match(card.message('status'), /Dispatch accepted/)
   assert.equal(card.button('Dispatch again'),undefined)
@@ -402,6 +407,100 @@ test('redispatch from the blocked filter keeps confirmation when the card leaves
   assert.match(card.message('status'), /Dispatch accepted/)
   assert.equal(card.button('Dispatch again'),undefined)
   assert.deepEqual(card.requests.slice(-2),[{action:'redispatch',...card.scope},{action:'issues',repo:null,phases,attention:'held',page:1}])
+})
+
+// small/regression — owners reported that one action locks the entire blocked/held list.
+test('a pending redispatch leaves other blocked issues and navigation usable', async () => {
+  const phases = ['awaiting-approval','needs-decision','failed']
+  let finishFirst
+  const first = new Promise(resolve => { finishFirst = resolve }) // Fake a slow owner API response for issue #3.
+  const card = await issueCard({}, request => request.number === 3 ? first : accepted(request), {}, (record, page) => {
+    const {json} = redispatchPage(record, page, true)
+    const [row] = json.records
+    return {json:{...json,repo:null,phases,attention:'held',records:[
+      {...row,attentionKind:'blocked'}, {...row,number:4,title:'Another issue',attentionKind:'blocked'},
+    ]}}
+  }, true)
+  await card.click('Dispatch again')
+  assert.equal(card.button(card.t('refresh')).disabled, false, 'list controls must stay usable')
+  assert.equal(card.button('Dispatch again').disabled, true, 'the pending issue cannot be submitted twice')
+  assert.match(card.message('status'), /#3.*(dispatch|sending)/i, 'show which issue is being processed')
+  const other = card.buttons('Dispatch again')[1]
+  assert.ok(other && !other.disabled, 'another issue must stay actionable')
+  other.onClick({}); await card.render()
+  assert.deepEqual(card.requests.filter(p => p.action === 'redispatch').map(p => p.number), [3,4])
+  assert.match(card.message('status'), /#3.*(dispatch|sending)/i, 'finishing #4 must not clear the pending status for #3')
+  finishFirst(accepted({action:'redispatch',number:3})); await card.tick()
+  assert.equal(card.buttons('Dispatch again')[0].disabled, false)
+})
+
+// small/regression — the held filter can list identical issue numbers from different repositories.
+test('a failed submission leaves another repository’s draft and session preview usable', async () => {
+  const otherRepo = 'acme/other', phases = ['awaiting-approval','needs-decision','failed']
+  let failFirst
+  const first = new Promise(resolve => { failFirst = resolve }) // Fake a pending response from the local-owner endpoint.
+  const card = await issueCard({canRemote:false}, p => p.action === undefined
+    ? {json:{...p,sessionId:card.record.sessionId,partial:false,messages:[{role:'assistant',text:`History for ${p.repo}`}]}}
+    : p.repo === entry.repo ? first : accepted(p), {}, (record,page) => ({json:{repo:null,phases,attention:'held',page,pageCount:1,records:[
+      {...record,attentionKind:'policy'}, {...record,repo:otherRepo,title:'Other issue',attentionKind:'policy'},
+    ]}}), true)
+  await card.type('First draft'); await card.type('Other draft', 1)
+  await card.click(card.t('previewSession')); await card.click(card.t('previewSession'))
+  assert.match(card.visible(), /History for acme\/example/)
+  assert.match(card.visible(), /History for acme\/other/)
+  const descriptions = card.buttons(card.t('openSession')).map(button => button['aria-describedby'])
+  assert.equal(new Set(descriptions).size, 2)
+  await card.send()
+  assert.equal(card.field().disabled, true)
+  assert.equal(card.fields()[1].disabled, false)
+  failFirst({status:409}); await card.render()
+  assert.match(card.message('alert'), /acme\/example#3.*Action not accepted/)
+  await card.type('Other draft edited', 1)
+  assert.deepEqual(card.fields().map(field => field.value), ['First draft','Other draft edited'])
+  assert.equal(card.buttons(card.t('sendInstructions'))[0].disabled, true)
+  assert.equal(card.buttons(card.t('sendInstructions'))[1].disabled, false)
+})
+
+// small/regression — post-action reconciliation must not override the owner's page selection.
+test('a redispatch receipt stays visible when its owner pages away before acceptance', async () => {
+  const phases = ['awaiting-approval','needs-decision','failed']
+  let finish, finishPage
+  const write = new Promise(resolve => { finish = resolve }) // Fake the delayed dispatch receipt.
+  const pageReply = new Promise(resolve => { finishPage = resolve }) // Hold the owner's new page request open.
+  const card = await issueCard({}, () => write, {}, (record,page) => {
+    const {json} = redispatchPage(record,page,true)
+    return page === 2 ? pageReply : {json:{...json,repo:null,phases,attention:'held',pageCount:2,records:json.records.map(r=>({...r,attentionKind:'blocked'}))}}
+  }, true)
+  await card.click(card.t('redispatch')); await card.click(card.t('next'))
+  finish(accepted({action:'redispatch',number:3})); await card.render()
+  finishPage({json:{repo:null,phases,attention:'held',page:2,pageCount:2,records:[]}}); await card.render()
+  assert.match(card.message('status'), /acme\/example#3.*Dispatch accepted/)
+  assert.deepEqual(card.requests.filter(p => p.action === 'issues').map(p => p.page), [1,2,2])
+  assert.equal(card.button(card.t('redispatch')), undefined)
+})
+
+// small/regression — superseding a slow list refresh must not hide another issue's receipt.
+test('a failed refresh reports every accepted redispatch that it could not reconcile', async () => {
+  const phases = ['awaiting-approval','needs-decision','failed']
+  let finishRead, reads = 0
+  const slowRead = new Promise(resolve => { finishRead = resolve }) // Fake a list response that arrives after a newer refresh.
+  const card = await issueCard({}, accepted, {}, (record,page) => {
+    if (++reads === 2) return slowRead
+    if (reads === 3) return {status:503}
+    const {json} = redispatchPage(record,page,true)
+    const [row] = json.records
+    return {json:{...json,repo:null,phases,attention:'held',records:[
+      {...row,attentionKind:'blocked'}, {...row,number:4,attentionKind:'blocked'},
+    ]}}
+  }, true)
+  await card.click(card.t('redispatch'))
+  await card.click(card.t('redispatch'), 1)
+  finishRead({status:503}); await card.render()
+  const receipts = card.message('status')
+  for (const number of [3, 4]) assert.ok(receipts.includes(`acme/example#${number} — ${card.t('acceptedNotRefreshed')}`))
+  assert.ok(card.buttons(card.t('redispatch')).every(button => button.disabled))
+  await card.click(card.t('refresh'))
+  assert.ok(card.buttons(card.t('redispatch')).every(button => !button.disabled))
 })
 
 test('one Send forwards the entire instruction once; acceptance is not a merge receipt', async () => {
@@ -572,12 +671,30 @@ test('an occupied session keeps the pinned draft ready to retry when the review 
   await card.send(); assert.deepEqual(card.requests.filter(p => p.action === 'instruction'), Array(2).fill({action:'instruction', ...card.scope, note, ...pins}))
 })
 
-test('a refresh that removes remote access cannot silently unpin a retained draft', async () => {
+test('a replacement review keeps the prior pinned draft available only to copy', async () => {
   const card = await issueCard({}, p => p.action === 'remote-diff' ? {json:preview} : {status:409})
-  await card.type('Inspect only the displayed tips'); await card.click(card.t('remoteView')); await card.send()
+  const note = 'Inspect only the displayed tips'
+  await card.type(note); await card.click(card.t('remoteView')); await card.send()
   card.record.revision = '22222222-2222-4222-8222-222222222222'; card.record.review.canRemote = false
-  await card.click(card.t('refresh')); assert.equal(card.field().value,'Inspect only the displayed tips'); assert.equal(card.submitButton().disabled,true)
+  await card.click(card.t('refresh'))
+  assert.equal(card.field().value,'')
+  assert.equal(card.fields().find(field => field.readOnly)?.value,note)
+  assert.equal(card.submitButton().disabled,true)
   await card.send(); assert.equal(card.requests.filter(p=>p.action==='instruction').length,1)
+})
+
+// small/regression — background polling must not detach remote pins during a temporary capability change.
+test('a retained remote draft requires a fresh preview after a read-only poll', async () => {
+  const card = await issueCard({}, p => p.action === 'remote-diff' ? {json:preview} : accepted(p))
+  const note = 'Inspect only the displayed tips'
+  await card.type(note); await card.click(card.t('remoteView'))
+  card.record.review.canRemote = card.record.review.canInstruct = false; await card.tick()
+  assert.equal(card.field().readOnly, true)
+  card.record.review.canRemote = card.record.review.canInstruct = true; await card.tick()
+  assert.equal(card.field().value,note); assert.equal(card.submitButton().disabled,true)
+  await card.send(); assert.equal(card.requests.filter(p=>p.action==='instruction').length,0)
+  await card.click(card.t('remoteReload')); await card.send()
+  assert.deepEqual(card.requests.filter(p=>p.action==='instruction'), [{action:'instruction',...card.scope,note,...pins}])
 })
 
 test('a refreshed read-only issue keeps rejected instructions available to copy without another send', async () => {

@@ -35,8 +35,10 @@ window.__ModuleLoader__.load({
         changeNote: 'Request changes', answerNote: 'Answer for the next run', changeHint: 'Describe what the next run should change.', answerHint: 'Answer the question above so work can continue.', sendChanges: 'Start a new run with these changes', sendAnswer: 'Continue with this answer', changeScope: 'This starts a new run that may edit the worktree. It does not approve pushing or merging the current candidate.', changesSent: 'New run requested. Check the refreshed status for progress.',
         decisionHint: 'Describe everything you want the original session to do…',
         redispatch: 'Dispatch again', redispatchHint: 'Starts work on this issue. This does not approve a merge.',
-        redispatching: 'Checking and dispatching the issue…', redispatchAccepted: 'Dispatch accepted. Check the issue status for progress.',
+        redispatching: 'Waiting for dispatch confirmation…', redispatchAccepted: 'Dispatch accepted. Check the issue status for progress.',
         redispatchRefused: 'No new run was confirmed. Refresh to check the issue and its waiting reason before trying again.',
+        instructionsSubmitting: 'Sending instructions…', changesSubmitting: 'Requesting a new run…', approvalSubmitting: 'Submitting approval…',
+        leavePending: 'Leave while actions are pending? They may still take effect. Check the issue status before trying again.',
         rerunFailed: 'Run this issue again', rerunFailedHint: 'Uncommitted work from the failed run is stashed first, so the next run starts clean.',
         rerunFailedConfirm: 'Run this issue again? Uncommitted changes left by the failed run will be saved to git stash (recover them with "git stash list"), then a new run starts.',
         rerunFailedNote: 'Fix the problems reported by the previous run, then submit a new candidate.',
@@ -121,8 +123,10 @@ window.__ModuleLoader__.load({
         changeNote: '要求修改', answerNote: '给下一轮处理的答复', changeHint: '写下希望下一轮修改的内容。', answerHint: '回答上面的问题，以便继续处理。', sendChanges: '按此要求开始新一轮', sendAnswer: '按此答复继续处理', changeScope: '新一轮处理可能修改工作树；此操作不批准推送或合入当前候选。', changesSent: '已受理新一轮处理请求，请查看刷新后的议题状态。',
         decisionHint: '写下希望原会话如何处理这个议题，可包含条件或多项要求…',
         redispatch: '重新派工', redispatchHint: '启动这个议题的处理，不会批准合入。',
-        redispatching: '正在核对议题并派工…', redispatchAccepted: '重新派工已受理，请查看议题状态。',
+        redispatching: '正在等待派工确认…', redispatchAccepted: '重新派工已受理，请查看议题状态。',
         redispatchRefused: '未能确认新一轮派工。请刷新并查看议题状态和等待原因，再决定是否重试。',
+        instructionsSubmitting: '正在发送意见…', changesSubmitting: '正在请求新一轮处理…', approvalSubmitting: '正在提交批准…',
+        leavePending: '仍有操作未返回。离开后操作仍可能生效，请先核对议题状态再决定是否重试。确定离开吗？',
         rerunFailed: '重新执行此议题', rerunFailedHint: '会先暂存失败轮留下的未提交改动，再在干净的工作树上开始新一轮。',
         rerunFailedConfirm: '重新执行此议题？失败轮留下的未提交改动会先保存到 git stash（可用 "git stash list" 找回），然后开始新一轮。',
         rerunFailedNote: '修复上一轮报告的问题后，重新提交候选。',
@@ -227,6 +231,9 @@ window.__ModuleLoader__.load({
 .dk-chronos label small {color:var(--dsw-alias-label-secondary); font-weight:400}
 .dk-chronos .dc-alert {margin:.8rem 0; padding:.6rem .8rem; border-inline-start:3px solid var(--dsw-alias-state-warn-primary); background:var(--dsw-alias-card-fill)}
 .dk-chronos .dc-alert button {margin-top:.45rem}
+.dk-chronos .dc-action-status:not(:has(p:not(:empty))) {margin:0}
+.dk-chronos .dc-action-status p {white-space:pre-line}
+.dk-chronos .dc-action-status p:empty {position:absolute; width:1px; height:1px; overflow:hidden; padding:0; margin:0; border:0}
 .dk-chronos .dc-status:not(:empty) {margin:.7rem 0; color:var(--dsw-alias-label-secondary)}
 @media (pointer:coarse) {.dk-chronos button {min-height:44px}.dk-chronos input,.dk-chronos select {font-size:max(16px,1em)}}
 .dk-chronos .dc-status-strip {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.75rem 0; margin:1.5rem 0 .25rem; padding:1rem 1.2rem; border:1px solid var(--dsw-alias-settings-card-stroke); border-radius:var(--dsw-radius-md); background:var(--dsw-alias-settings-card-fill)}
@@ -678,9 +685,10 @@ window.__ModuleLoader__.load({
       const rec = records.find(r => (r.repo ?? repo) === current.row.repo && r.number === current.row.number)
       if (!rec) return null
       const row = issueRow(rec, repo), previous = current.preview ?? current.previous
-      // A sealed local decision never inherits remote pins or a pending remote read.
-      if (localReviewOnly(row) || (!row.canRemote && !row.canInstruct)) return null
-      if (!row.canRemote && !previous) return null
+      // A sealed local decision never uses remote pins. Keep the invalidation in
+      // case a legacy instruction draft becomes writable again later.
+      if (!row.canRemote && !previous && !current.loading && !current.error) return null
+      if (localReviewOnly(row)) return { row, previous, error: 'remoteChanged' }
       if (!row.canRemote || ['revision', 'headSha', 'target', 'phase', 'canInstruct', 'remoteCandidate', 'mergeMode'].some(k => row[k] !== current.row[k])) return { row, previous, error: 'remoteChanged' }
       return current
     }
@@ -737,6 +745,7 @@ window.__ModuleLoader__.load({
           h('small', null, t('pinnedPreview'))))
     }
 
+    const issueDraftKey = row => `${localBinding(row)}:${localReviewOnly(row)}`
     const historyKey = (row, id) => `${cardKey(row)}:${row.revision}:${id}`
     const attemptRevision = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i
     async function readSessionHistory({ repo, number, revision }, sessionId, signal) {
@@ -753,7 +762,7 @@ window.__ModuleLoader__.load({
       return data
     }
 
-    function SessionHistoryPreview({ view, t, open, opening, disabled, failed, warnWriter }) {
+    function SessionHistoryPreview({ view, t, open, opening, disabled, failed, writerWarningId }) {
       return h('section', { className: 'dc-stack', 'aria-label': t('sessionHistoryTitle') },
         h('h3', null, t('sessionHistoryTitle')),
         view.loading && h('p', { role: 'status' }, t('readingSession')),
@@ -763,22 +772,31 @@ window.__ModuleLoader__.load({
             h('p', { style: { whiteSpace: 'pre-wrap' } }, text)))) : h('p', { role: 'status' }, t('emptySessionHistory'))),
         view.data?.partial && h('p', { className: 'dc-caption' }, t('partialSessionHistory')),
         open && !view.loading && view.error !== 'sessionHistoryStale' && h('div', { className: 'dc-controls' },
-          warnWriter && h('small', { id: 'dk-chronos-interactive-warning', className: 'dc-caption' }, t('interactiveSessionWarning')),
-          h(Button, { disabled: opening || disabled, onClick: open, 'aria-describedby': warnWriter ? 'dk-chronos-interactive-warning' : undefined }, t(opening ? 'openingSession' : 'openSession'), ' ↗')),
+          writerWarningId && h('small', { id: writerWarningId, className: 'dc-caption' }, t('interactiveSessionWarning')),
+          h(Button, { disabled: opening || disabled, onClick: open, 'aria-describedby': writerWarningId }, t(opening ? 'openingSession' : 'openSession'), ' ↗')),
         failed && h('p', { className: 'dc-alert', role: 'alert' }, t('openSessionFailed')))
+    }
+
+    function IssueActionStatus({ statuses, t }) {
+      const messages = alert => statuses.filter(status => !!status.alert === alert)
+        .map(status => `${cardKey(status.row)} — ${t(status.key)}`).join('\n')
+      return h('div', { className: 'dc-action-status' },
+        h('p', { className: 'dc-status', role: 'status' }, messages(false)),
+        h('p', { className: 'dc-alert', role: 'alert' }, messages(true)))
     }
 
     function IssueRecords({ records, repo, t, repositories, openSession, sessionOpening, sessionError, history, toggleHistory, watcherHandover, filtered, ...controls }) {
       if (!records.length) return h('p', { className: 'dc-caption', role: 'status' }, t(filtered ? 'noMatchingIssues' : 'noActivity'))
       return h('ul', { className: 'dc-list' }, records.map(rec => {
-        const r = rec.review, row = issueRow(rec, repo), selected = controls.draft?.row
-        const draft = selected?.repo === row.repo && selected.number === row.number && selected.revision === row.revision ? controls.draft : null
-        const saved = controls.saved[noteKey(row)]
-        const localOnly = localReviewOnly(row), remote = localOnly ? undefined : controls.remote[cardKey(row)]
+        const r = rec.review, row = issueRow(rec, repo), key = cardKey(row)
+        const draft = controls.drafts[issueDraftKey(row)]?.note
+        const action = controls.actions[key]
+        const localOnly = localReviewOnly(row), remote = localOnly ? undefined : controls.remote[key]
         const decision = !watcherHandover && pageApprovable(row), changesOnly = !watcherHandover && canRequestChanges(row)
-        const sessionKey = historyKey(row, rec.sessionId), view = history?.key === sessionKey ? history : null
+        const sessionKey = historyKey(row, rec.sessionId), view = history[sessionKey]
         const canPreview = !!rec.sessionId && attemptRevision.test(row.revision)
-        const disabled = controls.disabled || (!!selected && !draft)
+        const warningId = localOnly ? undefined : `chronos-writer-${encodeURIComponent(sessionKey)}`
+        const disabled = controls.disabled || !!(action?.pending || action?.needsRefresh)
         const remoteOnly = !localOnly && (remote || r?.remoteCandidate === true)
         const primaryReason = r?.reasons.find(recordedText) || rec.reason || ''
         const feature = !remoteOnly && isFeatureReview(row, rec.attentionKind)
@@ -787,31 +805,32 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dc-identity' }, h('span', null, `${row.repo} · #${row.number}`),
             h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(waiting ? 'dispatchWaiting' : issuePhaseKey(row.phase, rec.solverWait, rec.attentionKind)))),
           h('h2', null, rec.title || t('untitled')),
+          h(IssueActionStatus, { statuses: action ? [action] : [], t }),
           h(WorkflowSummary, { summary: rec.workflowSummary, readOnly: watcherHandover || !!row.unavailableReason, t }),
           waiting && h('p', { className: 'dc-caption' }, t(waiting === 'checking' ? 'dispatchChecking' : (waiting === 'git_read_unavailable' || modeReasons.has(waiting)) ? waiting : 'probe_failed')),
           feature ? h(FunctionalChange, { row, kind: rec.attentionKind, waitingReason: primaryReason, t })
             : primaryReason && h('p', { className: 'dc-caption' }, primaryReason),
           !watcherHandover && (row.canRedispatch ? h('div', { className: 'dc-controls' },
-            h(Button, { primary: true, disabled: disabled || controls.blocked, onClick: () => controls.redispatch(row),
+            h(Button, { primary: true, disabled, onClick: () => controls.redispatch(row),
               'aria-describedby': `chronos-redispatch-${row.revision}` }, t('redispatch')),
             h('small', { id: `chronos-redispatch-${row.revision}`, className: 'dc-caption' }, t('redispatchHint')))
             : !decision && !changesOnly && !r?.canInstruct && (feature || row.unavailableReason) && h(NoLocalDecision, { row, t })),
           !watcherHandover && row.phase === 'failed' && changesOnly && h('div', { className: 'dc-controls' },
-            h(Button, { disabled: disabled || controls.blocked, onClick: () => controls.rerun(row),
+            h(Button, { disabled: disabled || !!draft, onClick: () => controls.rerun(row),
               'aria-describedby': `chronos-rerun-${row.revision}` }, t('rerunFailed')),
             h('small', { id: `chronos-rerun-${row.revision}`, className: 'dc-caption' }, t('rerunFailedHint'))),
           rec.solverStash && h('p', { className: 'dc-caption' }, t('stashKept', { ref: rec.solverStash.ref })),
-          decision && h(ApprovalDecision, { row, t, disabled: disabled || controls.blocked || !!draft?.note || !!saved, approve: () => controls.approve(row) }),
-          !localOnly && r?.canRemote && h(RemoteReview, { row, t, view: remote, disabled: disabled || controls.blocked,
+          decision && h(ApprovalDecision, { row, t, disabled: disabled || !!draft, approve: () => controls.approve(row) }),
+          !localOnly && r?.canRemote && h(RemoteReview, { row, t, view: remote, disabled: controls.disabled || !!action?.pending,
             open: controls.openRemote, collapse: controls.collapse, returnLocal: controls.returnLocal }),
           !r?.canRemote && remote?.error && h('p', { className: 'dc-alert', role: 'alert' }, t(remote.error)),
           row.phase === 'reconciling' && h('p', { role: 'status' }, t('mergeHeld')),
-          (changesOnly || (!localOnly && r?.canInstruct)) && h(InstructionForm, { t, changesOnly, needsAnswer: rec.solverWait === 'needs-input', note: draft?.note ?? saved, disabled: disabled || controls.blocked,
+          !watcherHandover && (changesOnly || (!localOnly && r?.canInstruct)) && h(InstructionForm, { t, changesOnly, needsAnswer: rec.solverWait === 'needs-input', note: draft, disabled,
             canSend: !remote || !!remote.preview, change: note => controls.change(row, note), discard: () => controls.discard(row),
             submit: note => controls.submit(row, note, remote) }),
           rec.merge && h('p', null, `${t('merged')} · ${t(rec.merge.trigger)} · ${rec.merge.target} · ${rec.merge.sha}`),
           h('div', { className: 'dc-support' },
-            !remoteOnly && r && h(ReviewChecks, { row, t, repositories, disabled,
+            !remoteOnly && r && h(ReviewChecks, { row, t, repositories, disabled: controls.disabled,
               reasons: r.reasons.filter(s => s !== ((feature && recordedText(row.functionalChange?.reason)) || primaryReason)) }),
             !remoteOnly && r?.summary && h(Report, { review: r, t }),
             canPreview && h(Button, { 'aria-expanded': !!view, disabled: controls.disabled,
@@ -820,101 +839,153 @@ window.__ModuleLoader__.load({
             filtered && !rec.sessionId && h('span', null, t('noSession')),
             rec.issueUrl && h('a', { className: 'dc-link', href: rec.issueUrl, target: '_blank', rel: 'noopener noreferrer' }, t('viewIssue'), ' ↗'),
             recordedTime(rec.updatedAt) && h('time', { dateTime: rec.updatedAt }, new Date(rec.updatedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })), rec.author && h('span', null, rec.author)),
-          view && h(SessionHistoryPreview, { view, t, open: openSession && (() => openSession(rec.sessionId)),
-            opening: !!sessionOpening, disabled: controls.noInteractive, failed: sessionError === rec.sessionId, warnWriter: !localOnly }))
+          view && h(SessionHistoryPreview, { view, t, open: openSession && (() => openSession(row, rec.sessionId)),
+            opening: sessionOpening === sessionKey, disabled: disabled || !!sessionOpening || !!draft,
+            failed: sessionError === sessionKey, writerWarningId: warningId }))
       }))
     }
 
     // If the live card is gone or read-only after refresh, keep the owner's
     // draft available to copy without restoring any authority to submit it.
-    function UnsentNotes({ notes, editable, t }) {
+    function UnsentNotes({ notes, editable, t, label = key => key }) {
       return Object.entries(notes).filter(([key]) => !editable.has(key)).map(([key, note]) =>
-        h('label', { key, className: 'dc-decision' }, `${key} — ${t('savedForCopy')}`, h('textarea', { readOnly: true, value: note })))
+        h('label', { key, className: 'dc-decision' }, `${label(key)} — ${t('savedForCopy')}`, h('textarea', { readOnly: true, value: note })))
     }
 
     function IssueHistory({ repo, group, repositories, t, openSession, sessionCatalog, back }) {
       const [data, setData] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(true)
-      const [sessionOpening, setSessionOpening] = useState(''), [sessionError, setSessionError] = useState(''), [history, setHistory] = useState(null)
-      const navigation = useRef(null), historyRequest = useRef(null)
-      const cancelSessionOpen = useCallback(() => {
-        navigation.current?.abort(); navigation.current = null; setSessionOpening(''); setSessionError('')
-        historyRequest.current?.abort(); historyRequest.current = null; setHistory(null)
+      const [sessionOpening, setSessionOpening] = useState(''), [sessionError, setSessionError] = useState(''), [history, setHistory] = useState({})
+      const navigation = useRef(null), historyReads = useRef(new Map())
+      const [drafts, setDrafts] = useState({}), draftState = useRef({})
+      const [actions, setActions] = useState({}), actionState = useRef({}), writes = useRef(new Map())
+      const [remote, setRemote] = useState({}), [remoteReview] = useState(() => createRemoteReview(repositories, setRemote))
+      const heading = useRef(null), pending = useRef(null), page = useRef(1)
+      const waitingForPrevious = useRef(false), latest = useRef(null)
+      const findRecord = row => latest.current?.records.find(r => (r.repo ?? repo) === row.repo && r.number === row.number)
+      // Old handlers must not authorize a row replaced by polling or paging.
+      const currentDecision = row => {
+        const rec = findRecord(row), current = rec && issueRow(rec, repo)
+        return !latest.current?.watcherWaitingForPrevious && current && issueDraftKey(current) === issueDraftKey(row) ? current : null
+      }
+      const updateActions = useCallback(next => { actionState.current = next; setActions(next) }, [])
+      const cancelNavigation = useCallback(() => {
+        navigation.current?.ctl.abort(); navigation.current = null; setSessionOpening(''); setSessionError('')
+      }, [])
+      const clearHistory = useCallback(() => {
+        for (const ctl of historyReads.current.values()) ctl.abort()
+        historyReads.current.clear(); setHistory({})
       }, [])
       const toggleHistory = async (row, id, open) => {
-        cancelSessionOpen()
-        if (open) return
-        const ctl = new AbortController(); historyRequest.current = ctl
-        const key = historyKey(row, id); setHistory({ key, loading: true })
+        const key = historyKey(row, id)
+        historyReads.current.get(key)?.abort(); historyReads.current.delete(key)
+        if (navigation.current?.key === key) cancelNavigation()
+        const put = view => setHistory(prev => {
+          const next = { ...prev }; if (view) next[key] = view; else delete next[key]; return next
+        })
+        if (open) { put(null); return }
+        const ctl = new AbortController(); historyReads.current.set(key, ctl); put({ loading: true })
         try {
           const data = await readSessionHistory(row, id, ctl.signal)
-          if (!ctl.signal.aborted) setHistory({ key, data })
+          if (!ctl.signal.aborted) put({ data })
         } catch (err) {
-          if (!ctl.signal.aborted) setHistory({ key, error: err.status === 409 ? 'sessionHistoryStale' : 'sessionHistoryFailed' })
+          if (!ctl.signal.aborted) put({ error: err.status === 409 ? 'sessionHistoryStale' : 'sessionHistoryFailed' })
         } finally {
-          if (historyRequest.current === ctl) historyRequest.current = null
+          if (historyReads.current.get(key) === ctl) historyReads.current.delete(key)
         }
       }
-      const openOriginalSession = async id => {
-        if (navigation.current || noInteractive || intent.current || !confirmLeave()) return
-        const attempt = new AbortController(); navigation.current = attempt
-        setSessionOpening(id); setSessionError('')
+      const confirmLeave = () => (!writes.current.size || window.confirm(t('leavePending')))
+        && (!Object.keys(draftState.current).length || window.confirm(t('discardNote')))
+      const openOriginalSession = async (row, id) => {
+        const key = historyKey(row, id), allowed = () => {
+          const rec = findRecord(row)
+          return rec?.sessionId === id && rec.revision === row.revision && !locked(cardKey(row)) && !draftState.current[issueDraftKey(row)]
+        }
+        if (navigation.current || !allowed() || !confirmLeave()) return
+        const ctl = new AbortController(), attempt = { ctl, key, issue: cardKey(row) }; navigation.current = attempt
+        setSessionOpening(key); setSessionError('')
         try {
           try { openSession(id) } catch (err) {
             const known = sessionCatalog?.list?.getSnapshot()?.byId
             if (!sessionCatalog?.refresh || !known || Object.hasOwn(known, id)) throw err
             await sessionCatalog.refresh()
-            if (!attempt.signal.aborted) openSession(id)
+            if (!ctl.signal.aborted && allowed()) openSession(id)
           }
         } catch {
-          if (!attempt.signal.aborted) setSessionError(id)
+          if (!ctl.signal.aborted) setSessionError(key)
         } finally {
           if (navigation.current === attempt) { navigation.current = null; setSessionOpening('') }
         }
       }
-      const [draft, setDraft] = useState(null), [sending, setSending] = useState(false), [feedback, setFeedback] = useState(''), [blocked, setBlocked] = useState(false)
-      const [saved, setSaved] = useState({}), [remote, setRemote] = useState({})
-      const [remoteReview] = useState(() => createRemoteReview(repositories, setRemote))
-      const heading = useRef(null), pending = useRef(null), intent = useRef(null), page = useRef(1)
-      const waitingForPrevious = useRef(false), latest = useRef(null)
-      // Keep old click handlers from authorizing a row that polling, paging or a failed reload already replaced.
-      const currentDecision = row => {
-        const rec = latest.current?.records.find(r => (r.repo ?? repo) === row.repo && r.number === row.number)
-        const current = rec && issueRow(rec, repo)
-        return !latest.current?.watcherWaitingForPrevious && current && localBinding(current) === localBinding(row) ? current : null
-      }
-      const load = useCallback(async (number, silent = false) => {
-        if (silent && (pending.current || intent.current)) return
-        pending.current?.abort()
-        const ctl = new AbortController(); pending.current = ctl; page.current = number
-        if (!silent) { latest.current = null; cancelSessionOpen(); setBusy(true); setError('') }
-        try {
-          const result = group ? await repositories.sessions(repo, group.key, number, ctl.signal) : await repositories.issues(repo, number, ctl.signal)
-          if (!ctl.signal.aborted) {
-            waitingForPrevious.current = result.watcherWaitingForPrevious === true && !result.records.some(rec => rec.review?.canInstruct || rec.review?.canDiff || rec.review?.canRemote)
-            page.current = result.page; remoteReview.refresh(result.records, repo); latest.current = result; setData(result); setError(''); setBlocked(false)
-            return true
+      const load = useCallback((number, reason = 'page') => {
+        const interactive = reason === 'page' || reason === 'refresh'
+        if (reason === 'poll' && pending.current) return
+        // A post-action refresh must not supersede a page the owner selected.
+        if (reason === 'action' && pending.current?.interactive) return pending.current.done.then(ok => {
+          if (ok !== undefined) return load(page.current, 'action')
+        })
+        pending.current?.ctl.abort()
+        const ctl = new AbortController(), read = { ctl, interactive }; pending.current = read
+        const completed = actionState.current
+        const settleActions = records => {
+          const shown = records && new Set(records.map(rec => cardKey(issueRow(rec, repo))))
+          let next = actionState.current
+          for (const [key, status] of Object.entries(completed)) {
+            if (status !== next[key]) continue // A read started before a response cannot clear it.
+            if (status.accepted && status.needsRefresh) {
+              if (shown) next = { ...next, [key]: { ...status, key: status.accepted, needsRefresh: false } }
+              else if (status.key !== 'acceptedNotRefreshed') next = { ...next, [key]: { ...status, key: 'acceptedNotRefreshed' } }
+            }
+            if (status.alert && reason === 'refresh' && shown?.has(key)) {
+              next = { ...next }; delete next[key]
+            }
           }
-        } catch (err) {
-          // A transient background failure during handover must not stop the
-          // next read-only poll. Never retain actionable records on this path.
-          if (!ctl.signal.aborted && !(silent && waitingForPrevious.current && (err.status === undefined || err.status >= 500))) {
-            latest.current = null; setData(null); setError(err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : 'reviewFailed')
-          }
-        } finally {
-          if (pending.current === ctl) { pending.current = null; setBusy(false) }
+          if (next !== actionState.current) updateActions(next)
         }
-      }, [repositories, repo, group, remoteReview, cancelSessionOpen])
+        if (interactive) {
+          if (number !== page.current) clearHistory()
+          latest.current = null; cancelNavigation(); setBusy(true); setError('')
+        }
+        page.current = number
+        read.done = (async () => {
+          try {
+            const result = group ? await repositories.sessions(repo, group.key, number, ctl.signal) : await repositories.issues(repo, number, ctl.signal)
+            if (ctl.signal.aborted) return
+            waitingForPrevious.current = result.watcherWaitingForPrevious === true && !result.records.some(rec => rec.review?.canInstruct || rec.review?.canDiff || rec.review?.canRemote)
+            page.current = result.page; remoteReview.refresh(result.records, repo); latest.current = result; setData(result); setError('')
+            settleActions(result.records)
+            if (reason === 'page') heading.current?.focus()
+            return true
+          } catch (err) {
+            if (ctl.signal.aborted) return
+            settleActions(null)
+            if (reason !== 'action' || err.status === 403 || err.status === 404) {
+              latest.current = null
+              // Keep a same-page snapshot visible on a transient failure, but don't authorize writes from it.
+              if (reason === 'page' || err.status === 403 || err.status === 404) setData(null)
+              if (!(reason === 'poll' && waitingForPrevious.current && (err.status === undefined || err.status >= 500))) {
+                setError(err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : 'reviewFailed')
+              }
+            }
+            return false
+          } finally {
+            if (pending.current === read) { pending.current = null; if (interactive) setBusy(false) }
+          }
+        })()
+        return read.done
+      }, [repositories, repo, group, remoteReview, cancelNavigation, clearHistory, updateActions])
       useEffect(() => {
         void load(1)
         return () => {
-          latest.current = null; pending.current?.abort(); pending.current = null; intent.current?.abort(); navigation.current?.abort(); navigation.current = null
-          historyRequest.current?.abort(); historyRequest.current = null; remoteReview.dispose()
+          latest.current = null; pending.current?.ctl.abort(); pending.current = null; navigation.current?.ctl.abort(); navigation.current = null
+          for (const ctl of writes.current.values()) ctl.abort()
+          writes.current.clear()
+          for (const ctl of historyReads.current.values()) ctl.abort()
+          historyReads.current.clear(); remoteReview.dispose()
         }
       }, [load])
-      useEffect(() => { heading.current?.focus() }, [repo, data?.page ?? 1])
       useEffect(() => {
-        if (!data || busy || error || draft || sending || blocked) return
-        const refresh = () => { if (!document.hidden) void load(page.current, true) }
+        if (!data || busy) return
+        const refresh = () => { if (!document.hidden) void load(page.current, 'poll') }
         const warming = data.watcherWaitingForPrevious === true || awaitingEngine(data.records ?? [])
         const id = setInterval(refresh, warming ? STARTUP_POLL_MS : POLL_MS)
         window.addEventListener('focus', refresh)
@@ -924,96 +995,79 @@ window.__ModuleLoader__.load({
           window.removeEventListener('focus', refresh)
           document.removeEventListener('visibilitychange', refresh)
         }
-      }, [load, data, busy, error, draft, sending, blocked])
-      const saveNote = (row, note) => setSaved(prev => ({ ...prev, [noteKey(row)]: note }))
-      const clearSaved = row => setSaved(prev => { const next = { ...prev }; delete next[noteKey(row)]; return next })
-      const change = (row, note) => {
-        if (intent.current || blocked) return
-        pending.current?.abort(); pending.current = null
-        navigation.current?.abort(); navigation.current = null; setSessionOpening('')
-        setFeedback(''); setDraft(note ? { row, note } : null); clearSaved(row)
+      }, [load, data, busy])
+      const editDraft = (row, note) => {
+        const key = issueDraftKey(row), next = { ...draftState.current }
+        if (note) next[key] = { row, note }; else delete next[key]
+        draftState.current = next; setDrafts(next)
       }
-      const discard = row => { setDraft(null); clearSaved(row) }
-      const submit = async (row, note, view) => {
-        const changesOnly = canRequestChanges(row), current = changesOnly && currentDecision(row)
-        if (intent.current || blocked || busy || !editableNote(row) || !note?.trim() || !remoteReview.matches(row, view)
-          || (changesOnly && (!current || !canRequestChanges(current) || view))) return
-        pending.current?.abort(); pending.current = null
-        navigation.current?.abort(); navigation.current = null; setSessionOpening('')
-        const ctl = new AbortController(); intent.current = ctl; setSending(true); setFeedback('')
+      const locked = key => writes.current.has(key) || actionState.current[key]?.needsRefresh
+      const change = (row, note) => {
+        const current = currentDecision(row), key = cardKey(row)
+        if (!current || !editableNote(current) || locked(key)) return
+        if (navigation.current?.issue === key) cancelNavigation()
+        editDraft(row, note)
+      }
+      const run = async (row, action, send, accepted, { note, view } = {}) => {
+        const key = cardKey(row), ctl = new AbortController()
+        writes.current.set(key, ctl)
+        if (navigation.current?.issue === key) cancelNavigation()
+        const feedback = (keyValue, extra) => updateActions({ ...actionState.current, [key]: { row, key: keyValue, ...extra } })
+        feedback(action, { pending: true })
         try {
-          if (changesOnly) await repositories.requestChanges(row, note, ctl.signal)
-          else await repositories.instruct(row, note, ctl.signal, view?.preview)
-          if (!ctl.signal.aborted) {
-            setDraft(null); clearSaved(row); remoteReview.clear(row)
-            const refreshed = await load(page.current)
-            if (!ctl.signal.aborted) setFeedback({ row, key: refreshed ? changesOnly ? 'changesSent' : 'submitted' : 'acceptedNotRefreshed' })
-          }
+          await send(ctl.signal)
         } catch (err) {
           if (!ctl.signal.aborted) {
-            latest.current = null; saveNote(row, note); setDraft(null); setBlocked(true)
-            // An occupied writer proves no instruction was delivered, not that the pins changed.
-            // Refresh still reconciles the pins against the new row before another send.
+            if (note !== undefined && !draftState.current[issueDraftKey(row)]) editDraft(row, note)
             if (row.canRemote && err.feedbackKey !== 'reviewSessionInUse' && (view || ['remoteFeedbackConflict', 'remoteChanged'].includes(err.feedbackKey))) remoteReview.invalidate(row)
-            setFeedback({ row, key: err.feedbackKey ?? (err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : err.status === 409 ? 'reviewStale' : 'reviewUncertain') })
+            feedback(err.feedbackKey ?? (err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : err.status === 409
+              ? action === 'redispatching' ? 'redispatchRefused' : 'reviewStale' : 'reviewUncertain'), { alert: true, needsRefresh: true })
           }
-        } finally { if (intent.current === ctl) { intent.current = null; if (!ctl.signal.aborted) setSending(false) } }
+          return
+        } finally {
+          if (writes.current.get(key) === ctl) writes.current.delete(key)
+        }
+        if (ctl.signal.aborted) return
+        if (note !== undefined) { editDraft(row, ''); remoteReview.clear(row) }
+        feedback(accepted, { accepted, needsRefresh: true })
+        await load(page.current, 'action')
+      }
+      const submit = (row, note, view) => {
+        const current = currentDecision(row), changesOnly = current && canRequestChanges(current)
+        if (!current || locked(cardKey(row)) || !editableNote(current) || !note?.trim() || (changesOnly ? view : !remoteReview.matches(current, view))) return
+        void run(current, changesOnly ? 'changesSubmitting' : 'instructionsSubmitting', signal => changesOnly
+          ? repositories.requestChanges(current, note, signal) : repositories.instruct(current, note, signal, view?.preview), changesOnly ? 'changesSent' : 'submitted', { note, view })
       }
       const rerun = row => {
-        if (!window.confirm(t('rerunFailedConfirm'))) return
+        if (locked(cardKey(row)) || draftState.current[issueDraftKey(row)] || !window.confirm(t('rerunFailedConfirm'))) return
         submit(row, t('rerunFailedNote'))
       }
-      const decide = async (row, approve) => {
+      const decide = (row, approve) => {
         const current = currentDecision(row)
-        if (intent.current || blocked || busy || draft || !current || (approve ? !pageApprovable(current) || saved[noteKey(row)] || !remoteReview.matches(row, undefined) : !current.canRedispatch)) return
-        pending.current?.abort(); pending.current = null
-        cancelSessionOpen()
-        const ctl = new AbortController(); intent.current = ctl; setSending(true); setFeedback(approve ? '' : { row, key: 'redispatching' })
-        try {
-          if (approve) await repositories.approve(row, ctl.signal)
-          else await repositories.redispatch(row, ctl.signal)
-          if (!ctl.signal.aborted) {
-            const refreshed = await load(page.current)
-            if (!ctl.signal.aborted) {
-              setFeedback({ row, key: refreshed ? approve ? 'approvalSent' : 'redispatchAccepted' : 'acceptedNotRefreshed' })
-              heading.current?.focus()
-            }
-          }
-        } catch (err) {
-          if (!ctl.signal.aborted) {
-            latest.current = null; setBlocked(true)
-            setFeedback({ row, key: err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : err.status === 409 ? (approve ? 'reviewStale' : 'redispatchRefused') : 'reviewUncertain', clearOnRefresh: true })
-          }
-        } finally { if (intent.current === ctl) { intent.current = null; if (!ctl.signal.aborted) setSending(false) } }
+        if (!current || locked(cardKey(row)) || draftState.current[issueDraftKey(row)] ||
+          (approve ? !pageApprovable(current) : !current.canRedispatch)) return
+        void run(current, approve ? 'approvalSubmitting' : 'redispatching', signal => approve
+          ? repositories.approve(current, signal) : repositories.redispatch(current, signal), approve ? 'approvalSent' : 'redispatchAccepted')
       }
-      const refresh = async () => {
-        if (intent.current) return
-        if (!blocked) setFeedback('')
-        if (await load(page.current) && feedback?.clearOnRefresh) setFeedback('')
-      }
-      const locked = busy || sending || !!draft
-      const noInteractive = locked
-      const confirmLeave = () => !(draft?.note || Object.keys(saved).length) || window.confirm(t('discardNote'))
-      const leave = () => {
-        if (intent.current || !confirmLeave()) return
-        cancelSessionOpen(); back()
-      }
+      const rows = data?.records.map(rec => issueRow(rec, repo)) ?? [], visible = new Set(rows.map(cardKey))
       return h('div', { className: 'dc-issues' },
-        h('div', { className: 'dc-trail' }, h(Button, { disabled: sending, onClick: leave }, '← ', t('backToRepos')), h('span', { 'aria-hidden': true }, '/'), repo ?? t('scopeAll')),
+        h('div', { className: 'dc-trail' }, h(Button, { onClick: () => { if (confirmLeave()) back() } }, '← ', t('backToRepos')), h('span', { 'aria-hidden': true }, '/'), repo ?? t('scopeAll')),
         h('div', { className: 'dc-issue-toolbar' }, h('h1', { ref: heading, tabIndex: -1 }, t(group?.label ?? 'issueHistory')),
-          h(Button, { disabled: locked, onClick: refresh }, t('refresh'))),
-        feedback && h('p', { className: blocked ? 'dc-alert' : 'dc-status', role: blocked ? 'alert' : 'status' }, `${feedback.row.repo} · #${feedback.row.number} — ${t(feedback.key, feedback.args)}`),
+          h(Button, { disabled: busy, onClick: () => load(page.current, 'refresh') }, t('refresh'))),
+        h(IssueActionStatus, { statuses: Object.values(actions).filter(status => !visible.has(cardKey(status.row))), t }),
         busy && h('p', { role: 'status' }, t('loadingReviews')), error && h('p', { className: 'dc-alert', role: 'alert' }, t(error)),
         data?.watcherWaitingForPrevious === true && h('p', { className: 'dc-status', role: 'status' }, t('watcherHandover')),
         data && h(IssueRecords, { records: data.records, repo, repositories, t, openSession: openSession && openOriginalSession,
           sessionOpening, sessionError, history, toggleHistory, watcherHandover: data.watcherWaitingForPrevious === true, filtered: !!group,
-          draft, saved, discard, submit, rerun, redispatch: row => decide(row, false), approve: row => decide(row, true), change, disabled: busy || sending, blocked, noInteractive,
+          drafts, actions, discard: row => change(row, ''), submit, rerun, redispatch: row => decide(row, false), approve: row => decide(row, true), change, disabled: busy || !!error,
           remote, openRemote: remoteReview.open, collapse: remoteReview.collapse, returnLocal: remoteReview.returnLocal }),
-        h(UnsentNotes, { t, notes: saved, editable: new Set(data?.records.map(rec => issueRow(rec, repo)).filter(editableNote).map(noteKey)) }),
+        h(UnsentNotes, { t, notes: Object.fromEntries(Object.entries(drafts).map(([key, draft]) => [key, draft.note])),
+          editable: new Set(data?.watcherWaitingForPrevious ? [] : rows.filter(editableNote).map(issueDraftKey)),
+          label: key => `${cardKey(drafts[key].row)} · ${drafts[key].row.revision.slice(0, 8)}` }),
         data?.pageCount > 1 && h('div', { className: 'dc-controls dc-pager' },
-          h(Button, { disabled: locked || data.page === 1, onClick: () => load(data.page - 1) }, t('previous')),
+          h(Button, { disabled: busy || data.page === 1, onClick: () => load(data.page - 1) }, t('previous')),
           h('span', { role: 'status' }, t('pageOf', { page: String(data.page), pages: String(data.pageCount) })),
-          h(Button, { disabled: locked || data.page === data.pageCount, onClick: () => load(data.page + 1) }, t('next'))))
+          h(Button, { disabled: busy || data.page === data.pageCount, onClick: () => load(data.page + 1) }, t('next'))))
     }
 
     // Backend reasons are stable codes, not displayable diagnostics or paths.
