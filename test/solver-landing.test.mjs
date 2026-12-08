@@ -9,7 +9,7 @@ import {Chronos} from '../lib/chronos.js'
 import {Git} from '../lib/git.js'
 import {StateStore} from '../lib/state.js'
 import {normalizeConfig} from '../lib/config.js'
-import {newIssueBinding} from '../lib/pstack-dispatch.js'
+import {newIssueBinding,routePolicyPin} from '../lib/pstack-dispatch.js'
 import {buildIssuePage,solverApprovalStage} from '../lib/status.js'
 import {Readable} from 'node:stream'
 import {registerManagement} from '../lib/management.js'
@@ -18,7 +18,7 @@ import {JobQueue} from '../lib/queue.js'
 import {FakeGitHub} from './fixtures/fake-github.mjs'
 const vectors=JSON.parse(readFileSync(new URL('../docs/issue-solver/v1/vectors.json',import.meta.url))).cases
 const localOnly = {mode:'pr', policy:{solverCiMode:'local-only', solverRequiredChecks:[]}, conclusion:null}
-async function fixture(t,{path='parser.txt',mode='direct',conclusion='success',policy={},author='me',candidate=()=>{}}={}){
+async function fixture(t,{path='parser.txt',mode='direct',conclusion='success',policy={},author='me',candidate=()=>{},host=false,workflowVersion,taskReview,priorPath}={}){
  const root=mkdtempSync(join(realpathSync(tmpdir()),'solver-landing-')), checkout=join(root,'repo'),remote=join(root,'remote.git'),name='me/widget',n=42
  t.after(()=>{assert.ok(realpathSync(root)===root && dirname(root)===realpathSync(tmpdir()));rmSync(root,{recursive:true,force:true})})
  const git=(cwd,...args)=>execFileSync('git',args,{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim()
@@ -26,14 +26,20 @@ async function fixture(t,{path='parser.txt',mode='direct',conclusion='success',p
  const solverConfigFile=join(root,'endpoint.json'),stateDir=join(root,'ledger');mkdirSync(stateDir)
  writeFileSync(solverConfigFile,JSON.stringify({providerId:'fixture',controlKey:'ab'.repeat(32),stateDir}),{mode:0o600})
  const req=structuredClone(vectors.find(c=>c.name==='01-start').message),snap=structuredClone(vectors.find(c=>c.name==='05-candidate').message)
- const config=normalizeConfig({storageDir:join(root,'state'),repos:[{repo:name,path:checkout,mergeMode:mode,modelSelection:req.task.modelSelection,testCommand:'true',solver:'pstack',solverCommand:process.execPath,solverConfigFile,solverRequiredChecks:['123:test'],solverChecks:req.task.checks,solverAcceptance:req.task.acceptance,...policy}]}),repo=config.repos[0]
+ const config=normalizeConfig({storageDir:join(root,'state'),...(host && {executionMode:'preset:standard'}),repos:[{repo:name,path:checkout,mergeMode:mode,modelSelection:req.task.modelSelection,testCommand:'true',solver:'pstack',solverCommand:process.execPath,solverConfigFile,solverRequiredChecks:['123:test'],solverChecks:req.task.checks,solverAcceptance:req.task.acceptance,...policy}]}),repo=config.repos[0]
  const gh=new FakeGitHub();gh.getRepo=async()=>({owner:gh.owner,clone_url:remote});gh.openIssue(n,{title:'parser',author})
- const state=new StateStore(config.storageDir),e=new Chronos({config,github:gh,git:new Git(),state,queue:new JobQueue(),logger:{info(){},warn(){},error(){}}});await e.setupRepo(repo)
- const w=await e.git.prepareWorktree(repo,n,config.worktreeRoot,{}),target=await e.target(repo,n);mkdirSync(dirname(join(w.dir,path)),{recursive:true});writeFileSync(join(w.dir,path),'fixed');git(w.dir,'add','.');git(w.dir,'commit','-qm','fix');const head=git(w.dir,'rev-parse','HEAD')
- const binding=await newIssueBinding(e,repo);assert.equal(binding.solverRoute,'repository');assert.ok(binding.solverPolicyPin)
- req.runId=snap.runId='11111111-1111-4111-8111-111111111111';req.task.issue.repo=name;req.task.review=repo.solverReview
+ const state=new StateStore(config.storageDir),e=new Chronos({config,github:gh,git:new Git(),state,queue:new JobQueue(),...(host && {pstackHostSession:{status:async()=>({available:true})}}),logger:{info(){},warn(){},error(){}}});await e.setupRepo(repo)
+ const w=await e.git.prepareWorktree(repo,n,config.worktreeRoot,{}),target=await e.target(repo,n)
+ if(priorPath){
+   mkdirSync(dirname(join(w.dir,priorPath)),{recursive:true});writeFileSync(join(w.dir,priorPath),'temporary')
+   git(w.dir,'add','--',priorPath);git(w.dir,'commit','-qm','first attempt');git(w.dir,'revert','--no-edit','HEAD')
+ }
+ for(const file of [path].flat()){mkdirSync(dirname(join(w.dir,file)),{recursive:true});writeFileSync(join(w.dir,file),'fixed')}
+ git(w.dir,'add','.');git(w.dir,'commit','-qm','fix');const head=git(w.dir,'rev-parse','HEAD')
+ const binding=await newIssueBinding(e,repo);assert.equal(binding.solverRoute,host?'host':'repository');assert.ok(binding.solverPolicyPin)
+ req.runId=snap.runId='11111111-1111-4111-8111-111111111111';req.task.issue.repo=name;req.task.review=taskReview??repo.solverReview
  Object.assign(req.task.target,{checkout,worktree:w.dir,branch:w.branch,baseSha:base,startHeadSha:base});Object.assign(snap,{baseSha:base,startHeadSha:base});snap.result.headSha=head;snap.result.checks[0].headSha=head;Object.assign(snap.result.review,{baseSha:base,headSha:head});candidate(snap)
- state.putIssue(name,n,{title:'parser',author,workspacePath:checkout,branch:w.branch,worktree:w.dir,commonDir:w.commonDir,reviewTarget:target,phase:'working',revision:req.runId,...binding,solverBinding:binding.solverEndpointPin,sessionBackend:'pstack',solverTask:req,solverSnapshot:snap});e.verifySolverCommit=async()=>({ok:true,tail:''})
+ state.putIssue(name,n,{title:'parser',author,workspacePath:checkout,branch:w.branch,worktree:w.dir,commonDir:w.commonDir,reviewTarget:target,phase:'working',revision:req.runId,...binding,solverPolicyPin:routePolicyPin(repo,binding.solverRoute,workflowVersion),solverBinding:binding.solverEndpointPin,sessionBackend:'pstack',solverTask:req,solverSnapshot:snap,workflowVersion,...(host && {sessionId:snap.execution.sessionRef,solverHostSnapshot:snap,solverHostLocalHead:head,solverHostReviewer:snap.result.review.reviewerRef})});e.verifySolverCommit=async()=>({ok:true,tail:''})
  const checks=()=>conclusion?[{id:1,name:'test',status:'completed',app:{id:123},conclusion,head_sha:head}]:[];gh.checkRuns=async()=>checks()
  gh.getPull=async(_,num)=>{const p=gh.pulls.find(p=>p.number===num);return {draft:false,mergeable:true,mergeable_state:'clean',...p,merged:!!p.mergedSha,merge_commit_sha:p.mergedSha,head:{ref:w.branch,sha:head,repo:{full_name:name}},base:{ref:'main',sha:base,repo:{full_name:name}}}}
  gh.mergePull=async(_,num,sha)=>{assert.equal(sha,head);git(checkout,'fetch','origin',w.branch);git(checkout,'merge','--no-ff','--no-edit',head);const s=git(checkout,'rev-parse','HEAD');git(checkout,'push','origin','main');gh.pulls.find(p=>p.number===num).mergedSha=s;return {merged:true,sha:s}}
@@ -159,6 +165,111 @@ for(const [condition,policy,exploratory,manual] of [
  await f.run()
  if(manual){assert.equal(f.rec().attentionKind,'policy');assert.equal(f.tip(),f.base);assert.ok(!f.rec().mergeReceipt)}
  else {assert.equal(f.rec().mergeReceipt?.trigger,'auto',f.rec().reviewFailure);assert.notEqual(f.tip(),f.base)}
+})
+
+// medium/spec: the simple-v1 grant is made by local intake, never by the Issue or the solver.
+const simple = {host:true,workflowVersion:'simple-v1',author:'visitor',policy:{solverRequiredChecks:[],solverAcceptance:[]}}
+for (const mode of ['direct','pr']) test(`simple-v1: an independently verified compatible feature lands on main via ${mode} without unconfigured CI`,async t=>{
+  const f=await fixture(t,{...simple,mode,candidate:compatibleFeature}); await f.run()
+  assert.equal(f.rec().phase,'done',f.rec().reviewFailure);assert.equal(f.rec().mergeReceipt?.trigger,'auto')
+  assert.equal(f.rec().mergeReceipt.method,mode);assert.equal(f.rec().mergeReceipt.sha,f.tip());assert.notEqual(f.tip(),f.base)
+  assert.equal(f.rec().solverCi.status,'not-required');assert.equal(f.rec().mergeReceipt.verification.headSha,f.head)
+})
+
+for (const [impact,options] of [
+  ['a public contract',{candidate:s=>{s.result.publicApiChanged=true}}],
+  ['a migration',{path:'db/migrations/add-column.sql'}],
+  ['a reverted sensitive file in the history about to be pushed',{priorPath:'src/security/access.txt'}],
+  ['a package build/test entry point',{path:'packages/widget/package.json'}],
+  ['a cross-component change',{path:Array.from({length:16},(_,i)=>`packages/component-${i%4}/source-${i}.js`)}],
+]) test(`simple-v1: ${impact} stays private until one exact local publication and merge decision`,async t=>{
+  const f=await fixture(t,{...simple,...options});await f.run()
+  assert.equal(f.rec().attentionKind,'major');assert.equal(await f.fix(),'');assert.equal(f.tip(),f.base)
+  const stage='publish-merge', approve=(extra={})=>f.approve({stage,...extra})
+  assert.equal(solverApprovalStage(f.repo,f.rec(),f.e,f.rec().phase),stage)
+  for(const bad of [{stage:'publish'},{stage:'merge'},{actor:'visitor'},{source:'github'},{baseSha:f.head},{headSha:f.base}])await assert.rejects(approve(bad))
+  assert.equal(await f.fix(),'');await approve();assert.equal(f.tip(),f.head,f.rec().reviewFailure)
+  assert.equal(f.rec().mergeReceipt?.trigger,'manual');assert.equal(f.rec().mergeReceipt?.source,'gui');await assert.rejects(approve())
+})
+
+test('simple-v1: a failed independent check can only start a pinned fresh repair, not release this commit',async t=>{
+  const f=await fixture(t,simple), attempts=[]
+  f.e.verifySolverCommit=async()=>({ok:false,code:'check_failed',tail:'private log'})
+  f.e.processIssue=async(...args)=>{attempts.push(args[2])} // no slot yet, keep the same failed candidate
+  await f.run();assert.equal(attempts.length,1);assert.equal(attempts[0].source,'verification')
+  assert.deepEqual([attempts[0].parentRunId,attempts[0].baseSha,attempts[0].headSha],[f.rec().revision,f.base,f.head])
+  assert.doesNotMatch(attempts[0].note,/private log/)
+  f.e.verifySolverCommit=async()=>({ok:true,tail:''});await f.run();assert.equal(attempts.length,2)
+  assert.equal(await f.fix(),'');assert.equal(f.tip(),f.base)
+  f.set({solverRepairCount:3});await f.run();assert.equal(attempts.length,2);assert.equal(f.rec().attentionKind,'blocked')
+})
+
+for(const [condition,options] of [
+  ['its native round predates this workflow',{host:true}],
+  ['a repository endpoint has no native grant',{workflowVersion:'simple-v1'}],
+  ['its pinned branch mode requires review',{host:true,workflowVersion:'simple-v1',mode:'branch'}],
+])test(`an ordinary candidate keeps the original restrictions when ${condition}`,async t=>{
+  const f=await fixture(t,{...options,author:'visitor',candidate:compatibleFeature});await f.run()
+  assert.equal(f.tip(),f.base);assert.ok(!f.rec().mergeReceipt);await assert.rejects(f.approve({stage:'publish-merge'}))
+})
+for(const [condition,options,mutate] of [
+  ['the repository configured no verifier',{policy:{...simple.policy,testCommand:''}},()=>{}],
+  ['the sandbox was unavailable',{},f=>{f.e.verifySolverCommit=async()=>({ok:false,tail:'Verification sandbox unavailable.'})}],
+  ['a downstream task has no independent review',{taskReview:'downstream',candidate:s=>{s.result.review={status:'not_run'}}},()=>{}],
+  ['the sealed reviewer identity differs',{},f=>f.set({solverHostReviewer:'someone-else'})],
+])test(`simple-v1: a safety failure is not an approval when ${condition}`,async t=>{
+  const f=await fixture(t,{...simple,...options});mutate(f);f.e.processIssue=assert.fail
+  await f.run();assert.equal(f.rec().attentionKind,'blocked');await assert.rejects(f.approve({stage:'publish-merge'}))
+  assert.equal(f.tip(),f.base);assert.equal(await f.fix(),'');assert.ok(!f.rec().solverVerificationFailure)
+})
+
+test('simple-v1: a sealed independent review satisfies a legacy downstream review setting',async t=>{
+  const f=await fixture(t,{...simple,policy:{...simple.policy,solverReview:'downstream'},taskReview:'solver'})
+  await f.run();assert.equal(f.rec().mergeReceipt?.sha,f.head,f.rec().reviewFailure)
+})
+
+test('simple-v1: required checks can finish before GitHub removes its PR rule block',async t=>{
+  const f=await fixture(t,{...simple,mode:'pr',policy:{solverRequiredChecks:['123:test']},conclusion:null})
+  const get=f.gh.getPull.bind(f.gh);f.gh.getPull=async(...args)=>({...await get(...args),mergeable_state:'blocked'})
+  await f.run();assert.equal(f.rec().phase,'awaiting-ci',f.rec().reviewFailure);assert.equal(f.tip(),f.base)
+  f.ci('success');f.gh.getPull=get;await f.poll();assert.equal(f.rec().mergeReceipt?.sha,f.tip());assert.notEqual(f.tip(),f.base)
+})
+
+test('simple-v1: approval cannot publish if main changes during independent verification',async t=>{
+  const f=await fixture(t,{...simple,path:'src/auth/session.js'});await f.run()
+  const checkout=f.repo.path
+  f.e.verifySolverCommit=async()=>{
+    writeFileSync(join(checkout,'README'),'maintainer update')
+    for(const args of [['add','--','README'],['commit','-qm','concurrent update'],['push','origin','main']]) execFileSync('git',args,{cwd:checkout,stdio:'ignore'})
+    return {ok:true,tail:''}
+  }
+  await assert.rejects(f.approve({stage:'publish-merge'}));assert.equal(await f.fix(),'');assert.ok(!f.rec().mergeReceipt);assert.notEqual(f.tip(),f.head)
+})
+
+// medium/spec: actions and polling must preserve negative and ambiguous outcomes across restarts.
+test('simple-v1: red CI after local approval blocks this exact candidate even if CI later turns green',async t=>{
+  const f=await fixture(t,{...simple,path:'src/auth/session.js',policy:{solverRequiredChecks:['123:test']},conclusion:null})
+  await f.run();await f.approve({stage:'publish-merge'});assert.equal(f.rec().phase,'awaiting-ci');assert.equal(await f.fix(),f.head)
+  f.ci('failure');await f.poll();assert.equal(f.rec().attentionKind,'blocked');assert.equal(f.tip(),f.base)
+  f.ci('success');await f.poll();await f.run();await assert.rejects(f.approve({stage:'publish-merge'}));assert.equal(f.tip(),f.base)
+})
+test('simple-v1: a stale grant cannot land a candidate when CI becomes ready',async t=>{
+  const f=await fixture(t,{...simple,path:'src/auth/session.js',policy:{solverRequiredChecks:['123:test']},conclusion:null})
+  await f.run();await f.approve({stage:'publish-merge'});assert.equal(f.tip(),f.base)
+  f.set({solverDeliveryGrant:{...f.rec().solverDeliveryGrant,headSha:f.base},solverPublishGrant:f.rec().revision})
+  f.ci('success');await f.poll();assert.equal(f.rec().attentionKind,'blocked');assert.equal(f.tip(),f.base)
+})
+test('simple-v1: approval rechecks independent verification before publishing',async t=>{
+  const f=await fixture(t,{...simple,path:'src/auth/session.js'});await f.run()
+  f.e.verifySolverCommit=async()=>({ok:false,code:'check_failed',tail:''});f.e.processIssue=assert.fail
+  await assert.rejects(f.approve({stage:'publish-merge'}));assert.equal(f.rec().attentionKind,'blocked')
+  await assert.rejects(f.approve({stage:'publish-merge'}));assert.equal(await f.fix(),'');assert.equal(f.tip(),f.base)
+})
+for(const [outcome,method] of [['publication','publishFix'],['merge','pushPinnedBase']])test(`simple-v1: an uncertain ${outcome} attempt is never submitted again`,async t=>{
+  const f=await fixture(t,{...simple,path:'src/auth/session.js'});let attempts=0
+  const adapter=method==='publishFix'?f.e:f.e.git;adapter[method]=async()=>{attempts++;throw Error('transport unavailable')}
+  await f.run();await assert.rejects(f.approve({stage:'publish-merge'}));await f.poll();await f.run()
+  await assert.rejects(f.approve({stage:'publish-merge'}));assert.equal(attempts,1);assert.equal(f.tip(),f.base);assert.ok(!f.rec().mergeReceipt)
 })
 
 test('sensitive local-only PR needs separate pinned publication and merge approvals',async t=>{
