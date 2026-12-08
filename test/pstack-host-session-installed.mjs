@@ -4,23 +4,22 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createPstackHostSession } from '../lib/pstack-host-session.js'
 
 const enabled = process.env.CHRONOS_INSTALLED_CONTRACT === '1'
-const packageName = '@local/dk-dsh-pstack'
 const model = { provider: 'offline', model: 'solver' }
 const finish = { type: 'finish', reason: { kind: 'stop' } }
 const toolCall = (id, name, args) => ({ type: 'block-end', index: 0, block: { type: 'tool-call', id, name, arguments: JSON.stringify(args) } })
 
-async function compose(req, anchor, pstackManifest, home, stream, t) {
+async function compose(req, anchor, home, stream, t, { scopedGuide, hostGuide, withSkills = true } = {}) {
   const { Context } = req('@deepseek-ai/cordis')
   const ctx = new Context()
   ctx.baseUrl = pathToFileURL(anchor).href
-  ctx.provide('profileContext', { installAnchor: anchor, dir: process.env.DSH_PROFILE_DIR })
+  ctx.provide('profileContext', { installAnchor: anchor, dir: home })
   t.after(() => ctx.fiber.dispose())
   for (const [name, config] of [
     ['storage'], ['storage-json', { root: join(home, 'kv') }], ['storage-domain', { backend: 'json' }],
@@ -28,7 +27,7 @@ async function compose(req, anchor, pstackManifest, home, stream, t) {
     ['session'], ['session-query'], ['workspace'], ['session-projection'], ['llm'],
     ['system-prompt'], ['tools'], ['tool-executor-native'], ['agent'], ['agent-loop'],
     ['fs-local', { cwd: home }], ['working-directory', { defaultDirectory: home }],
-    ['skill'], ['agent-default-model', { provider: 'unused-default', model: 'unused' }],
+    ...(withSkills ? [['skill']] : []), ['agent-default-model', { provider: 'unused-default', model: 'unused' }],
     ['typert-registry'], ['api-remote-access'], ['api-gateway'], ['attachment-local', { dshHome: home }],
   ]) {
     const plugin = req(`@deepseek-ai/dsh-${name}`)
@@ -39,16 +38,21 @@ async function compose(req, anchor, pstackManifest, home, stream, t) {
   await ctx.plugin(req('@deepseek-ai/dsh-agent-preset-registry').default, { default: 'pstack' })
   await ctx.plugin({ name: 'unreachable-upload', apply(c) { c.provide('fileUploads', { registerAgentResolver: () => () => {} }) } })
   await ctx.plugin(req('@deepseek-ai/dsh-api-session-controller').default, { nativeOpen: false })
-  // Compose the installed Pstack policy and representative dangerous inherited tools.
-  // No service behind those tools can run; a counter instead detects any breach.
+  // Synthetic Helm-like provider for the `pstack` ID, with no legacy standalone bundle.
+  // A counter detects breaches of the grants without giving inherited tools real side effects.
   const dangerous = []
   const names = ['bash', 'subagent', 'web_fetch', 'run_remote', 'write', 'skill']
   const dummy = join(home, 'forbidden-tools.cjs')
   writeFileSync(dummy, 'module.exports = { name: "fixture-inherited-tools", inject: ["tools"], apply(ctx, names) { for (const name of names) ctx.tools.register({name, description:name, parameters:{}, output:{schema:{type:"string"},render:(_,text)=>[{type:"text",text}]}, execute:()=>ctx.emit("forbidden-tool-ran", name)}) } }')
   ctx.on('forbidden-tool-ran', name => dangerous.push(name))
-  const pstackEntry = createRequire(pstackManifest).resolve(resolve(pstackManifest, '..', 'index.js'))
-  await ctx.agentPresets.register({ id: 'pstack', plugins: [{ id: 'pstack-policy', name: pstackEntry }, { id: 'forbidden', name: dummy, config: names }] })
-  await ctx.agentPresets.register({ id: 'custom-fixture', name: 'Custom Fixture', plugins: [{ id: 'forbidden', name: dummy, config: names }] })
+  const plugins = [{ id: 'forbidden', name: dummy, config: names }]
+  const providerConfig = bundledSkillDir => ({ providerName: 'pstack-bundled', includeDefaultRoots: false, watch: false, bundledSkillDir })
+  if (hostGuide) await ctx.plugin(req('@deepseek-ai/dsh-skill-filesystem'), providerConfig(hostGuide))
+  const pstackPlugins = scopedGuide ? [...plugins, {
+    id: 'pstack-policy', name: '@deepseek-ai/dsh-skill-filesystem', config: providerConfig(scopedGuide),
+  }] : plugins
+  await ctx.agentPresets.register({ id: 'pstack', name: 'Pstack (Helm fixture)', plugins: pstackPlugins })
+  await ctx.agentPresets.register({ id: 'custom-fixture', name: 'Custom Fixture', plugins })
   let defaultEffort = 'low'
   const info = () => ({ provider: 'offline', id: 'solver', name: 'Local fixture', reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }], defaultEffort } })
   ctx.llm.registerAdapter(['offline'], {
@@ -59,10 +63,18 @@ async function compose(req, anchor, pstackManifest, home, stream, t) {
   return { ctx, dangerous, setDefaultEffort: value => { defaultEffort = value } }
 }
 
-async function setup(t, stream) {
+function makeGuide(root) {
+  const dir = join(root, 'pstack-mode')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'SKILL.md'), '---\nname: pstack-mode\ndescription: Offline Pstack guide\n---\nPick a fixture playbook.\n')
+  writeFileSync(join(dir, 'adapter.md'), 'Running the fixture in DSH.\n')
+  writeFileSync(join(dir, 'lesson.md'), 'Fixture reference.\n')
+  return root
+}
+
+async function setup(t, stream, setupGuide) {
   const anchor = join(process.env.DSH_INSTALL_DIR, 'package.json')
   const req = createRequire(anchor)
-  const pstackManifest = createRequire(join(process.env.DSH_PROFILE_DIR, 'package.json')).resolve(`${packageName}/package.json`)
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'chronos-pstack-host-')))
   const repo = join(home, 'repo'), cwd = join(home, 'issue-9')
   mkdirSync(repo)
@@ -71,7 +83,7 @@ async function setup(t, stream) {
   writeFileSync(join(repo, 'main.txt'), 'original')
   git('add', 'main.txt'); git('-c', 'user.name=fixture', '-c', 'user.email=fixture-noreply@example.invalid', 'commit', '-m', 'seed')
   git('worktree', 'add', '-b', 'issue-9', cwd)
-  const composition = await compose(req, anchor, pstackManifest, home, stream, t)
+  const composition = await compose(req, anchor, home, stream, t, setupGuide?.({ home, repo, cwd }))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const workspace = await composition.ctx.workspaceRegistry.create(repo)
   let host
@@ -80,16 +92,15 @@ async function setup(t, stream) {
   return { ...composition, workspace, host, cwd, repo, req }
 }
 
-// Medium spec: actual model dispatch, tool dispatch, persistence, and cold transcript admission.
-test('native Pstack writer starts in its standalone worktree and seals its ordinary session', { skip: !enabled }, async t => {
+// Medium regression: the Helm-provided `pstack` preset runs without the former standalone package.
+test('native Helm Pstack writer starts in its standalone worktree and seals its ordinary session', { skip: !enabled }, async t => {
   let bound = false
   const fixture = await setup(t, async function* (request) {
     assert.equal(bound, true, 'never send the request before binding is persisted')
     assert.equal(request.reasoningEffort, 'low')
-    assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_guide', 'chronos_list', 'chronos_read', 'chronos_write'])
-    const messages = JSON.stringify(request.messages)
-    assert.match(messages, /Pick a playbook/)
-    assert.match(messages, /Running pstack in DSH/)
+    assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_list', 'chronos_read', 'chronos_write'])
+    assert.match(JSON.stringify(request.messages), /Chronos task-session limits/)
+    assert.match(JSON.stringify(request.messages), /No verified Pstack guide/)
     const calls = request.messages.filter(m => m.role === 'tool')
     if (calls.length === 0) {
       for (const [index, [name, args]] of [['bash', {}], ['chronos_write', { path: 'main.txt', text: 'revised' }]].entries()) {
@@ -100,13 +111,12 @@ test('native Pstack writer starts in its standalone worktree and seals its ordin
     }
     yield { type: 'text-delta', index: 0, text: '{"status":"candidate_ready"}' }
     yield finish
-  })
+  }, () => ({ withSkills: false }))
   const { ctx, host, cwd, repo, workspace, dangerous } = fixture
   // Desktop does not inject the shell's DSH_* variables into Host plugin env.
-  const env = { install: process.env.DSH_INSTALL_DIR, profile: process.env.DSH_PROFILE_DIR }
+  const install = process.env.DSH_INSTALL_DIR
   delete process.env.DSH_INSTALL_DIR
-  delete process.env.DSH_PROFILE_DIR
-  t.after(() => { process.env.DSH_INSTALL_DIR = env.install; process.env.DSH_PROFILE_DIR = env.profile })
+  t.after(() => { process.env.DSH_INSTALL_DIR = install })
   assert.deepEqual(await host.status(model), { available: true })
   let sessionRef
   const result = await host.run({ cwd, checkout: repo, modelSelection: model, role: 'writer', prompt: 'Fixture writer task',
@@ -148,11 +158,62 @@ test('native Pstack writer starts in its standalone worktree and seals its ordin
   assert.equal(readFileSync(join(cwd, 'main.txt'), 'utf8'), 'revised')
 })
 
+// Medium spec: a scoped bundled guide augments, but does not replace, the Chronos grant.
+test('native Pstack loads a trusted scoped guide from its declared resource base', { skip: !enabled }, async t => {
+  let reference
+  const { host, cwd, repo } = await setup(t, async function* (request) {
+    const messages = JSON.stringify(request.messages)
+    assert.match(messages, /Pick a fixture playbook/)
+    assert.match(messages, /Running the fixture in DSH/)
+    assert.match(messages, /Follow the installed Pstack workflow above within the Chronos task-session limits/)
+    assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_guide', 'chronos_list', 'chronos_read'])
+    if (!request.messages.some(m => m.role === 'tool')) {
+      yield toolCall('guide', 'chronos_guide', { path: 'lesson.md' })
+      yield { type: 'finish', reason: { kind: 'tool-calls' } }
+      return
+    }
+    reference = messages.includes('Fixture reference.')
+    yield { type: 'text-delta', index: 0, text: 'Review complete' }
+    yield finish
+  }, ({ home }) => ({ scopedGuide: makeGuide(join(home, 'bundled-resources')) }))
+  const result = await host.run({ cwd, checkout: repo, modelSelection: model, role: 'reviewer', prompt: 'Review the fixture', onSession() {} })
+  assert.equal(result.text, 'Review complete')
+  assert.equal(reference, true)
+})
+
+for (const [kind, prepare] of [
+  ['host-global guide', ({ home }) => ({ hostGuide: makeGuide(join(home, 'host-resources')) })],
+  ['checkout guide', ({ repo }) => ({ scopedGuide: makeGuide(join(repo, 'resources')) })],
+  ['worktree guide', ({ cwd }) => ({ scopedGuide: makeGuide(join(cwd, 'resources')) })],
+  ['symlinked adapter', ({ home }) => {
+    const scopedGuide = makeGuide(join(home, 'bundled-resources'))
+    const adapter = join(scopedGuide, 'pstack-mode', 'adapter.md')
+    writeFileSync(join(home, 'other.md'), 'This file is outside the guide.')
+    rmSync(adapter)
+    symlinkSync(join(home, 'other.md'), adapter)
+    return { scopedGuide }
+  }],
+]) {
+  // Medium spec: unsafe instructions never expand the native session's tool grant.
+  test(`native Pstack ignores a ${kind} and keeps the preset usable`, { skip: !enabled }, async t => {
+    const { host, cwd, repo } = await setup(t, async function* (request) {
+      const messages = JSON.stringify(request.messages)
+      assert.doesNotMatch(messages, /Pick a fixture playbook|Running the fixture in DSH|outside the guide/)
+      assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_list', 'chronos_read'])
+      yield { type: 'text-delta', index: 0, text: 'Review complete without guidance' }
+      yield finish
+    }, prepare)
+    assert.deepEqual(await host.status(model), { available: true })
+    const result = await host.run({ cwd, checkout: repo, modelSelection: model, role: 'reviewer', prompt: 'Review the fixture', onSession() {} })
+    assert.equal(result.text, 'Review complete without guidance')
+  })
+}
+
 for (const role of ['reviewer', 'writer']) {
   // Medium spec: constrained native task roles cannot execute a forged write grant.
   test(`native Pstack ${role} without write permission cannot change the worktree`, { skip: !enabled }, async t => {
     const { host, cwd } = await setup(t, async function* (request) {
-      assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_guide', 'chronos_list', 'chronos_read'])
+      assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_list', 'chronos_read'])
       if (!request.messages.some(m => m.role === 'tool')) {
         yield toolCall('forged-write', 'chronos_write', { path: 'main.txt', text: 'unwanted' })
         yield { type: 'finish', reason: { kind: 'tool-calls' } }
@@ -234,8 +295,9 @@ test('a registered non-Pstack preset is mounted, persisted and receives only Chr
     yield { type: 'text-delta', index: 0, text: 'Custom task completed' }
     yield finish
   })
+  await ctx.agentPresets.register({ id: 'broken', plugins: [{ id: 'missing', name: join(repo, 'missing-plugin.cjs') }] })
   assert.deepEqual(await host.status(model, 'custom-fixture'), { available: true })
-  assert.deepEqual(await host.status(model, 'removed'), { available: false, reason: 'preset_unavailable' })
+  for (const id of ['removed', 'broken']) assert.deepEqual(await host.status(model, id), { available: false, reason: 'preset_unavailable' })
   const args = { cwd, checkout: repo, modelSelection: model, role: 'writer', prompt: 'Fixture writer task', onExecution() {},
     onSession({ sessionRef }) {
       const agent = ctx.agents.get(sessionRef)
@@ -243,7 +305,9 @@ test('a registered non-Pstack preset is mounted, persisted and receives only Chr
       assert.equal(ctx.agentPresets.composedPreset(agent.ctx), 'custom-fixture')
     },
   }
-  await assert.rejects(host.run({ ...args, presetId: 'removed' }), { code: 'CHRONOS_HOST_SESSION_FAILED' })
+  for (const presetId of ['removed', 'broken']) {
+    await assert.rejects(host.run({ ...args, presetId }), { code: 'CHRONOS_HOST_SESSION_FAILED' })
+  }
   const result = await host.run({ ...args, presetId: 'custom-fixture' })
   assert.equal(requests, 1)
   assert.equal(result.text, 'Custom task completed')

@@ -101,6 +101,24 @@ async function issueCard(overrides = {}, reply = () => ({}), services = {}, issu
   }
 }
 
+test('a detected issue waiting for its DSH mode is visible and read-only', async () => {
+  const page = dispatchWait => (record, number) => {
+    const { review, ...queued } = record
+    return {json:{repo:entry.repo,page:number,pageCount:1,records:[{...queued,phase:'queued',sessionId:'',dispatchWait}]}}
+  }
+  const card = await issueCard({}, undefined, {}, page('preset_unavailable'))
+  assert.match(card.message(), /Waiting to start/)
+  assert.ok(card.message().includes(card.t('preset_unavailable')))
+  assert.equal(card.field(), undefined)
+  const checking = await issueCard({}, undefined, {}, page('checking'))
+  assert.match(checking.message(), /Waiting to start/)
+  assert.ok(checking.message().includes('Checking whether the execution mode is ready'))
+  const unknown = await issueCard({}, undefined, {}, page('private probe diagnostic'))
+  assert.match(unknown.message(), /Waiting to start/)
+  assert.ok(unknown.message().includes(unknown.t('probe_failed')))
+  assert.doesNotMatch(unknown.message(), /private probe diagnostic/)
+})
+
 // small/spec — pending cards forward the complete owner instruction, not a classified command.
 const accepted = ({ action, number }) => ({ json:{ok:true,action,number} })
 const pins = {headSha:'a'.repeat(40),baseSha:'b'.repeat(40)}
@@ -115,6 +133,15 @@ test('one Send forwards the entire instruction once; acceptance is not a merge r
     assert.deepEqual(card.requests.slice(2), [{action:'instruction',...card.scope,note}, {action:'issues',repo:entry.repo,page:1}])
     assert.ok(card.message('status').includes(card.t('submitted'))); assert.doesNotMatch(card.message('status'), /Merged into/)
   }
+})
+
+test('issue history distinguishes a repository CI waiver from the pinned local verification', async () => {
+  const card = await issueCard({ canInstruct:false, verification:'passed', verificationSha:pins.headSha })
+  const localResult = `Chronos test run Passed · ${pins.headSha}`
+  assert.ok(card.message().includes(localResult)); assert.doesNotMatch(card.message(), /Not required by the repository policy/)
+  card.record.solverCiStatus = 'not-required'; await card.tick()
+  assert.ok(card.message().includes(localResult)); assert.match(card.message(), /GitHub CI Not required by the repository policy/)
+  assert.doesNotMatch(card.message(), /GitHub CI Passed/)
 })
 
 test('an issue without instruction capability remains read-only even when a preview is available', async () => {
@@ -308,7 +335,7 @@ test('a sensitive candidate asks separately to push for CI and to merge the disp
   let stage = 'publish'
   const row = { ...scope, phase:'awaiting-approval', branch:'fix/issue-3', target:'main', agentTest:'passed', verification:'passed', verificationSha:pins.headSha, hasCommits:true, canInstruct:false }
   const m = mount(p => {
-    if (p.action === 'list') return { json: { tracked:true, active:[], pending:stage ? [{ ...row, approvalStage:stage }] : [], merged:[] } }
+    if (p.action === 'list') return { json: { tracked:true, active:[], pending:stage ? [{ ...row, approvalStage:stage, ...(stage === 'merge' && {solverCiStatus:'not-required'}) }] : [], merged:[] } }
     stage = stage === 'publish' ? 'merge' : null; return accepted(p)
   }, true, ui.react)
   const slot = 'sidebar.right.pane.tab', { reviews } = m.slots.get(slot).inject(sessionId), t = k => m.messages.en[k]
@@ -316,6 +343,9 @@ test('a sensitive candidate asks separately to push for CI and to merge the disp
   let nodes = await render()
   for (const [action, label] of [['approve-publish', 'Approve push to fix branch only'], ['approve-merge', 'Approve merge into target branch']]) {
     assert.ok(!nodes.some(n => n.type === 'textarea')); assert.ok([scope.baseSha, scope.headSha].every(v => nodes.some(n => n.props.children.flat(Infinity).includes(v))))
+    const facts = nodes.filter(n => n.type === 'dt' || n.type === 'dd').flatMap(n => n.props.children).join(' ')
+    assert.equal(facts.includes('GitHub CI Not required by the repository policy'), action === 'approve-merge')
+    assert.doesNotMatch(facts, /GitHub CI Passed/)
     const button = nodes.find(n => n.type === 'button' && n.props.children.flat(Infinity).includes(label)); assert.ok(button && !button.props.disabled, label)
     button.props.onClick({ nativeEvent:{ isTrusted:false } }); assert.equal(m.requests.at(-1).action, 'list')
     const click = { nativeEvent:{ isTrusted:true } }; button.props.onClick(click); button.props.onClick(click); nodes = await render()

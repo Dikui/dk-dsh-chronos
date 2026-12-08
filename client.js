@@ -8,7 +8,7 @@ window.__ModuleLoader__.load({
     const messages = {
       en: {
         reviews: 'Chronos issues', reviewIntro: 'View work in progress, review fixes and see confirmed merges for this workspace.', pending: 'Needs attention', merged: 'Merged', noPending: 'No issues need a decision.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'Action not accepted. Refresh to check the current commit and waiting reason.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Instructions accepted. Check the issue for the outcome.', reviewPaused: 'The watcher is not active.', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Commit for review', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Trusted author; automatic fix checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', noCommit: 'No reviewed changes to merge.', mergeHeld: 'The remote outcome is unknown. Instructions are locked to avoid a duplicate merge.', unavailable: 'Not recorded',
-        'awaiting-ci': 'Waiting for CI', 'needs-input': 'Backend needs input',
+        'awaiting-ci': 'Waiting for CI', 'needs-input': 'Backend needs input', remoteCi: 'GitHub CI', ciNotRequired: 'Not required by the repository policy',
         approvePublish: 'Approve push to fix branch only', approveMerge: 'Approve merge into target branch',
         publishHint: 'This sensitive change can trigger CI. Approval pushes only the displayed fix branch; merging requires a separate decision.',
         mergeHint: 'Approve merging the displayed candidate into the displayed base. Chronos will recheck both commits and required checks.',
@@ -37,7 +37,7 @@ window.__ModuleLoader__.load({
         probe_failed: 'The mode readiness check failed.',
         modeScope: 'Applies to new issues only. Presets run with restricted Chronos tools.',
         modeCatalogUnavailable: 'Could not read the DSH mode list. Recheck availability to try again.', modeWithReason: '{mode}: {reason}',
-        modeInherited: 'No global mode saved; Standard applies to new issues until you save one.',
+        modeInherited: 'No global mode saved; Standard applies to new issues until you save one.', dispatchWaiting: 'Waiting to start', dispatchChecking: 'Checking whether the execution mode is ready…',
         loading: 'Loading repositories…', saving: 'Saving changes…', saved: 'Repository settings saved.', retry: 'Reload list',
         empty: 'No repositories configured', emptyHint: 'Add a repository that already has a local checkout. It will stay paused until you enable it.',
         enabled: 'Enabled', paused: 'Paused', repo: 'GitHub repository (owner/name)', path: 'Local checkout path', baseBranch: 'Base branch', mergeMode: 'Merge mode',
@@ -73,7 +73,7 @@ window.__ModuleLoader__.load({
       },
       zh: {
         reviews: 'Chronos 议题', reviewIntro: '查看当前工作区进行中的议题、待处理的修复和已确认的合入记录。', pending: '待处理', merged: '已合入', noPending: '没有需要决定的议题。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '审批要求已受理，请查看议题进展。', reviewPaused: '监听器当前未运行。', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '本次提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '可信作者，修复满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '本轮没有可供核对的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受审批要求。', unavailable: '未记录',
-        'awaiting-ci': '等待 CI', 'needs-input': '后台需要输入',
+        'awaiting-ci': '等待 CI', 'needs-input': '后台需要输入', remoteCi: 'GitHub CI', ciNotRequired: '仓库策略不要求',
         approvePublish: '仅准许推送修复分支', approveMerge: '准许合入目标分支',
         publishHint: '此敏感改动的推送可能触发 CI。本次只准许推送所示修复分支，不准许合入；合入需要另行决定。',
         mergeHint: '本次准许将所示候选合入所示基线。Chronos 仍会核对两端提交和必需检查。',
@@ -102,7 +102,7 @@ window.__ModuleLoader__.load({
         probe_failed: '模式可用性检查未通过。',
         modeScope: '仅对新议题生效；预设仅使用 Chronos 受限工具。',
         modeCatalogUnavailable: '未能读取 DSH 模式列表。请重新检测。', modeWithReason: '{mode}：{reason}',
-        modeInherited: '尚未保存全局模式；新议题默认使用「标准」，可在此保存其他模式。',
+        modeInherited: '尚未保存全局模式；新议题默认使用「标准」，可在此保存其他模式。', dispatchWaiting: '等待派工', dispatchChecking: '正在检查执行模式是否就绪…',
         loading: '正在读取仓库…', saving: '正在保存更改…', saved: '仓库配置已保存。', retry: '重新加载列表',
         empty: '尚未配置仓库', emptyHint: '添加一个已检出到本地的仓库。新仓库默认暂停，需手动启用。',
         enabled: '已启用', paused: '已暂停', repo: 'GitHub 仓库（owner/name）', path: '本地检出路径', baseBranch: '基线分支', mergeMode: '合入方式',
@@ -552,12 +552,13 @@ window.__ModuleLoader__.load({
       const test = value => t(value === 'failed' ? 'testFailed' : value)
       return h('details', null, h('summary', null, t('checks')), h('div', { className: 'dc-checks dc-stack' },
         h('dl', null, fact('target', row.target), fact('agentTest', test(row.agentTest)),
-          fact('verification', [test(row.verification), row.verificationSha].filter(Boolean).join(' · ')), row.hasCommits && fact('reviewed', row.headSha)),
+          fact('verification', [test(row.verification), row.verificationSha].filter(Boolean).join(' · ')),
+          row.solverCiStatus === 'not-required' && fact('remoteCi', t('ciNotRequired')), row.hasCommits && fact('reviewed', row.headSha)),
         !row.hasCommits && h('p', null, t('noCommit')), reasons.length > 0 && h('div', null, h('strong', null, t('moreReasons')), h('ul', null, reasons.map((s, i) => h('li', { key: i }, s))))))
     }
 
     const cardKey = row => `${row.repo}#${row.number}`
-    const issueRow = (rec, repo) => ({ ...rec.review, repo: rec.repo ?? repo, number: rec.number, revision: rec.revision, phase: rec.review?.phase ?? rec.phase })
+    const issueRow = (rec, repo) => ({ ...rec.review, solverCiStatus: rec.solverCiStatus, repo: rec.repo ?? repo, number: rec.number, revision: rec.revision, phase: rec.review?.phase ?? rec.phase })
     function reconcileRemote(current, records, repo) {
       if (!current) return null
       const rec = records.find(r => (r.repo ?? repo) === current.row.repo && r.number === current.row.number)
@@ -663,10 +664,12 @@ window.__ModuleLoader__.load({
         const disabled = controls.disabled || (!!selected && !draft)
         const remoteOnly = remote || r?.remoteCandidate === true
         const reason = r?.reasons[0] || rec.reason, primaryReason = ['needs-decision', 'failed'].includes(row.phase) ? reason : ''
+        const waiting = row.phase === 'queued' && rec.dispatchWait
         return h('li', { key: `${row.repo}#${row.number}:${row.revision}:${row.headSha ?? ''}`, className: 'dc-card dc-issue-card' },
           h('div', { className: 'dc-identity' }, h('span', null, `${row.repo} · #${row.number}`),
-            h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(issuePhaseKey(row.phase, rec.solverWait)))),
+            h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(waiting ? 'dispatchWaiting' : issuePhaseKey(row.phase, rec.solverWait)))),
           h('h2', null, rec.title || t('untitled')),
+          waiting && h('p', { className: 'dc-caption' }, t(waiting === 'checking' ? 'dispatchChecking' : modeReasons.has(waiting) ? waiting : 'probe_failed')),
           row.phase === 'needs-decision' ? h(DecisionReason, { reason: primaryReason, t }) : row.phase === 'failed' && primaryReason ? h('p', { className: 'dc-alert' }, primaryReason)
             : !r && rec.reason && h('p', { className: 'dc-caption' }, rec.reason),
           ['needs-decision', 'awaiting-approval', 'failed'].includes(row.phase) && !r?.canInstruct && !watcherHandover && h('p', { className: 'dc-caption' }, t('readOnlyDecision')),
@@ -994,6 +997,7 @@ window.__ModuleLoader__.load({
         row.summary && h('p', null, row.summary), row.reasons?.length > 0 && h('ul', null, row.reasons.map((s, i) => h('li', { key: i }, s))),
         h('dl', null, value('target', row.branch ? `${row.branch} → ${row.target || '—'}` : row.target), value('agentTest', test(row.agentTest)),
           value('verification', [test(row.verification), row.testCommand, row.verification !== 'not-run' && row.verificationSha].filter(Boolean).join(' · ')),
+          row.solverCiStatus === 'not-required' && value('remoteCi', t('ciNotRequired')),
           row.requestedModel && value('requestedModel', modelLabel(row.requestedModel)),
           row.requestedModel && value('confirmedModel', row.confirmedModel ? modelLabel(row.confirmedModel) : t('unconfirmed')),
           row.baseSha && value('baseCommit', row.baseSha), value('reviewed', row.headSha), row.prNumber && h('div', null, h('dt', null, 'PR'), h('dd', null, row.prUrl ? h('a', { href: row.prUrl, target: '_blank', rel: 'noopener noreferrer' }, `#${row.prNumber}`) : `#${row.prNumber}`)),

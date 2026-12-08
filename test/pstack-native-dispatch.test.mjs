@@ -11,7 +11,7 @@ import { Git } from '../lib/git.js'
 import { JobQueue } from '../lib/queue.js'
 import { StateStore } from '../lib/state.js'
 import { matchesSolverPolicy, newIssueBinding } from '../lib/pstack-dispatch.js'
-import { buildIssuePage } from '../lib/status.js'
+import { buildIssuePage, buildStatus } from '../lib/status.js'
 import { FakeGitHub } from './fixtures/fake-github.mjs'
 
 const repo = 'team/project', modelSelection = { provider: 'signed-in', model: 'fixture' }
@@ -43,7 +43,9 @@ function setup(t, run, settings = {}, executionMode = 'pstack') {
 const candidate = JSON.stringify({ status:'candidate_ready', summary:'Corrected the result', classification:'bug', publicApiChanged:false, reproduction:{status:'reproduced',detail:'Wrong result'}, acceptanceEvidence:['Result fixed'] })
 
 test('Pstack opens native worktree sessions and hands the sealed candidate to independent Chronos verification', async t => {
+  const prompts = []
   const s = setup(t, async ({ cwd, modelSelection: requested, role, prompt, onSession, onExecution }) => {
+    prompts.push(prompt)
     assert.notEqual(cwd, s.path)
     assert.equal(realpathSync(cwd), cwd)
     assert.deepEqual(requested, modelSelection)
@@ -66,6 +68,10 @@ test('Pstack opens native worktree sessions and hands the sealed candidate to in
   await s.e.pstackHostBackend?.onIdle()
   await s.cycle()
   assert.deepEqual(s.calls, ['writer','reviewer'])
+  for (const prompt of prompts) {
+    assert.match(prompt, /using only the restricted Chronos tools/)
+    assert.doesNotMatch(prompt, /Follow the installed Pstack workflow/)
+  }
   const row = s.record()
   assert.equal(row.solverRoute, 'host')
   assert.equal(row.sessionId, sessionRef)
@@ -135,7 +141,7 @@ test('unavailable credentials for a new issue do not block cancelling an existin
   s.github.userComment(2,'me','/retry take the next case')
   s.github.userComment(1,'me',`/cancel ${s.record().revision}`)
   await s.cycle(); assert.equal(s.record().solverCancel,true)
-  assert.equal(s.state.getIssue(repo,2),null)
+  assert.equal(s.state.getIssue(repo,2)?.phase,'queued')
   await s.e.pstackHostBackend.onIdle(); await s.cycle()
   assert.equal(s.record().solverSnapshot.result.code,'cancelled')
 })
@@ -193,12 +199,67 @@ test('new native issues pin the selected DSH preset through dispatch and review,
   assert.equal(s.record().phase, 'awaiting-approval')
 })
 
-test('an unmounted native preset cannot fall back to legacy or to another DSH mode', async t => {
+// Medium/regression: the Desktop Pstack incident hid detected issues behind dispatch readiness.
+test('an unavailable DSH mode leaves every detected issue visible without launching work', async t => {
   const s = setup(t, assert.fail, {}, 'preset:gone')
-  const repo = s.e.config.repos[0]
+  s.github.openIssue(2, {title:'Also detected'})
   s.e.pstackHostSession.status = async (model, id) => {
-    assert.deepEqual(model, modelSelection); assert.equal(id, 'gone'); return {available:false}
+    assert.deepEqual(model, modelSelection); assert.equal(id, 'gone')
+    return {available:false, reason:'preset_unavailable'}
   }
-  await assert.rejects(newIssueBinding(s.e, repo), {status:409})
-  assert.equal(s.record(), null)
+  await s.cycle()
+  const source = {config:s.e.config, watcher:{engine:s.e}}
+  const { records } = buildIssuePage(source, repo, 1)
+  assert.deepEqual(records.map(r => [r.number, r.title, r.phase, r.dispatchWait]), [
+    [2, 'Also detected', 'queued', 'preset_unavailable'], [1, 'Correct the result', 'queued', 'preset_unavailable'],
+  ])
+  const overview = buildStatus(source).repos[repo]
+  assert.equal(overview.counts.queued, 2); assert.equal(overview.runningCount, 0)
+  assert.ok(records.every(r => !r.sessionId && !r.review))
+  assert.deepEqual(s.calls, []); assert.deepEqual(s.github.comments, [])
+})
+
+test('intake records the whole batch before the first mode check and shares its result', async t => {
+  const s = setup(t, assert.fail)
+  s.github.openIssue(2, {title:'Next issue'})
+  const entered = Promise.withResolvers(), release = Promise.withResolvers()
+  let probes = 0
+  s.e.pstackHostSession.status = () => { probes++; entered.resolve(); return release.promise }
+  const cycle = s.cycle()
+  try {
+    await entered.promise
+    const saved = new StateStore(s.e.config.storageDir)
+    const { records } = buildIssuePage({config:s.e.config, watcher:{engine:s.e}}, repo, 1)
+    assert.deepEqual(records.map(({number, phase, dispatchWait}) => [number, phase, dispatchWait]), [[2, 'queued', 'checking'], [1, 'queued', 'checking']])
+    assert.equal(saved.repo(repo).issuesSince, s.github.issues.get(2).updated_at)
+    assert.deepEqual(s.calls, [])
+  } finally {
+    release.resolve({available:false, reason:'pstack_unavailable'})
+    await cycle
+  }
+  assert.equal(probes, 1)
+})
+
+// Medium/regression: a waiting issue is durable even after the GitHub cursor advances.
+test('waiting issues recover after restart without rediscovery or launching a closed issue', async t => {
+  const presets = [], s = setup(t, async ({presetId, role, onSession, onExecution}) => {
+    presets.push(presetId)
+    await onSession({sessionRef, role}); await onExecution({sessionRef, confirmedModel:modelSelection})
+    return {sessionRef, text:'{"status":"no_change","reason":"already_satisfied","summary":"No change","evidence":"The result is correct."}'}
+  }, {}, 'preset:temporarily-missing')
+  s.github.openIssue(2, {title:'Will close'})
+  s.github.openIssue(3, {title:'Keeps the first issue behind the cursor', labels:['chronos:skip']})
+  s.e.pstackHostSession.status = async () => ({available:false, reason:'preset_unavailable'})
+  await s.cycle(); await s.e.stop()
+  const saved = new StateStore(s.e.config.storageDir)
+  assert.ok(saved.repo(repo).issuesSince > s.github.issues.get(1).updated_at)
+  await s.github.closeIssue(repo, 2); s.github.issues.get(2).updated_at = s.github.tick()
+  const next = new Chronos({ ...s.e, config:{...s.e.config, executionMode:'preset:ready'}, state:saved, queue:new JobQueue(),
+    pstackHostSession:{...s.e.pstackHostSession, status:async (_model, id) => ({available:id === 'ready', reason:'preset_unavailable'})} })
+  t.after(() => next.stop())
+  await next.start(); await next.queue.onIdle(); await next.pstackHostBackend.onIdle()
+  await next.pollAll(); await next.queue.onIdle()
+  const { records } = buildIssuePage({config:next.config, watcher:{engine:next}}, repo, 1)
+  assert.deepEqual(records.map(r => [r.number, r.phase, r.dispatchWait]).sort((a,b) => a[0]-b[0]), [[1,'needs-decision',undefined],[2,'done',undefined]])
+  assert.deepEqual(presets,['ready'])
 })

@@ -9,6 +9,7 @@ import { Chronos } from '../lib/chronos.js'
 import { normalizeConfig } from '../lib/config.js'
 import { Git } from '../lib/git.js'
 import { JobQueue } from '../lib/queue.js'
+import { newIssueBinding } from '../lib/pstack-dispatch.js'
 import { StateStore } from '../lib/state.js'
 import { FakeGitHub } from './fixtures/fake-github.mjs'
 const repo = 'team/proj', model = {provider:'test',model:'small'}, protocol='issue-solver/v1'
@@ -38,8 +39,25 @@ function setup(t, overrides={}, global={}) {
       return response?response(req):snapshot()
     } }); c.ensureGlobalEndpoint=ensureGlobalEndpoint; c.pollSolverDeliveries=async()=>{}; c.deliverSolver=async()=>{errors.push('unexpected delivery')}; return c
   }
-  const c=engine(); return {c,config,gh,engine,calls,observed,errors,snapshot,managedLookups,remote,change:f=>{response=f},get request(){return request},rec:(e=c)=>e.state.getIssue(repo,1),cycle:async(e=c)=>{await e.pollAll();await e.queue.onIdle()}}
+  const c=engine()
+  // An older release could admit new work through a managed endpoint. Seed
+  // that frozen record using the same endpoint/policy pin as a repository route.
+  async function savedManagedIssue() {
+    const row={...config.repos[0],solver:'pstack',solverCommand:process.execPath,solverConfigFile}
+    const binding=await newIssueBinding({config:{...config,executionMode:undefined,repos:[row]},repos:()=>[row]},row)
+    return c.state.putIssue(repo,1,{phase:'queued',...binding,solverRoute:'managed'})
+  }
+  return {c,config,gh,engine,calls,observed,errors,snapshot,managedLookups,remote,savedManagedIssue,change:f=>{response=f},get request(){return request},rec:(e=c)=>e.state.getIssue(repo,1),cycle:async(e=c)=>{await e.pollAll();await e.queue.onIdle()}}
 }
+test('explicit Pstack without a native host waits instead of bootstrapping a legacy endpoint', async t => {
+  for (const solver of ['legacy','pstack']) {
+    const s=setup(t,{solver},{executionMode:'pstack'})
+    await s.cycle()
+    assert.equal(s.rec()?.dispatchWait,'host_unavailable')
+    assert.deepEqual(s.managedLookups,[]); assert.deepEqual(s.calls,[]); assert.deepEqual(s.errors,[])
+  }
+})
+
 test('new pstack work writes the exact plan to the Issue and persists a frozen start before invoking Helm',async t=>{
   const s=setup(t,{testCommand:'legacy shell only',solverChecks:[{id:'unit',argv:['node','--test']} ]}); await s.cycle()
   assert.deepEqual(s.errors,[]); assert.deepEqual(s.calls.map(x=>x.op),['start']); const [{saved,comments}]=s.observed
@@ -48,20 +66,14 @@ test('new pstack work writes the exact plan to the Issue and persists a frozen s
   assert.deepEqual(s.request.task.acceptance,['Empty input yields no rows']); assert.deepEqual(s.request.task.checks,[{id:'unit',argv:['node','--test']}]);assert.deepEqual(s.rec().solverSnapshot,s.snapshot())
 })
 
-// Global intake/upgrade [medium/spec]. Block the FIFO, restart, and dispatch from disk rather than from the new setting.
-for (const intake of ['issue','retry']) test(`a queued ${intake} pins the managed endpoint before a mode switch`, async t => {
-  const githubToken='demo'
-  const s=setup(t,{solver:'legacy'}, {executionMode:'pstack', githubToken})
-  const row=s.config.repos[0]
-  let release; s.c.queue.push('block',()=>new Promise(r=>release=r)); await s.c.setupRepo(row)
-  if (intake==='issue') await s.c.pollIssues(row)
-  else { s.gh.userComment(1,'me','/retry check parser'); await s.c.pollComments(row) }
-  const saved=s.rec(); assert.equal(saved?.solver,'pstack'); assert.equal(saved.phase,'queued'); assert.equal(saved.solverRoute,'managed')
+// Upgrade [medium/spec]: recover the exact endpoint from disk, not from the new setting.
+test('a queued managed record from an older version keeps its endpoint after a mode switch', async t => {
+  const githubToken='demo', s=setup(t,{solver:'legacy'}, {executionMode:'preset:standard', githubToken})
+  const saved=await s.savedManagedIssue()
+  assert.equal(saved.solverRoute,'managed'); assert.equal(saved.phase,'queued')
   assert.ok(!JSON.stringify(saved).includes(githubToken)); assert.doesNotMatch(JSON.stringify(saved),/(?:ab){32}/)
-  const stopped=s.c.stop(); release(); await stopped
-  s.config.executionMode='legacy'
   const fresh=s.engine(); await fresh.start(); await fresh.queue.onIdle(); await fresh.stop()
-  assert.equal(s.managedLookups[0],false); assert.ok(s.managedLookups.length>1 && s.managedLookups.slice(1).every(v=>v===true))
+  assert.deepEqual(s.managedLookups,[true])
   assert.deepEqual(s.calls.map(c=>c.op),['start']); assert.deepEqual(s.errors,[]); assert.equal(s.rec(fresh).phase,'working')
 })
 
@@ -103,7 +115,7 @@ function enableDelivery(s,e) {
 }
 test('a managed candidate still needs its original CI and pinned approval after switching to legacy',async t=>{
   const s=setup(t,{solver:'legacy',mergeMode:'branch',testCommand:'test parser',solverRequiredChecks:['39:ci']},{executionMode:'pstack'})
-  enableDelivery(s,s.c);await s.cycle();const result=candidate(s),base=s.request.task.target.baseSha
+  await s.savedManagedIssue(); enableDelivery(s,s.c);await s.cycle();const result=candidate(s),base=s.request.task.target.baseSha
   s.change(()=>s.snapshot('finished',2,result));await s.cycle();assert.equal(s.rec().phase,'awaiting-ci')
   await s.c.stop();s.config.executionMode='legacy'
   const fresh=s.engine();enableDelivery(s,fresh);await s.cycle(fresh);assert.equal(s.rec(fresh).phase,'awaiting-ci')
@@ -116,7 +128,7 @@ test('a managed candidate still needs its original CI and pinned approval after 
 test('changing the endpoint, route or frozen gates cannot grant a pending solver approval',async t=>{
   for (const change of ['endpoint','route','policy','repo identity']) {
     const s=setup(t,{solver:'legacy',mergeMode:'branch',testCommand:'test parser'},{executionMode:'pstack'}), row=s.config.repos[0]
-    enableDelivery(s,s.c);await s.cycle();const result=candidate(s),base=s.request.task.target.baseSha
+    await s.savedManagedIssue(); enableDelivery(s,s.c);await s.cycle();const result=candidate(s),base=s.request.task.target.baseSha
     s.change(()=>s.snapshot('finished',2,result));await s.cycle();assert.equal(s.rec().phase,'awaiting-approval')
     let repoForAction=row
     if (change==='endpoint') writeFileSync(join(row.path,'..','endpoint.json'),JSON.stringify({providerId:'replacement',stateDir:join(row.path,'..','ledger'),controlKey:'cd'.repeat(32)}))
@@ -138,7 +150,7 @@ test('CI repair binds a fresh round to the explicit terminal parent, exact tips 
 })
 
 test('maintainer retry of managed work after a mode switch uses the same endpoint without inheriting approval',async t=>{
-  const s=setup(t,{solver:'legacy'}, {executionMode:'pstack'});await s.cycle();s.config.executionMode='legacy';const parent=s.request;s.change(()=>s.snapshot('finished',2,{status:'needs_input',question:'Use blanks?',summary:'choose'}));await s.cycle()
+  const s=setup(t,{solver:'legacy'}, {executionMode:'pstack'});await s.savedManagedIssue();await s.cycle();s.config.executionMode='legacy';const parent=s.request;s.change(()=>s.snapshot('finished',2,{status:'needs_input',question:'Use blanks?',summary:'choose'}));await s.cycle()
   s.gh.userComment(1,'outsider','/retry allow blanks');await s.cycle();assert.equal(s.request.runId,parent.runId)
   s.change(()=>s.snapshot());s.gh.userComment(1,'me','/retry allow blanks');await s.cycle();assert.notEqual(s.request.runId,parent.runId);assert.equal(s.request.task.followUp.parentRunId,parent.runId);assert.equal(s.rec().reviewRequested,true);assert.equal(s.rec().sessionId,'')
 })

@@ -64,37 +64,28 @@ async function ok(host, action, opts) {
   assert.equal(status, 200, JSON.stringify(body)); return body
 }
 
-// small/regression: Desktop exposes profileContext to the Host, not the shell-only DSH_* variables.
-test('the mode selector discovers the installed Pstack in a Desktop Host without shell metadata', async t => {
-  const root = mkdtempSync(join(realpathSync(tmpdir()),'chronos-mode-profile-'))
-  t.after(() => rmSync(root,{recursive:true,force:true}))
-  for (const key of ['DSH_PROFILE_DIR','DSH_PROFILE','DSH_INSTALL_DIR']) {
-    const old = process.env[key]
-    delete process.env[key]
-    t.after(() => { if (old !== undefined) process.env[key] = old })
-  }
-  const dir = join(root,'profile'), pkg = join(dir,'node_modules','@local','dk-dsh-pstack')
-  mkdirSync(pkg,{recursive:true})
-  writeFileSync(join(pkg,'package.json'),JSON.stringify({name:'@local/dk-dsh-pstack',bin:{'pstack-issue-solver':'./solver.js'}}))
-  // This is only an installed entry marker: with no runner configured, it must not execute.
-  writeFileSync(join(pkg,'solver.js'),'#!/usr/bin/env node\nthrow new Error("solver must not run")\n')
-  const host = fixture({storageDir:join(root,'storage')},{profileContext:{dir}})
-  const {executionMode} = await ok(host,{action:'list'})
-  assert.deepEqual(executionMode, modeView('preset:standard', false, 'model_unavailable'))
+// Small/regression: an installed legacy endpoint is not a registered DSH execution mode.
+test('an absent DSH registry does not invent a selectable Pstack mode', async () => {
+  const host = modeFixture({}, async () => assert.fail('must not probe an unregistered mode'), {agentPresets:undefined})
+  const first = await ok(host,{action:'list'})
+  assert.deepEqual(first.executionMode, missingCatalog())
+  assert.equal((await host.post({action:'set-mode',mode:'pstack',revision:first.revision})).status,409)
 })
 
 // Global mode, small/spec: use the real local-owner route and editor transaction;
 // substitute only the trusted provider readiness probe. No user profile is modified.
 const modeOption = (id, reason = 'ready', extra = {}) => ({id, available:reason === 'ready', reason, ...extra})
-const modeView = (selected, explicit, reason = 'ready') => ({selected, explicit, options:[modeOption('pstack',reason), modeOption('preset:standard','preset_unavailable')]})
+const missingCatalog = (selected = 'preset:standard', explicit = false) => ({selected, explicit, catalogUnavailable:true,
+  options:[modeOption(selected,'preset_unavailable')]})
 function modeFixture(raw, probe, extra={}) {
-  return fixture(raw,{ ...extra, apply:ctx=>registerManagement(ctx,null,null,null,probe) })
+  return fixture(raw,{ agentPresets:{list:async () => [{id:'pstack'}]}, ...extra, apply:ctx=>registerManagement(ctx,null,null,null,probe) })
 }
 test('saving the global mode never rewrites repositories and stale tabs cannot switch it back', async()=>{
   const raw={repos:[addValue], privateSetting:'not public'}, calls=[]
   const f=modeFixture(raw,async (_cfg,{prepare})=>{calls.push(prepare);return {available:true,reason:'ready',secret:'not public'}})
   const list=await ok(f,{action:'list'})
-  assert.deepEqual(list.executionMode,modeView('preset:standard', false))
+  assert.deepEqual(list.executionMode,{selected:'preset:standard', explicit:false,
+    options:[modeOption('pstack'), modeOption('preset:standard','preset_unavailable')]})
   assert.deepEqual(calls,[false]);assert.doesNotMatch(JSON.stringify(list),/not public/)
   const next=await ok(f,{action:'set-mode',mode:'pstack',revision:list.revision})
   assert.deepEqual(next.executionMode,{selected:'pstack', explicit:true, options:[modeOption('pstack')]})
@@ -298,7 +289,7 @@ test('panel changes only managed fields and never returns unrelated raw config',
   const original = { repo: first.repo, path: first.path, baseBranch: 'main', mergeMode: 'direct', enabled: true }
   assert.deepEqual(list, {
     repos: [original], revision: list.revision,
-    executionMode: modeView('preset:standard', false, 'probe_failed'),
+    executionMode: missingCatalog(),
   })
   assert.equal(typeof list.revision, 'string')
   // Preserve non-panel edits made after list but before this editor transaction.
@@ -783,7 +774,7 @@ test('idle configuration keeps management available without starting a watcher',
   for (const raw of [{}, { repos: [{ ...addValue, enabled: false }] }]) {
     const host = fixture(raw, { apply }); assert.equal(host.effects, 0); assert.equal(host.mounted, true)
     const list = await ok(host, { action: 'list' }); assert.equal(list.repos.length, raw.repos?.length ?? 0)
-    assert.deepEqual(list.executionMode, modeView('preset:standard', false, 'host_unavailable'))
+    assert.deepEqual(list.executionMode, missingCatalog())
     assert.equal((await host.post({ action: 'instruction', repo: addValue.repo, number: 3, revision: '11111111-1111-4111-8111-111111111111', note: 'explain' })).status, 503)
   }
   for (const missing of ['connection', 'webServer', 'configEditor']) {

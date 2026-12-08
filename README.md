@@ -2,9 +2,13 @@
 
 DeepSeek Harness 插件：监控 GitHub 仓库的 issue。新 issue 出现时，在对应的本地仓库里开一个独立 worktree，拉起 dsh 会话分诊、复现、修复和验证，再按规则自动合入，或者等待你处理。
 
-> **选择后台执行模式**：Chronos 设置的「任务执行模式」跟随当前 DSH 注册的 Agent 模式，包括内置和自定义模式。保存后用于所有已启用仓库的新 Issue；已入队任务仍使用原模式。原生会话在独立 worktree 中使用仓库已选模型和 Chronos 受限工具，不继承互动会话的工具权限。未保存全局选择时默认使用「标准」；已有仓库配置优先。旧版 headless CLI 模式已从设置中移除。参见[准备与故障排查](./docs/issue-solver/v1/operator.md)和 [Issue Solver v1 协议](./docs/issue-solver/v1/README.md)。
+> **选择后台执行模式**：Chronos 设置的「任务执行模式」跟随当前 DSH 注册的 Agent 模式，包括内置和自定义模式。保存后用于所有已启用仓库的新 Issue；已绑定执行器的任务仍使用原模式。模式不可用时，检测到的新 Issue 会显示为「等待派工」，不会自动切换到其他模式。原生会话在独立 worktree 中使用仓库已选模型和 Chronos 受限工具，不继承互动会话的工具权限。未保存全局选择时默认使用「标准」；已有仓库配置优先。旧版 headless CLI 模式已从设置中移除。参见[准备与故障排查](./docs/issue-solver/v1/operator.md)和 [Issue Solver v1 协议](./docs/issue-solver/v1/README.md)。
 
 ## 处理流程
+
+**新 Issue（原生会话 / Pstack）**：Chronos 在独立工作树派工，核对绑定到本轮候选的验收、审查与 `testCommand` 独立复验，再按仓库策略交付。PR 默认要求明确的 GitHub 必需检查；没有配置检查不是通过。仅无远端 CI 要求的仓库可显式设 `mergeMode: pr`、`solverCiMode: local-only`，并将 `solverRequiredChecks` 留空。此时不查 check-run，不代表 GitHub CI 通过；可信作者、已复现且兼容的修复、独立审查、敏感变更审批和 GitHub 分支规则都不变。该选择不会放宽以前的派工。详见[运维手册](./docs/issue-solver/v1/operator.md#chronos-仓库配置)。
+
+**已有旧版 CLI 任务**仍走原流程：
 
 ```
 轮询 issue / 评论（每个仓库各一对游标）
@@ -128,7 +132,9 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 | `remote` | `origin` | |
 | `baseBranch` | `main` | |
 | `mergeMode` | `direct` | `direct`、`pr` 或 `branch` |
-| `testCommand` | 空 | 插件独立复跑的测试命令；留空时只看会话自己的报告 |
+| `solverCiMode` | `required` | 原生会话 / Pstack 的逐仓交付策略；`local-only` 仅适用于 `pr`，不会关闭仓库工作流或绕过远端保护 |
+| `solverRequiredChecks` | `[]` | 必需的 `appId:checkName` 列表；默认 `required` 下空列表阻止 PR 合入，`local-only` 下必须为空 |
+| `testCommand` | 空 | 独立复验命令；新 Issue 的候选必须在隔离快照中实际复验成功，无命令不交付 |
 | `trustedAuthors` | `[]` | 在仓库创建者之外追加的可信用户 |
 | `includeLabels` / `excludeLabels` | `[]` | 按标签过滤；带 `chronos:skip` 标签的 issue 一律跳过 |
 | `extraInstructions` | 空 | 追加到这个仓库会话提示词里的说明 |

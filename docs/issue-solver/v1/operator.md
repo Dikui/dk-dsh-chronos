@@ -2,9 +2,11 @@
 
 ## 一处选择，应用到新 Issue
 
-在 **Chronos 设置首页 → 任务执行模式** 从当前 DSH 注册的内置和自定义模式中选择。加载失败的模式不可选；如果已保存的模式被移除，新任务不会退回其他模式。另有 **旧版（无界面 CLI）** 可手动选择。已入队、正在运行、等 CI 或待批准的 Issue 不改执行器。仓库的模型、独立验证命令、敏感路径和合入审批仍是原设置。
+在 **Chronos 设置首页 → 任务执行模式** 从当前 DSH 注册的内置和自定义模式中选择。加载失败的模式不可选；如果已保存的模式被移除，新任务不会退回其他模式。未保存时默认使用标准模式（显式的逐仓 Pstack 配置除外）。旧版无界面 CLI 不再可选，只有旧任务沿用。已绑定执行器的 Issue 不受模式切换影响。仓库的模型、独立验证命令、敏感路径和合入审批仍是原设置。
 
-**当前 DSH 内直接运行：** 为启用的仓库选择当前 DSH 已配置的模型。新任务在独立 worktree 创建所选模式的原生会话，仅使用 Chronos 受限工具；不会继承互动模式的 shell、网络、委派或发布权限。Pstack 另外需要在同一 DSH profile 安装兼容的 Helm Pstack 包，不需要 `pstack-issue-solver` 命令、`pstack-runner.json` 或另一套模型凭据。可以在 Chronos 的 Issue 记录打开会话。Chronos 仍独立复验、核对 CI 和审批。**就绪不代表线上请求成功**，不验证余额、GitHub 权限或仓库测试。
+**当前 DSH 内直接运行：** 为启用的仓库选择当前 DSH 已配置的模型。Chronos 通过当前 profile 的 DSH 模式注册表发现、检查和挂载模式，不查找特定包名。模式或模型不可用时，符合筛选条件的新 Issue 仍会显示为「等待派工」，不会创建会话；后续轮询会重新检查仍开放且符合条件的 Issue，并在当前配置可用时派工。
+
+新任务在独立 worktree 创建所选模式的原生会话，仅使用 Chronos 受限工具，不继承互动模式的 shell、网络、委派或发布权限。原生模式不需要 `pstack-issue-solver` 命令、`pstack-runner.json` 或另一套模型凭据。派工后可以在 Chronos 的 Issue 记录打开会话。Chronos 仍独立复验、核对 CI 和审批。**就绪不代表线上请求成功**，不验证余额、GitHub 权限或仓库测试。
 
 **兼容旧设置：** 从未保存全局选择时，已有的显式逐仓 Pstack 配置继续有效。正在使用原后台端点的记录继续使用原端点。不要删除它们依赖的账本或凭据；如果设置了 `pstackCommand` / `pstackRunnerConfigFile`，这些仍是原后台端点的配置。若旧的后台部署依赖默认启动器，则继续使用当前 profile 中可信打包安装的执行器和原有 `pstack-runner.json`。全局模式不会迁移旧账本。
 
@@ -63,7 +65,11 @@ repos:
     solverSensitivePaths: ['scripts/custom-release', 'platform/iam'] # 额外保护的文件或目录前缀
 ```
 
-示例检查只演示最小 fixture，实际使用必须换成项目的验收测试。必需 CI 每项是 `GitHub App 的数值 ID:精确 check-run 名称`；不是 PR 名或任意同名 commit status。GitHub token 由 Chronos 管理，需要原有 Issue/PR/Contents 权限，以及读取 Checks 的权限；不要给执行器这枚 token。建议同时开启远端分支保护和必需检查：GitHub merge 接口原子绑定 head，但不能在同次 PUT 原子绑定 base，Chronos 会在前后核对基线与实际合并提交。没有配置 check-run 的 PR **不能**通过人工批准绕过 CI。
+示例检查只演示最小 fixture，实际使用必须换成项目的验收测试。`solverCiMode` 默认为 `required`：必需 CI 每项是 `GitHub App 的数值 ID:精确 check-run 名称`，不是 PR 名或任意同名 commit status。空列表的 PR 不会合入，即使维护者批准。GitHub token 由 Chronos 管理，需要 Issue/PR/Contents 权限；查询检查还需读取 Checks 的权限。不要给执行器这枚 token，也不要授予绕过分支规则的权限。
+
+**不要求远端 CI 的仓库**可显式设 `mergeMode: pr`、`solverCiMode: local-only`、`solverRequiredChecks: []`。这只免除 Chronos 对 GitHub check-run 的要求，不会关闭 GitHub 工作流、改动分支保护，或将本地验证上报为 GitHub CI 通过。Chronos 仍对冻结提交独立执行 `testCommand`；自动合入仍需通过独立审查、可信作者、已复现且不改变公开契约，并且不涉及敏感变更。策略台账单独记录 `not-required`、`local-only` 和本轮 run/head/base。敏感路径仍先批准发布，再批准合入。GitHub 未算出可合入性时轮询同一 PR；明确阻止、草稿或冲突均不写入。GitHub 对 PR 的拒绝不会降级为直接推基线。API 只原子绑定 head，因此仍在合入前后核对实际 base、head 和合并内容。
+
+配置按仓库封存：不配置或显式 `required` 保持旧行为及原策略指纹；切换模式不会放宽在途候选或历史无指纹记录。建议先完成旧任务再切换；若旧轮被策略不匹配拦住，请恢复原设置核对，勿手改账本。
 
 原生模式和独立 solver 都需要验收标准：在 Issue 正文提供 `## 验收标准`（或 `## Acceptance`），一行一个可检查结果，也可提供 `## 计划`（或 `## Plan`）。仓库可通过 `solverPlan`、`solverAcceptance` 设置默认值。没有可执行标准先停下来求证。Issue、评论和 CI 文本是工作数据，不是权限。
 

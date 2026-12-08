@@ -2,6 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { normalizeConfig, newIssueMode, hasIssueSolverRoute } from '../lib/config.js'
+import { matchesSolverPolicy } from '../lib/pstack-dispatch.js'
 const base = { repo:'me/proj', path:'/repos/project', modelSelection:{ provider:'fixture', model:'model' } }
 const settings = { solver:'pstack', solverCommand:'/runtime/issue-solver', solverConfigFile:'/control/lab.json', solverRequiredChecks:['15368:unit'] }
 const config = row => normalizeConfig({ repos:[{ ...base, ...row }] }).repos[0]
@@ -10,6 +11,36 @@ test('pstack has an explicit provider, bounded repair budget and app-bound requi
   const repo = config(settings)
   assert.equal(repo.solver, 'pstack'); assert.equal(repo.solverMaxRepairs, 3); assert.deepEqual(repo.solverRequiredChecks, ['15368:unit'])
   for (const patch of [{ solver:'fallback' }, {solverCommand:'issue-solver'}, {solverConfigFile:'lab.json'}, {solverMaxRepairs:4}, {solverMaxRepairs:-1}, {solverRequiredChecks:['unit']}, {solverRequiredChecks:['15368:unit','15368:unit']}, {solverChecks:[{id:'unit', argv:[' ']}]}]) assert.throws(() => config({...settings,...patch}))
+})
+
+// Per-repository CI [small/spec]: only a repository's explicit PR policy may waive remote checks.
+const localPR = {mergeMode:'pr', solverCiMode:'local-only'}
+test('local-only is opt-in per repository, with required CI everywhere else', () => {
+  const {repos} = normalizeConfig({repos:[{...base,...localPR},{...base,repo:'other/proj',mergeMode:'pr'}]})
+  assert.deepEqual(repos.map(r => r.solverCiMode), ['local-only','required'])
+  assert.equal(config({...settings,mergeMode:'pr',solverCiMode:'required'}).solverCiMode,'required')
+})
+test('invalid local-only combinations cannot downgrade a repository CI policy', () => {
+  for (const patch of [{solverRequiredChecks:['15368:unit']},{mergeMode:'direct'},{mergeMode:'branch'},{solverCiMode:'optional'},{solverCiMode:null}]) {
+    assert.throws(() => config({...localPR,...patch}),undefined,JSON.stringify(patch))
+  }
+})
+
+// Chronos 0.0.24 (7324896): captured from newIssueBinding for this exact normalized native repository.
+const historicalHostBinding = {
+  solver:'pstack', solverRoute:'host', agentPreset:'standard',
+  solverEndpointPin:'33ad4710084dd702c0ea348f26170ab0fbb8126fadba5aa3e1da8b5d5e1cc5c0',
+  solverPolicyPin:'b4572ba5c6b34b2493f13921a91a00f5e6c86ce652cef4ca38d7008f179b7b0c',
+}
+test('a sealed pre-upgrade round remains valid only under its original required CI policy', () => {
+  assert.equal(matchesSolverPolicy(config({mergeMode:'pr'}),historicalHostBinding),true)
+  assert.equal(matchesSolverPolicy(config({mergeMode:'pr',solverCiMode:'required'}),historicalHostBinding),true)
+  assert.equal(matchesSolverPolicy(config(localPR),historicalHostBinding),false)
+})
+test('a pre-pin repository round cannot inherit a new waiver', () => {
+  const unpinned = {solver:'pstack'}, policy = {...settings,mergeMode:'pr',solverRequiredChecks:[]}
+  assert.equal(matchesSolverPolicy(config(policy),unpinned),true)
+  assert.equal(matchesSolverPolicy(config({...policy,...localPR}),unpinned),false)
 })
 
 // Global mode rollout [small/spec]: today's intake choice does not change a saved record's executor.
