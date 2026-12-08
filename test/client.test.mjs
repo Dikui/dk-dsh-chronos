@@ -78,21 +78,24 @@ function componentHost() {
 }
 
 // Drive the main slot, the card’s controlled textarea and its actual form without a DOM.
-async function issueCard(overrides = {}, reply = () => ({}), services = {}, issuePage = (record, page) => ({json:{repo:entry.repo,page,pageCount:1,records:[record]}})) {
+async function issueCard(overrides = {}, reply = () => ({}), services = {}, issuePage = (record, page) => ({json:{repo:entry.repo,page,pageCount:1,records:[record]}}), filtered = false) {
   const ui = componentHost(), scope = { repo:entry.repo, number:3, revision:'11111111-1111-4111-8111-111111111111' }
   const review = { phase:'needs-decision', summary:'', reasons:[], target:'main', headSha:'a'.repeat(40), hasCommits:true,
     canRemote:true, canInstruct:true, canDiff:true, agentTest:'unknown', verification:'not-run', verificationSha:'', ...overrides }
   const record = { ...scope, review, phase:review.phase, title:'Example', author:'', reason:'', sessionId:`session-${scope.revision}`, issueUrl:'', updatedAt:null }
-  const m = mount(p => p.action === 'list' ? {json:snapshot} : p.action === 'issues'
+  const list = filtered ? {...snapshot,status:{enabled:true,phase:'running',error:'',startedAt:null,lastPollAt:null,intervalSec:120,
+    repos:{[entry.repo]:{paused:false,counts:{'awaiting-approval':0,'needs-decision':1}}}}} : snapshot
+  const m = mount(p => p.action === 'list' ? {json:list} : p.action === 'issues'
     ? issuePage(record, p.page)
     : reply(p), true, ui.react, services)
   const t = (key, args = {}) => m.messages.en[key].replace(/\{(\w+)\}/g, (_, name) => args[name])
   let nodes
   const render = async () => { nodes = await ui.render(m.components.get('main'), { ...m.slots.get('main').inject(), t }) }
-  const button = label => nodes.find(n => n.type === 'button' && n.props.children.flat(Infinity).includes(label))?.props
+  const button = label => nodes.find(n => n.type === 'button' &&
+    (n.props.children.flat(Infinity).includes(label) || n.props['aria-label'] === label))?.props
   const click = async label => { const b = button(label); assert.ok(b && !b.disabled, label); b.onClick({}); await render() }
   const field = () => nodes.find(n => n.type === 'textarea')?.props
-  await render(); await click(t('issueHistory'))
+  await render(); await click(filtered ? `${t('sessionListTitle', {scope:t('scopeAll'),status:t('phasePending')})}: 1` : t('issueHistory'))
   return { scope, record, click, button, t, field, requests:m.requests, async tick() { m.tick(); await render() },
     async type(note) { assert.ok(field() && !field().disabled, 'issue card must offer a writable input'); field().onChange({ target:{value:note} }); await render() },
     submitButton: () => nodes.find(n => n.type === 'button' && n.props.type === 'submit')?.props,
@@ -123,6 +126,49 @@ test('a detected issue waiting for its DSH mode is visible and read-only', async
 const accepted = ({ action, number }) => ({ json:{ok:true,action,number} })
 const pins = {headSha:'a'.repeat(40),baseSha:'b'.repeat(40)}
 const preview = {...pins,baseBranch:'main',branch:'fix/issue-3',commitsAhead:1,text:'+actual',truncated:false}
+
+const redispatchPage = (record, page, flag) => {
+  const { review, ...unstarted } = record
+  return {json:{repo:entry.repo,page,pageCount:1,records:[{...unstarted,sessionId:'',canRedispatch:flag}]}}
+}
+
+test('an unstarted issue offers redispatch, not approval; a double click sends one pinned action', async () => {
+  let started = false
+  const card = await issueCard({}, request => { started = true; return accepted(request) }, {},
+    (record,page) => redispatchPage(record,page,started ? undefined : true))
+  const button = card.button('Dispatch again')
+  assert.ok(button && !button.disabled)
+  assert.match(card.message(), /does not approve a merge/)
+  assert.equal(card.field(),undefined)
+  button.onClick({}); button.onClick({}); await card.tick()
+  assert.deepEqual(card.requests.slice(2), [{action:'redispatch',...card.scope},{action:'issues',repo:entry.repo,page:1}])
+  assert.match(card.message('status'), /Dispatch accepted/)
+  assert.equal(card.button('Dispatch again'),undefined)
+})
+
+test('an unconfirmed redispatch is not resent until the owner refreshes', async () => {
+  const card = await issueCard({}, ({number}) => ({json:{ok:true,action:'instruction',number}}), {},
+    (record,page) => redispatchPage(record,page,true))
+  await card.click('Dispatch again')
+  assert.match(card.message('alert'), /Refresh before trying again/)
+  assert.equal(card.button('Dispatch again').disabled,true)
+  await card.click(card.t('refresh'))
+  assert.equal(card.button('Dispatch again').disabled,false)
+  assert.doesNotMatch(card.message(), /Refresh before trying again/)
+  assert.equal(card.requests.filter(p => p.action === 'redispatch').length,1)
+})
+
+test('redispatch from the pending filter keeps confirmation when the card leaves the list', async () => {
+  const phases = ['awaiting-approval','needs-decision']; let started = false
+  const card = await issueCard({}, request => { started = true; return accepted(request) }, {}, (record,page) => {
+    const { json } = redispatchPage(record,page,true)
+    return {json:{...json,repo:null,phases,records:started ? [] : json.records}}
+  }, true)
+  await card.click('Dispatch again')
+  assert.match(card.message('status'), /Dispatch accepted/)
+  assert.equal(card.button('Dispatch again'),undefined)
+  assert.deepEqual(card.requests.slice(-2),[{action:'redispatch',...card.scope},{action:'issues',repo:null,phases,page:1}])
+})
 
 test('one Send forwards the entire instruction once; acceptance is not a merge receipt', async () => {
   for (const [phase, note] of [['awaiting-approval','  测试通过才合入。\n失败请修复，保留旧 API。  '], ['needs-decision','approve'], ['failed','Do not merge. Retry with the original input.']]) {

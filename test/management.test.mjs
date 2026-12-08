@@ -170,7 +170,7 @@ test('the list carries watcher summaries while settings mutations return setting
   assert.equal('status' in editor, false, 'a settings mutation returns settings only')
 })
 
-test('only freeform owner instructions can write; all text and optional preview pins are preserved', async () => {
+test('owner instructions preserve freeform text and optional preview pins', async () => {
   const calls = [], host = fixture({ repos: [addValue] }, { apply: ctx => registerManagement(ctx, () => null, null, (body, currentRepo) => {
     assert.equal(currentRepo().baseBranch, settings.baseBranch); calls.push(body)
     return { ok: true, action: body.action, number: body.number }
@@ -194,7 +194,26 @@ test('only freeform owner instructions can write; all text and optional preview 
   assert.deepEqual(calls, valid)
 })
 
-// small/spec — issue-solver/v1 §6. The unscoped repository manager observes waits; it cannot grant solver authority.
+test('only a local owner can redispatch; the request carries no instructions or approval pins', async () => {
+  const calls = [], raw = { repos:[{...addValue,testCommand:'fixture checks'}] }
+  const host = fixture(raw, { apply:ctx => registerManagement(ctx, null, null, (body, currentConfig) => {
+    assert.equal(currentConfig().repos[0].testCommand,'fixture checks')
+    calls.push(body)
+    return {ok:true,action:body.action,number:body.number}
+  }) })
+  const req = {action:'redispatch',repo:addValue.repo,number:3,revision:'11111111-1111-4111-8111-111111111111'}
+  for (const patch of [{note:'approve'},{headSha:'a'.repeat(40)},{actor:'local'},{revision:'HEAD'}]) {
+    assert.equal((await host.post({...req,...patch})).status,400)
+  }
+  assert.equal((await host.post(req,{address:'192.0.2.1'})).status,403)
+  host.connection.browserPeer.principal.kind = 'agent'
+  assert.equal((await host.post(req)).status,403)
+  host.connection.browserPeer.principal.kind = 'owner'
+  assert.deepEqual(await ok(host,req),{ok:true,action:'redispatch',number:3})
+  assert.deepEqual(calls,[req]); assert.deepEqual(host.entry.options.config,raw)
+})
+
+// small/spec — issue-solver/v1 §6. The repository manager cannot approve a solver candidate.
 test('repository issue history identifies the current backend wait without exposing chat or workspace approval', async () => {
   const repo = 'team/app', revision = '11111111-1111-4111-8111-111111111111', question = 'Keep the original date format?'
   const base = { solver:'pstack', revision, solverTask:{ runId:revision }, sessionId:`session-${revision}` }

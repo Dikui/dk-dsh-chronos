@@ -21,6 +21,9 @@ window.__ModuleLoader__.load({
         decisionNote: 'Review instructions', lastReport: 'Previous run report', checks: 'Checks and branch', options: 'See the options', decisionTitle: 'Your decision', noReason: 'No specific question was recorded.', moreReasons: 'Other checks', partialReport: 'Report preview is truncated. Open the session for the full report.', diffStale: 'The changes are no longer current. Refresh this issue.', diffFailed: 'Could not read the changes. Refresh the issue and try again.', viewDiff: 'View changes to review', hideDiff: 'Hide changes', partialDiff: 'Showing the first 64 KiB.', noDiff: 'No changed lines.', waitingReason: 'Waiting reason',
         discardNote: 'Leave this page and discard your unsent feedback?', readOnlyDecision: 'This record cannot accept instructions. Check the issue or the original session.',
         decisionHint: 'Describe everything you want the original session to do…',
+        redispatch: 'Dispatch again', redispatchHint: 'Starts work on this issue. This does not approve a merge.',
+        redispatching: 'Checking and dispatching the issue…', redispatchAccepted: 'Dispatch accepted. Check the issue status for progress.',
+        redispatchRefused: 'No new run was confirmed. Refresh to check the issue and its waiting reason before trying again.',
         title: 'Chronos', repositories: 'Repositories', intro: 'Select a status or open a repository to review changes and send instructions to an issue session.',
         add: 'Add repository', edit: 'Edit settings', pause: 'Pause', enable: 'Enable', remove: 'Remove', refresh: 'Refresh', cancel: 'Cancel', backToRepos: 'Back to repositories', save: 'Save changes',
         executionMode: 'Task execution mode', standardMode: 'Standard', ptcMode: 'PTC', minimalMode: 'Minimal', creatorMode: 'Creator', saveMode: 'Save mode', modeSaved: 'Task execution mode saved.',
@@ -86,6 +89,9 @@ window.__ModuleLoader__.load({
         decisionNote: '审批要求', lastReport: '上一轮处理报告', checks: '测试与分支', options: '查看备选方案', decisionTitle: '需要你决定', noReason: '本轮没有记录具体问题。', moreReasons: '其他检查', partialReport: '这里只展示报告节选；完整内容请查看原会话。', diffStale: '待审改动已变化，请刷新议题。', diffFailed: '未能读取待审改动，请刷新议题后重试。', viewDiff: '查看待审改动', hideDiff: '收起改动', partialDiff: '仅展示前 64 KiB。', noDiff: '没有更改的行。', waitingReason: '等待原因',
         discardNote: '离开此页并放弃尚未发送的意见？', readOnlyDecision: '这条记录目前不接受审批要求，可从原会话或议题查看进展。',
         decisionHint: '写下希望原会话如何处理这个议题，可包含条件或多项要求…',
+        redispatch: '重新派工', redispatchHint: '启动这个议题的处理，不会批准合入。',
+        redispatching: '正在核对议题并派工…', redispatchAccepted: '重新派工已受理，请查看议题状态。',
+        redispatchRefused: '未能确认新一轮派工。请刷新并查看议题状态和等待原因，再决定是否重试。',
         title: 'Chronos 议题自愈', repositories: '仓库', intro: '选择状态或打开仓库，即可查看改动并向议题会话发送审批要求。',
         add: '添加仓库', edit: '编辑配置', pause: '暂停', enable: '启用', remove: '移除', refresh: '刷新', cancel: '取消', backToRepos: '返回仓库列表', save: '保存更改',
         executionMode: '任务执行模式', standardMode: '标准', ptcMode: 'PTC', minimalMode: '极简', creatorMode: '创造', saveMode: '保存模式', modeSaved: '任务执行模式已保存。',
@@ -366,6 +372,10 @@ window.__ModuleLoader__.load({
         if (!acceptedInstruction(data, payload.number)) throw new Error('Invalid review response')
         return data
       }
+      if (payload.action === 'redispatch') {
+        if (data?.ok !== true || data.action !== 'redispatch' || data.number !== payload.number) throw new Error('Invalid redispatch response')
+        return data
+      }
       if (payload.action === 'issues') return issuePage(data, payload)
       if (typeof data?.revision !== 'string' || !Array.isArray(data.repos) || !data.repos.every(r =>
         typeof r?.repo === 'string' && typeof r.path === 'string' && typeof r.baseBranch === 'string' && modes.includes(r.mergeMode) && typeof r.enabled === 'boolean')) throw new Error()
@@ -420,6 +430,7 @@ window.__ModuleLoader__.load({
       },
       models: signal => request({ action: 'models' }, signal),
       async instruct(row, note, signal, preview) { return request(instruction(row, note, preview), signal) },
+      redispatch: ({ repo, number, revision }, signal) => request({ action: 'redispatch', repo, number, revision }, signal),
       async remoteDiff({ repo, number, revision, target }, signal) {
         const data = await request({ action: 'remote-diff', repo, number, revision }, signal)
         if (!fullSha(data?.headSha) || !fullSha(data.baseSha) || data.headSha === data.baseSha || data.branch !== `fix/issue-${number}`
@@ -558,7 +569,8 @@ window.__ModuleLoader__.load({
     }
 
     const cardKey = row => `${row.repo}#${row.number}`
-    const issueRow = (rec, repo) => ({ ...rec.review, solverCiStatus: rec.solverCiStatus, repo: rec.repo ?? repo, number: rec.number, revision: rec.revision, phase: rec.review?.phase ?? rec.phase })
+    const issueRow = (rec, repo) => ({ ...rec.review, solverCiStatus: rec.solverCiStatus, repo: rec.repo ?? repo, number: rec.number, revision: rec.revision, phase: rec.review?.phase ?? rec.phase,
+      canRedispatch: rec.canRedispatch === true && rec.phase === 'needs-decision' && !rec.review && !rec.sessionId && attemptRevision.test(rec.revision) })
     function reconcileRemote(current, records, repo) {
       if (!current) return null
       const rec = records.find(r => (r.repo ?? repo) === current.row.repo && r.number === current.row.number)
@@ -672,7 +684,11 @@ window.__ModuleLoader__.load({
           waiting && h('p', { className: 'dc-caption' }, t(waiting === 'checking' ? 'dispatchChecking' : modeReasons.has(waiting) ? waiting : 'probe_failed')),
           row.phase === 'needs-decision' ? h(DecisionReason, { reason: primaryReason, t }) : row.phase === 'failed' && primaryReason ? h('p', { className: 'dc-alert' }, primaryReason)
             : !r && rec.reason && h('p', { className: 'dc-caption' }, rec.reason),
-          ['needs-decision', 'awaiting-approval', 'failed'].includes(row.phase) && !r?.canInstruct && !watcherHandover && h('p', { className: 'dc-caption' }, t('readOnlyDecision')),
+          !watcherHandover && (row.canRedispatch ? h('div', { className: 'dc-controls' },
+            h(Button, { primary: true, disabled: disabled || controls.blocked, onClick: () => controls.redispatch(row),
+              'aria-describedby': `chronos-redispatch-${row.revision}` }, t('redispatch')),
+            h('small', { id: `chronos-redispatch-${row.revision}`, className: 'dc-caption' }, t('redispatchHint')))
+            : ['needs-decision', 'awaiting-approval', 'failed'].includes(row.phase) && !r?.canInstruct && h('p', { className: 'dc-caption' }, t('readOnlyDecision'))),
           !remoteOnly && r?.canDiff && h(DiffPreview, { row, t, repositories, disabled }),
           r?.canRemote && h(RemoteReview, { row, t, view: remote, disabled: disabled || controls.blocked,
             open: controls.openRemote, collapse: controls.collapse, returnLocal: controls.returnLocal }),
@@ -756,6 +772,7 @@ window.__ModuleLoader__.load({
           if (!ctl.signal.aborted) {
             waitingForPrevious.current = result.watcherWaitingForPrevious === true && !result.records.some(rec => rec.review?.canInstruct || rec.review?.canDiff || rec.review?.canRemote)
             page.current = result.page; remoteReview.refresh(result.records, repo); setData(result); setError(''); setBlocked(false)
+            return true
           }
         } catch (err) {
           // A transient background failure during handover must not stop the
@@ -816,6 +833,32 @@ window.__ModuleLoader__.load({
           }
         } finally { if (intent.current === ctl) { intent.current = null; if (!ctl.signal.aborted) setSending(false) } }
       }
+      const redispatch = async row => {
+        if (intent.current || blocked || busy || draft || !row.canRedispatch || data?.watcherWaitingForPrevious) return
+        pending.current?.abort(); pending.current = null
+        cancelSessionOpen()
+        const ctl = new AbortController(); intent.current = ctl; setSending(true); setFeedback({ row, key: 'redispatching' })
+        try {
+          await repositories.redispatch(row, ctl.signal)
+          if (!ctl.signal.aborted) {
+            const refreshed = await load(page.current)
+            if (!ctl.signal.aborted) {
+              setFeedback({ row, key: refreshed ? 'redispatchAccepted' : 'acceptedNotRefreshed' })
+              heading.current?.focus()
+            }
+          }
+        } catch (err) {
+          if (!ctl.signal.aborted) {
+            setBlocked(true)
+            setFeedback({ row, key: err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : err.status === 409 ? 'redispatchRefused' : 'reviewUncertain', clearOnRefresh: true })
+          }
+        } finally { if (intent.current === ctl) { intent.current = null; if (!ctl.signal.aborted) setSending(false) } }
+      }
+      const refresh = async () => {
+        if (intent.current) return
+        if (!blocked) setFeedback('')
+        if (await load(page.current) && feedback?.clearOnRefresh) setFeedback('')
+      }
       const locked = busy || sending || !!draft
       const noInteractive = locked
       const confirmLeave = () => !(draft?.note || Object.keys(saved).length) || window.confirm(t('discardNote'))
@@ -826,13 +869,13 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'dc-issues' },
         h('div', { className: 'dc-trail' }, h(Button, { disabled: sending, onClick: leave }, '← ', t('backToRepos')), h('span', { 'aria-hidden': true }, '/'), repo ?? t('scopeAll')),
         h('div', { className: 'dc-issue-toolbar' }, h('h1', { ref: heading, tabIndex: -1 }, t(group?.label ?? 'issueHistory')),
-          h(Button, { disabled: locked, onClick: () => { if (!blocked) setFeedback(''); void load(page.current) } }, t('refresh'))),
+          h(Button, { disabled: locked, onClick: refresh }, t('refresh'))),
         feedback && h('p', { className: blocked ? 'dc-alert' : 'dc-status', role: blocked ? 'alert' : 'status' }, `${feedback.row.repo} · #${feedback.row.number} — ${t(feedback.key, feedback.args)}`),
         busy && h('p', { role: 'status' }, t('loadingReviews')), error && h('p', { className: 'dc-alert', role: 'alert' }, t(error)),
         data?.watcherWaitingForPrevious === true && h('p', { className: 'dc-status', role: 'status' }, t('watcherHandover')),
         data && h(IssueRecords, { records: data.records, repo, repositories, t, openSession: openSession && openOriginalSession,
           sessionOpening, sessionError, history, toggleHistory, watcherHandover: data.watcherWaitingForPrevious === true, filtered: !!group,
-          draft, saved, discard, submit, change, disabled: busy || sending, blocked, noInteractive,
+          draft, saved, discard, submit, redispatch, change, disabled: busy || sending, blocked, noInteractive,
           remote, openRemote: remoteReview.open, collapse: remoteReview.collapse, returnLocal: remoteReview.returnLocal }),
         h(UnsentNotes, { t, notes: saved, editable: new Set(data?.records.filter(rec => rec.review?.canInstruct).map(rec => cardKey(issueRow(rec, repo)))) }),
         data?.pageCount > 1 && h('div', { className: 'dc-controls dc-pager' },

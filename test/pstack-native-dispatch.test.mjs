@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { Chronos } from '../lib/chronos.js'
 import { normalizeConfig } from '../lib/config.js'
 import { Git } from '../lib/git.js'
+import { createRepositoryIssueAction } from '../lib/issue-actions.js'
 import { JobQueue } from '../lib/queue.js'
 import { StateStore } from '../lib/state.js'
 import { matchesSolverPolicy, newIssueBinding } from '../lib/pstack-dispatch.js'
@@ -103,6 +104,54 @@ test('an unstructured issue is investigated without granting automatic landing',
   assert.equal(s.record().phase,'awaiting-approval',s.record().reviewFailure)
   assert.equal(s.record().solverSnapshot.result.status,'candidate_ready')
   assert.equal(git(s.remote,'rev-parse','main'),base)
+})
+
+test('the repository page can redispatch a pinned issue with no previous solver round, without granting landing', async t => {
+  const s = setup(t, async ({cwd,role,onSession,onExecution}) => {
+    const ref = role === 'writer' ? sessionRef : reviewerRef
+    await onSession({sessionRef:ref,role})
+    if (role === 'reviewer') return {sessionRef:ref,text:'{"status":"passed","detail":"Reviewed the change"}'}
+    await onExecution({sessionRef:ref,confirmedModel:modelSelection})
+    writeFileSync(join(cwd,'source.txt'),'corrected')
+    return {sessionRef:ref,text:candidate,paths:new Set(['source.txt'])}
+  }, {mergeMode:'direct', solverRequiredChecks:['42:unit']})
+  s.e.verifySolverCommit = async () => ({ok:true,tail:''})
+  s.github.checkRuns = async () => [{app:{id:42},name:'unit',head_sha:s.record().solverSnapshot.result.headSha,status:'completed',conclusion:'success'}]
+  s.github.issues.get(1).body = '问题概述\n结果错误。\n\n期望结果\nThe result is corrected.'
+  const config = s.e.config, cfg = config.repos[0], revision = '11111111-1111-4111-8111-111111111111'
+  const base = git(s.remote,'rev-parse','main')
+  await s.e.setupRepo(cfg)
+  const binding = await newIssueBinding(s.e,cfg)
+  s.state.putIssue(repo,1,{...binding,phase:'needs-decision',revision,reviewFailure:'Missing acceptance criteria (old version)'})
+  // Mirror the old intake failure: only the issue and its executor pin existed.
+  assert.equal(s.record().solverTask,undefined)
+  const source = () => ({config,watcher:{engine:s.e}}), act = createRepositoryIssueAction(source)
+  const rows = (...args) => buildIssuePage(source(),...args).records
+  assert.equal(rows(repo,1)[0].canRedispatch,true)
+  assert.equal(rows(null,1,['needs-decision','awaiting-approval'])[0].canRedispatch,true)
+  const request = {action:'redispatch',repo,number:1,revision}, saved = () => config
+  const savedRepo = patch => ({...config,repos:[{...cfg,...patch}]})
+  await assert.rejects(act({...request,revision:'22222222-2222-4222-8222-222222222222'},saved),{status:409})
+  await assert.rejects(act(request,() => savedRepo({enabled:false})),{status:409})
+  await assert.rejects(act(request,() => savedRepo({testCommand:'different policy'})),{status:409})
+  await assert.rejects(act(request,() => ({...config,worktreeRoot:join(config.storageDir,'moved')})),{status:409})
+  await assert.rejects(act(request,saved,cfg.path),{status:409})
+  await assert.rejects(s.e.reviewAction(cfg,request,'maintainer'),{status:400})
+  let reads = 0
+  await assert.rejects(act(request,() => ++reads === 1 ? config : savedRepo({enabled:false})),{status:409})
+  await s.e.queue.onIdle()
+  assert.deepEqual(s.calls,[])
+  const first = act(request,saved)
+  await assert.rejects(act(request,saved),{status:409})
+  assert.deepEqual(await first,{ok:true,action:'redispatch',number:1})
+  await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  assert.deepEqual(s.calls,['writer','reviewer'])
+  assert.notEqual(s.record().revision,revision)
+  assert.equal(s.record().reviewRequested,true)
+  assert.equal(s.record().phase,'awaiting-approval',s.record().reviewFailure)
+  assert.equal(rows(repo,1)[0].canRedispatch,undefined)
+  assert.equal(git(s.remote,'rev-parse','main'),base)
+  await assert.rejects(act({...request,revision:s.record().revision},saved),{status:409})
 })
 
 test('a trusted pinned cancellation stops the native writer and cannot publish its late answer', async t => {
