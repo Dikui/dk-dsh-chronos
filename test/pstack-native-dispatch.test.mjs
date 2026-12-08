@@ -187,7 +187,7 @@ test('a native candidate seals its readable functional change outside the solver
 test('new native intake never republishes private plan text, even when GitHub refuses its progress update', async t => {
   const s = setup(t, async ({role,onSession,onExecution}) => {
     await onSession({role,sessionRef}); await onExecution({sessionRef,confirmedModel:modelSelection})
-    return {sessionRef,text:JSON.stringify({status:'no_change',reason:'cannot_reproduce',summary:'Investigated',evidence:'Checked the report'})}
+    return {sessionRef,text:JSON.stringify({status:'no_change',reason:'answered',summary:'Investigated',evidence:'Checked the report'})}
   }, {solverPlan:'Internal-only plan'})
   s.github.issues.get(1).body = 'Reported result.'
   const feedback=[]
@@ -195,7 +195,7 @@ test('new native intake never republishes private plan text, even when GitHub re
   await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
   assert.deepEqual(s.calls,['writer'])
   assert.ok(feedback.length); assert.doesNotMatch(feedback.join('\n'),/Internal-only plan|\/retry|\/cancel|\/approve/)
-  assert.match(feedback.at(-1),/未能复现/); assert.equal(s.record().result.summary,'Investigated')
+  assert.match(feedback.at(-1),/无需修改/); assert.equal(s.record().result.summary,'Investigated')
 })
 
 // Medium/regression: formatting is neither a grant nor a veto; delivery still needs repository policy and verified receipts.
