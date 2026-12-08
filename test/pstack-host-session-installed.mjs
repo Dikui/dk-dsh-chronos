@@ -158,6 +158,40 @@ test('native Helm Pstack writer starts in its standalone worktree and seals its 
   assert.equal(readFileSync(join(cwd, 'main.txt'), 'utf8'), 'revised')
 })
 
+// Medium/spec: only the Host can admit a correction into the same task session.
+test('native writer keeps its bound session and observed reads across a supervisor correction', { skip: !enabled }, async t => {
+  const {host,cwd} = await setup(t, async function* (request) {
+    if (!request.messages.some(m => m.role === 'tool')) {
+      yield toolCall('read','chronos_read',{path:'main.txt'})
+      yield {type:'finish', reason:{kind:'tool-calls'}}; return
+    }
+    const corrected = JSON.stringify(request.messages).includes('Recheck the empty input')
+    yield {type:'text-delta',index:0,text:corrected ? 'Checked empty input' : 'Incomplete evidence'}; yield finish
+  })
+  let ref, executions=0
+  const result = await host.run({cwd,modelSelection:model,role:'writer',prompt:'Investigate the display',
+    onSession({sessionRef}) {assert.equal(ref,undefined); ref=sessionRef}, onExecution(){executions++},
+    onDraft(answer) {
+      assert.equal(answer.sessionRef,ref); assert.equal(answer.inspected,true)
+      if (answer.text==='Incomplete evidence') return 'Recheck the empty input'
+    },
+  })
+  assert.equal(result.text,'Checked empty input'); assert.equal(result.sessionRef,ref); assert.equal(executions,1)
+})
+
+// Medium/spec: a self-authored file is not evidence from the existing repository.
+test('investigation cannot manufacture its own evidence by writing before reading a source file', {skip:!enabled}, async t => {
+  const {host,cwd} = await setup(t, async function* (request) {
+    const calls = request.messages.filter(m=>m.role==='tool').length
+    if (!calls) yield toolCall('early','chronos_write',{path:'main.txt',text:'premature'})
+    else if (calls===1) yield toolCall('source','chronos_read',{path:'main.txt'})
+    else { yield {type:'text-delta',index:0,text:'Source read'}; yield finish; return }
+    yield {type:'finish',reason:{kind:'tool-calls'}}
+  })
+  const result=await host.run({cwd,modelSelection:model,role:'writer',prompt:'Inspect before changing anything',onSession(){},onExecution(){},onDraft(){}})
+  assert.equal(result.inspected,true); assert.equal(result.paths.size,0); assert.equal(readFileSync(join(cwd,'main.txt'),'utf8'),'original')
+})
+
 // Medium spec: a scoped bundled guide augments, but does not replace, the Chronos grant.
 test('native Pstack loads a trusted scoped guide from its declared resource base', { skip: !enabled }, async t => {
   let reference
