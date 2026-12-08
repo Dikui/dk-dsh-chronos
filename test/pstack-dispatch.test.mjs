@@ -218,6 +218,76 @@ test('a trusted retry can dispatch a pre-upgrade intake hold using its original 
   assert.deepEqual(s.request?.task.acceptance,['空输入返回空列表。']);assert.equal(s.rec().reviewRequested,true)
 })
 
+// Installer #1 / archive-manager #2-3 [medium/regression]: run the real poll and persist to disk.
+const oldIntakeErrors = [
+  '未能核验计划、验收标准、执行器或工作树。请维护者核对配置，并在 Issue 的 ## Acceptance 或 ## 验收标准 下列出可观察标准。',
+  '未能核验本轮任务、执行器或工作树。请维护者核对配置与本地状态。',
+]
+async function seedHold(s, message, patch={}) {
+  const binding=await newIssueBinding(s.c,s.config.repos[0])
+  return s.c.state.putIssue(repo,1,{...binding,phase:'needs-decision',revision:'bbbbbbbb-1111-4111-8111-111111111111',
+    error:message,reviewFailure:message,reviewReadyAt:new Date(s.gh.clock).toISOString(),...patch})
+}
+for (const [i,message] of oldIntakeErrors.entries()) test(`poll recovers unstarted historical hold ${i+1} without merge authority`,async t=>{
+  const s=setup(t);const hold=await seedHold(s,message);const restarted=s.engine()
+  await s.cycle(restarted);assert.deepEqual(s.calls.map(c=>c.op),['start']);assert.equal(s.rec(restarted).reviewRequested,true)
+  assert.equal(s.rec(restarted).solverEndpointPin,hold.solverEndpointPin);assert.equal(s.rec(restarted).solverPolicyPin,hold.solverPolicyPin)
+  await s.cycle(restarted);assert.deepEqual(s.calls.map(c=>c.op),['start','get'])
+})
+
+// Archive-manager #2-3 [medium/regression]: simulate a marked Git read outage, never real network.
+test('a first Git read outage waits for ordinary polls and retains its binding through restart',async t=>{
+  const s=setup(t), row=s.config.repos[0];let reads=0
+  const unavailable=async()=>{reads++;throw Object.assign(new Error('offline'),{code:'CHRONOS_GIT_READ_UNAVAILABLE'})}
+  s.c.git.remoteHead=unavailable;await s.cycle()
+  const initial=s.rec();assert.equal(initial.phase,'queued');assert.equal(initial.dispatchWait,'git_read_unavailable')
+  assert.equal(initial.solverTask,undefined);assert.deepEqual(s.gh.botComments(1),[])
+  for(let i=0;i<3;i++){s.c.pollSolverRounds(row);await s.c.queue.onIdle()};await s.cycle();assert.equal(reads,1)
+  const fresh=s.engine();fresh.git.remoteHead=unavailable;s.config.executionMode='preset:replacement';await fresh.start();await fresh.queue.onIdle();t.after(()=>fresh.stop())
+  assert.equal(reads,1);s.gh.clock+=s.config.pollIntervalSec*1000;await s.cycle(fresh);assert.equal(reads,2)
+  s.gh.clock+=s.config.pollIntervalSec*1000;await s.cycle(fresh);assert.equal(reads,2,'second wait should back off')
+  assert.deepEqual(s.gh.botComments(1),[]);fresh.git=new Git();s.gh.clock+=s.config.pollIntervalSec*1000
+  await s.cycle(fresh);assert.deepEqual(s.calls.map(c=>c.op),['start']);assert.equal(s.rec(fresh).solverEndpointPin,initial.solverEndpointPin)
+  assert.equal(s.rec(fresh).solverRoute,initial.solverRoute);assert.equal(s.rec(fresh).dispatchWait,null)
+})
+
+// Medium/regression: recovery authority is narrower than a manual retry.
+test('historical admission ignores stale, filtered or non-intake records',async t=>{
+  const s=setup(t), row=s.config.repos[0], text=oldIntakeErrors[1];const first=await seedHold(s,text)
+  const extras=[{error:'manual decision'}, {phase:'awaiting-approval'}, {phase:'done'}, {solverHistory:[{}]},
+    {solverPolicyPin:'a'.repeat(64)}, {solverEndpointPin:'b'.repeat(64)}, {dispatchRecovery:'attempted'}, {attempt:1}, {intakeRetry:true}]
+  for (const [i,fields] of extras.entries()) {
+    const n=i+2;s.gh.openIssue(n,{title:'Do not replay'});s.c.state.putIssue(repo,n,{...first,number:n,...fields})
+  }
+  s.gh.issues.get(1).labels=[{name:'chronos:skip'}];await s.cycle();assert.deepEqual(s.calls,[])
+  s.gh.issues.get(1).labels=[];const get=s.gh.getIssue.bind(s.gh);s.gh.getIssue=async (r,n)=>{
+    const issue=await get(r,n);if(n===1)s.c.state.putIssue(repo,1,{reviewFailure:'superseded',revision:'another-revision'});return issue
+  };await s.cycle();assert.deepEqual(s.calls,[]);assert.equal(s.rec().reviewFailure,'superseded')
+  assert.equal(row.enabled,true)
+})
+
+test('a replaced repository executor leaves historical intake on the original decision',async t=>{
+  const s=setup(t), hold=await seedHold(s,oldIntakeErrors[0]),r=s.config.repos[0]
+  writeFileSync(r.solverConfigFile,JSON.stringify({providerId:'replacement',stateDir:join(r.path,'..','ledger'),controlKey:'cd'.repeat(32)}))
+  await s.cycle();assert.deepEqual(s.rec(),hold);assert.deepEqual(s.calls,[]);assert.deepEqual(s.gh.botComments(1),[])
+})
+
+test('a failed read after creating a worktree stays a visible conflict and is not replayed',async t=>{
+  const s=setup(t);s.c.git.remoteBase=async()=>{throw Object.assign(Error('offline'),{code:'CHRONOS_GIT_READ_UNAVAILABLE'})}
+  await s.cycle();assert.equal(s.rec().phase,'needs-decision');assert.equal(s.rec().dispatchWait,null)
+  assert.equal(s.rec().solverTask,undefined);assert.equal(s.gh.botComments(1).length,1)
+  await s.cycle(s.engine());await s.cycle(s.engine());assert.deepEqual(s.calls,[]);assert.equal(s.gh.botComments(1).length,1)
+})
+
+test('a stale delayed retry cannot reopen a different revision inside the issue queue',async t=>{
+  const s=setup(t), original=s.c.git.remoteHead.bind(s.c.git)
+  s.c.git.remoteHead=async()=>{throw Object.assign(Error('offline'),{code:'CHRONOS_GIT_READ_UNAVAILABLE'})};await s.cycle()
+  s.c.git.remoteHead=original;s.gh.clock+=s.config.pollIntervalSec*1000
+  const hold=Promise.withResolvers();s.c.queue.push('unrelated',()=>hold.promise)
+  await s.c.pollAll();s.c.state.putIssue(repo,1,{phase:'done',dispatchWait:null,revision:'newer-closed-record'});hold.resolve()
+  await s.c.queue.onIdle();assert.equal(s.rec().phase,'done');assert.deepEqual(s.calls,[])
+})
+
 test('when investigation finds a missing product decision, only a trusted retry can resume work',async t=>{
   const s=setup(t);s.gh.issues.get(1).body='The column layout needs improvement.'
   await s.cycle();const parent=s.request.runId

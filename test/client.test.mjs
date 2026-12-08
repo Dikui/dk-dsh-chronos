@@ -122,6 +122,15 @@ test('a detected issue waiting for its DSH mode is visible and read-only', async
   assert.doesNotMatch(unknown.message(), /private probe diagnostic/)
 })
 
+// small/regression — a first-dispatch Git outage needs no action from the issue author.
+test('a temporary Git read failure tells the owner the issue will retry automatically', async () => {
+  const card = await issueCard({}, undefined, {}, ({review, ...record}, page) => ({json:{repo:entry.repo,page,pageCount:1,
+    records:[{...record,phase:'queued',sessionId:'',dispatchWait:'git_read_unavailable'}]}}))
+  assert.ok(/Git.*retry automatically/i.test(card.message()), 'show the Git retry reason instead of a mode error')
+  assert.equal(card.field(), undefined)
+  assert.equal(card.button('Dispatch again'), undefined)
+})
+
 // small/spec — pending cards forward the complete owner instruction, not a classified command.
 const accepted = ({ action, number }) => ({ json:{ok:true,action,number} })
 const pins = {headSha:'a'.repeat(40),baseSha:'b'.repeat(40)}

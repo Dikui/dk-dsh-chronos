@@ -106,6 +106,36 @@ test('an unstructured issue is investigated without granting automatic landing',
   assert.equal(git(s.remote,'rev-parse','main'),base)
 })
 
+// Desktop regression: all three old holds leave the owner's inbox, even with a single writer slot.
+test('three first-dispatch holds queue automatically and run once each on the pinned host', async t => {
+  let release
+  const gate = new Promise(resolve => { release = resolve }), started = []
+  const s = setup(t, async ({cwd,role,onSession,onExecution}) => {
+    const n = Number(cwd.match(/issue-(\d+)$/)[1]), ref = sessionRef.slice(0, -1) + n
+    await onSession({sessionRef:ref,role}); await onExecution({sessionRef:ref,confirmedModel:modelSelection})
+    started.push(n); await gate
+    return {sessionRef:ref,text:JSON.stringify({status:'needs_input',summary:'Two outcomes possible',question:'Which outcome is intended?'})}
+  })
+  const holds = ['未能核验计划、验收标准、执行器或工作树。请维护者核对配置，并在 Issue 的 ## Acceptance 或 ## 验收标准 下列出可观察标准。',
+    '未能核验本轮任务、执行器或工作树。请维护者核对配置与本地状态。']
+  const binding = await newIssueBinding(s.e,s.e.config.repos[0]), ids = [1,2,3]
+  for (const n of ids) {
+    s.github.openIssue(n,{title:`Reported problem ${n}`,body:'The list does not update.'})
+    const error = holds[n === 1 ? 0 : 1]
+    s.state.putIssue(repo,n,{...binding,phase:'needs-decision',revision:`11111111-1111-4111-8111-11111111111${n}`,error,reviewFailure:error})
+  }
+  const rows = () => ids.map(n => s.state.getIssue(repo,n))
+  try {
+    await s.cycle()
+    assert.deepEqual(rows().map(r => r.phase), ['working','queued','queued'])
+    assert.ok(rows().every(r => r.reviewRequested && r.solverEndpointPin === binding.solverEndpointPin))
+  } finally { release(); await s.e.pstackHostBackend.onIdle() }
+  for (let i = 0; i < ids.length; i++) { await s.cycle(); await s.e.pstackHostBackend.onIdle() }
+  assert.deepEqual(started,ids)
+  assert.ok(rows().every(r => r.phase === 'needs-decision' && r.solverSnapshot.result.status === 'needs_input'))
+  assert.deepEqual(s.github.pulls,[])
+})
+
 test('the repository page can redispatch a pinned issue with no previous solver round, without granting landing', async t => {
   const s = setup(t, async ({cwd,role,onSession,onExecution}) => {
     const ref = role === 'writer' ? sessionRef : reviewerRef

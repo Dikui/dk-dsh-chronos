@@ -514,6 +514,17 @@ test('an open issue session counts as processing only during its own active turn
   agents.clear(); await expectPhase('awaiting-approval'); assert.equal(readFileSync(file, 'utf8'), saved)
 })
 
+// A transport wait belongs in the active list, without raw Git diagnostics or owner controls.
+test('repository issue page preserves the safe Git retry reason in the queued filter', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'chronos-wait-page-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const { repo } = addValue
+  const issue = { number: 1, title: 'Waiting', phase: 'queued', dispatchWait: 'git_read_unavailable' }
+  writeFileSync(join(dir, 'state.json'), JSON.stringify({ repos: { [repo]: { issues: { 1: issue } } } }))
+  const host = fixture({ storageDir: dir, repos: [{ ...addValue, enabled: false }] }, { apply: (await loadHost()).apply, rejectSave: true })
+  const { records: [row] } = await ok(host, { action: 'issues', repo, page: 1, phases: ['queued'] })
+  assert.equal(row.dispatchWait, 'git_read_unavailable'); assert.ok(!row.canRedispatch)
+})
+
 // Repository issue pages (small/spec): exercise the real paused host with an atomic state snapshot.
 test('repository issue pages read all records in update order without exposing raw state or writing settings', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'chronos-pages-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
