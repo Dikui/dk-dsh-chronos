@@ -61,7 +61,7 @@ function setup(repoOverrides = {}, globalOverrides = {}, gh = new FakeGitHub()) 
     repos: [{ repo: 'me/proj', path: clone, modelSelection: { provider: 'fixture', model: 'fixture-chat' }, testCommand: '! grep -q broken fix-*.txt 2>/dev/null', ...repoOverrides }],
   })
   config.executionMode = 'legacy'
-  const queue = new JobQueue({ concurrency: config.concurrency, onError: (e) => { throw e } })
+  const queue = new JobQueue({ onError: (e) => { throw e } })
   const query = { observeSession: id => {
     const row = readFileSync(dshLog, 'utf8').trim().split('\n').map(line => JSON.parse(line)).find(row => row.sessionId === id)
     assert.ok(row, 'opening record from a previous CLI fixture run')
@@ -477,7 +477,7 @@ test('restart: an issue left in working is picked up again', async () => {
   gh.openIssue(11, { title: '[fix] interrupted', author: 'me' })
   // Simulate a process that died mid-run: the record is still `working`.
   c.state.putIssue('me/proj', 11, { phase: 'working' })
-  const queue = new JobQueue({ concurrency: 1 })
+  const queue = new JobQueue()
   const c2 = new Chronos({ config, github: gh, git: new Git(), state: new StateStore(config.storageDir), queue, runSession, runTests, logger: quiet, now: () => new Date(gh.clock) })
   await c2.start()
   await queue.onIdle()

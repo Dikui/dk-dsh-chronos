@@ -323,6 +323,19 @@ test('sealed solver feedback requests changes or answers a question without appr
   }
 })
 
+test('a queued answer shows the queue status, not a stale-action error', async () => {
+  let queued = false
+  const card = await issueCard({...solverReview, phase:'needs-decision', approvalStage:undefined,
+    canDiff:false, canRemote:false, canRequestChanges:true}, p => {
+    queued = true; return { json:{...accepted(p).json, queued:true} }
+  }, {}, (r,page) => ({json:{repo:entry.repo,page,pageCount:1,records:[queued
+    ? {...r, phase:'queued', review:undefined} : {...r, solverWait:'needs-input'}]}}))
+  await card.type('Refresh after restore.'); await card.send(true)
+  assert.ok(card.visible().includes(card.t('phaseQueued')))
+  assert.ok(card.message('status').includes(card.t('changesQueued')))
+  assert.equal(card.field(), undefined)
+})
+
 // small/spec — missing evidence or authority must not create a decision from the phase name.
 test('read-only records do not offer publication, merge, or directions to approve elsewhere', async () => {
   for (const review of [{approvalStage:undefined},{approvalStage:'other'},{baseSha:'HEAD'},{baseSha:pins.headSha},{branch:'fix/issue-4'},

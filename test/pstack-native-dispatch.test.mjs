@@ -47,6 +47,45 @@ function setup(t, run, settings = {}, executionMode = 'pstack') {
 
 const candidate = JSON.stringify({ status:'candidate_ready', summary:'Corrected the result', classification:'bug', publicApiChanged:false, reproduction:{status:'reproduced',detail:'Wrong result'}, acceptanceEvidence:['Result fixed'] })
 
+// An accepted Host writer outlives its short scheduling job. Its repository
+// remains occupied, but a second repository may start its own Host writer.
+test('native dispatch holds a slot per repository until the prior round is sealed', async t => {
+  const release = Promise.withResolvers(), writers = []
+  const s = setup(t, async ({ cwd, role, onSession, onExecution }) => {
+    const id = `session-10000000-0000-4000-8000-${String(writers.length + 1).padStart(12, '0')}`
+    writers.push(cwd)
+    await onSession({ sessionRef:id, role })
+    await onExecution({ sessionRef:id, confirmedModel:modelSelection })
+    await release.promise
+    return { sessionRef:id, text:'{"status":"no_change","reason":"answered","summary":"Checked the behavior.","evidence":"Inspected the source."}', paths:new Set(['source.txt']) }
+  })
+  t.after(async () => { release.resolve(); await s.e.stop() })
+  const root = join(s.path, '..'), other = 'team/other', otherPath = join(root, 'other'), otherRemote = join(root, 'other.git')
+  git(root, 'clone', '--bare', s.remote, otherRemote)
+  git(root, 'clone', otherRemote, otherPath)
+  s.e.config.repos.push({ ...s.e.config.repos[0], repo:other, name:'other', path:otherPath })
+  const gh = new FakeGitHub(), primary = s.github
+  for (const method of ['listIssues','getIssue','addComment','addLabels','removeLabel']) {
+    const fn = primary[method].bind(primary)
+    primary[method] = (name, ...args) => name === other ? gh[method](name, ...args) : fn(name, ...args)
+  }
+  primary.getRepo = async name => ({owner:primary.owner, clone_url:name === other ? otherRemote : s.remote})
+  primary.openIssue(2,{title:'Another issue in the same repository'})
+  gh.openIssue(1,{title:'First issue in a different repository'})
+
+  await s.cycle()
+  assert.equal(writers.length,2)
+  assert.equal(s.e.state.getIssue(other,1).phase,'working')
+  assert.equal(s.e.state.getIssue(repo,2).phase,'queued')
+  await s.e.issueLabelTasks.get(`${repo}#2`)
+  assert.deepEqual(primary.labelsOf(2),['chronos:queued'])
+  release.resolve()
+  await s.e.pstackHostBackend.onIdle()
+  await s.cycle()
+  assert.equal(writers.length,3)
+  assert.deepEqual(primary.labelsOf(2),['chronos:working'])
+})
+
 test('Pstack opens native worktree sessions and hands the sealed candidate to independent Chronos verification', async t => {
   const prompts = []
   const s = setup(t, async ({ cwd, modelSelection: requested, role, prompt, onSession, onExecution }) => {

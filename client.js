@@ -32,7 +32,7 @@ window.__ModuleLoader__.load({
         decisionError: 'The watcher failed. Check its status before trying again.', decisionHandover: 'The previous watcher is finishing. Decisions will be checked again after handover.',
         decisionStale: 'This record may no longer match the current version or settings. Refresh to check the latest status.',
         decisionUnavailable: 'The record gives no reason. Monitoring may be inactive or this version may no longer be current. Refresh to check.',
-        changeNote: 'Request changes', answerNote: 'Answer for the next run', changeHint: 'Describe what the next run should change.', answerHint: 'Answer the question above so work can continue.', sendChanges: 'Start a new run with these changes', sendAnswer: 'Continue with this answer', changeScope: 'This starts a new run that may edit the worktree. It does not approve pushing or merging the current candidate.', changesSent: 'New run requested. Check the refreshed status for progress.',
+        changeNote: 'Request changes', answerNote: 'Answer for the next run', changeHint: 'Describe what the next run should change.', answerHint: 'Answer the question above so work can continue.', sendChanges: 'Start a new run with these changes', sendAnswer: 'Continue with this answer', changeScope: 'This starts a new run that may edit the worktree. It does not approve pushing or merging the current candidate.', changesSent: 'New run requested. Check the refreshed status for progress.', changesQueued: 'New run queued. It will start when this repository is free.',
         decisionHint: 'Describe everything you want the original session to do…',
         redispatch: 'Dispatch again', redispatchHint: 'Starts work on this issue. This does not approve a merge.',
         redispatching: 'Waiting for dispatch confirmation…', redispatchAccepted: 'Dispatch accepted. Check the issue status for progress.',
@@ -43,7 +43,7 @@ window.__ModuleLoader__.load({
         retryBaseAdvanced: 'The target branch has moved. This run is bound to its original version; no worktree changes were made.',
         resetWorktreeChanged: 'The worktree cannot safely move to the latest target. Existing work was preserved. Check the local branch and remote fix branch before retrying.',
         retryGitUnavailable: 'Could not read the latest target branch. Check Git connectivity and then refresh.',
-        resetRepoBusy: 'Chronos has reached its active issue limit. Try again after another run finishes.',
+        resetRepoBusy: 'This repository is still processing another issue. Try again after it finishes.',
         instructionsSubmitting: 'Sending instructions…', changesSubmitting: 'Requesting a new run…', approvalSubmitting: 'Submitting approval…',
         leavePending: 'Leave while actions are pending? They may still take effect. Check the issue status before trying again.',
         rerunFailed: 'Run this issue again', rerunFailedHint: 'Uncommitted work from the failed run is stashed first, so the next run starts clean.',
@@ -127,7 +127,7 @@ window.__ModuleLoader__.load({
         decisionError: '监听器运行出错，请先检查监听器状态。', decisionHandover: '正在等待上一轮监听器收尾；接手后会重新核对能否操作。',
         decisionStale: '此记录可能与当前版本或设置不再匹配，请刷新查看最新状态。',
         decisionUnavailable: '记录未说明原因。可能尚未恢复监听，或这已不是当前版本；请刷新核对。',
-        changeNote: '要求修改', answerNote: '给下一轮处理的答复', changeHint: '写下希望下一轮修改的内容。', answerHint: '回答上面的问题，以便继续处理。', sendChanges: '按此要求开始新一轮', sendAnswer: '按此答复继续处理', changeScope: '新一轮处理可能修改工作树；此操作不批准推送或合入当前候选。', changesSent: '已受理新一轮处理请求，请查看刷新后的议题状态。',
+        changeNote: '要求修改', answerNote: '给下一轮处理的答复', changeHint: '写下希望下一轮修改的内容。', answerHint: '回答上面的问题，以便继续处理。', sendChanges: '按此要求开始新一轮', sendAnswer: '按此答复继续处理', changeScope: '新一轮处理可能修改工作树；此操作不批准推送或合入当前候选。', changesSent: '已受理新一轮处理请求，请查看刷新后的议题状态。', changesQueued: '已排队，等本仓库空闲后自动开始。',
         decisionHint: '写下希望原会话如何处理这个议题，可包含条件或多项要求…',
         redispatch: '重新派工', redispatchHint: '启动这个议题的处理，不会批准合入。',
         redispatching: '正在等待派工确认…', redispatchAccepted: '重新派工已受理，请查看议题状态。',
@@ -138,7 +138,7 @@ window.__ModuleLoader__.load({
         retryBaseAdvanced: '目标分支已更新。本轮仍绑定旧版本，未修改工作树。',
         resetWorktreeChanged: '工作树无法安全更新到最新目标，原有工作已保留。请核对本地工作树和远端修复分支。',
         retryGitUnavailable: '未能读取最新目标分支。请检查 Git 连接后刷新。',
-        resetRepoBusy: 'Chronos 的执行名额已满，请等其他议题执行结束后再重跑。',
+        resetRepoBusy: '此仓库还有议题在执行，等它结束后再重跑。',
         instructionsSubmitting: '正在发送意见…', changesSubmitting: '正在请求新一轮处理…', approvalSubmitting: '正在提交批准…',
         leavePending: '仍有操作未返回。离开后操作仍可能生效，请先核对议题状态再决定是否重试。确定离开吗？',
         rerunFailed: '重新执行此议题', rerunFailedHint: '会先暂存失败轮留下的未提交改动，再在干净的工作树上开始新一轮。',
@@ -1043,7 +1043,8 @@ window.__ModuleLoader__.load({
         const feedback = (keyValue, extra) => updateActions({ ...actionState.current, [key]: { row, key: keyValue, ...extra } })
         feedback(action, { pending: true })
         try {
-          await send(ctl.signal)
+          const response = await send(ctl.signal)
+          if (response?.queued === true) accepted = 'changesQueued'
         } catch (err) {
           if (!ctl.signal.aborted) {
             if (note !== undefined && !draftState.current[issueDraftKey(row)]) editDraft(row, note)
@@ -1311,11 +1312,11 @@ window.__ModuleLoader__.load({
         if (inflight.current || (intent && !latest.current?.pending.includes(intent.row))) return
         const ctl = new AbortController(); inflight.current = ctl
         if (!silent) { setBusy(true); setFeedback('') }
-        let accepted = false
+        let accepted = false, queued = false
         try {
           if (intent) {
             if (intent.approve) await reviews.approve(intent.row, ctl.signal)
-            else if (canRequestChanges(intent.row)) await reviews.requestChanges(intent.row, intent.note, ctl.signal)
+            else if (canRequestChanges(intent.row)) queued = (await reviews.requestChanges(intent.row, intent.note, ctl.signal))?.queued === true
             else await reviews.instruct(intent.row, intent.note, ctl.signal)
             if (ctl.signal.aborted) return
             accepted = true; setDraft(null); forget(intent.row)
@@ -1323,7 +1324,7 @@ window.__ModuleLoader__.load({
           const snapshot = await reviews.list(ctl.signal)
           if (!ctl.signal.aborted) {
             latest.current = snapshot; setView(snapshot); setBlocked(false)
-            if (intent) setFeedback(intent.approve ? 'approvalSent' : canRequestChanges(intent.row) ? 'changesSent' : 'submitted'); else if (!silent) setFeedback('')
+            if (intent) setFeedback(intent.approve ? 'approvalSent' : queued ? 'changesQueued' : canRequestChanges(intent.row) ? 'changesSent' : 'submitted'); else if (!silent) setFeedback('')
           }
         } catch (err) {
           if (!ctl.signal.aborted) {

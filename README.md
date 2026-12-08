@@ -14,6 +14,8 @@ DeepSeek Harness 插件：监控 GitHub 仓库的 issue。新 issue 出现时，
 4. 改动涉及公共契约、迁移、权限、受保护路径或明显的大范围修改时，在发布候选前进入 **重大改动待审核**。在本地 DSH 同意一次即授权发布本次版本，并在检查通过后合入；要求修改不是同意交付。版本或目标改变，旧授权无效。
 5. 只在确认远端结果后记为合入并回报 Issue。无法复现、无法独立验证、或结果不明确时保留证据，标为**受阻**，不要求用批准跳过检查。已经满足或只需答复的 Issue 可以完成，不造空提交，也不记为合入。
 
+**逐仓库排队：** 不同仓库可同时处理，Chronos 不设全局并发上限。同一仓库每次处理一个议题（含自动验证和交付）；等维护者决定时不占用名额。仓库忙时，新议题和已受理的下一轮答复显示「排队中」，GitHub 标为 `chronos:queued`，轮到时自动继续。答复仍绑定原轮次，不授权推送或合入。
+
 **从哪里看结果：** 打开仓库的议题列表，或在对应工作区打开右栏「Chronos 议题」。两处卡片按同一轮记录展示处理状态、候选提交、独立复验和确认合入的提交。「已完成 · 无需改动」与「已合入」分开；单纯关闭 Issue 不算其中任何一种结果。卡片上的摘要不是授权，只有本机可操作的审核按钮才会提交决定。
 
 **GitHub 只收问题、回报状态，不是遥控器。** 不读取评论派工；无论是报告人、仓库 owner 还是机器人，发送 `/retry`、`/cancel`、`/approve` 或自然语言，都不会触发本地操作。任务开始、验证、审核和交付由本地流程控制。
@@ -24,7 +26,7 @@ DeepSeek Harness 插件：监控 GitHub 仓库的 issue。新 issue 出现时，
 
 ```
 只轮询 issue（评论不是输入）
-  → 新 issue 进队列（并发数可配置，默认 1，即排队）
+  → 新 issue 进入所属仓库的队列
   → 在 <worktreeRoot>/<owner>__<repo>/issue-N 建 worktree，分支 fix/issue-N，基于 <remote>/<baseBranch>
   → 启动受限的 headless 会话，为本次处理绑定仓库指定的服务商、模型和可选推理强度；不回退默认模型
       会话用 triage / diagnosing-bugs / tdd 技能处理，提交到 fix 分支，
@@ -122,7 +124,7 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 | `githubToken` | 空 | 留空时依次尝试 `GITHUB_TOKEN`、`GH_TOKEN`、`gh auth token`；需要 issues、contents、pull requests 的读写权限 |
 | `githubApiUrl` | `https://api.github.com` | |
 | `pollIntervalSec` | 120 | 最小 10 |
-| `concurrency` | 1 | 同时处理的 issue 数 |
+| `concurrency` | 不再生效 | 旧配置兼容项；各仓库独立串行，不设全局并发上限 |
 | `dshCommand` | `dsh` | 插件在桌面 App 里运行时 PATH 可能找不到 dsh，建议填绝对路径，例如 `/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh` |
 | `executionMode` | 标准原生模式（显式外部执行器除外） | 通过 Chronos 的「任务执行模式」设置；只影响新任务 |
 | `sessionBackend` | `cli` | 仅旧 CLI 配置；不要为新原生模式设置 `host`，旧版原仓库归组不受支持 |
@@ -132,7 +134,7 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 | `storageDir` | `$DSH_HOME/storages/dk-dsh-chronos` | 存放 `state.json`，会话日志放在 `logs/<owner>__<repo>/issue-N.ndjson` |
 | `worktreeRoot` | `<storageDir>/worktrees` | |
 | `botMarker` | `<!-- dk-dsh-chronos -->` | |
-| `labels` | `chronos:*` | 可覆盖 `working`、`awaitingApproval`、`needsDecision`、`done`、`failed`、`blocked` 这几个标签的名字 |
+| `labels` | `chronos:*` | 可覆盖 `queued`、`working`、`awaitingApproval`、`needsDecision`、`done`、`failed`、`blocked` 这几个标签的名字 |
 
 每个仓库：
 

@@ -12,8 +12,9 @@ import { findSessionId, sessionArgs } from '../lib/session.js'
 import { buildPrompt } from '../lib/prompt.js'
 
 test('config: defaults and per-repo overrides', () => {
-  const c = normalizeConfig({ storageDir: '/s', repos: [{ repo: 'a/b', path: '/p' }, { repo: 'a/c', path: '/q', mergeMode: 'pr', sessionProfile: 'x' }] })
-  assert.equal(c.concurrency, 1)
+  const c = normalizeConfig({ storageDir: '/s', concurrency: 1, repos: [{ repo: 'a/b', path: '/p' }, { repo: 'a/c', path: '/q', mergeMode: 'pr', sessionProfile: 'x' }] })
+  assert.equal(Object.hasOwn(c, 'concurrency'), false)
+  assert.equal(c.labels.queued, 'chronos:queued')
   assert.equal(c.startFrom, 'now')
   assert.equal(c.worktreeRoot, '/s/worktrees')
   assert.equal(c.repos[0].mergeMode, 'direct')
@@ -38,7 +39,7 @@ test('config: rejects bad repo entries', () => {
   assert.throws(() => normalizeConfig({ repos: [{ repo: 'nope', path: '/p' }] }), /owner\/name/)
   assert.throws(() => normalizeConfig({ repos: [{ repo: 'a/b' }] }), /path is required/)
   assert.throws(() => normalizeConfig({ repos: [{ repo: 'a/b', path: '/p', mergeMode: 'yolo' }] }), /mergeMode/)
-  assert.throws(() => normalizeConfig({ repos: [{ repo: 'a/b', path: '/p' }, { repo: 'a/b', path: '/q' }] }), /duplicate/)
+  assert.throws(() => normalizeConfig({ repos: [{ repo: 'a/b', path: '/p' }, { repo: 'A/B', path: '/q' }] }), /duplicate/)
 })
 
 const good = { classification: 'bug', reproduced: true, fixed: true, testsPassed: true, publicApiChanged: false, needsDecision: false }
@@ -111,16 +112,22 @@ test('a linked report file or report directory is not read or removed on retry',
   }
 })
 
-test('queue: dedupes keys, honours concurrency, serialises locks', async () => {
-  const q = new JobQueue({ concurrency: 2 })
-  let live = 0, peak = 0
-  const job = () => new Promise((r) => { live++; peak = Math.max(peak, live); setTimeout(() => { live--; r() }, 20) })
-  assert.equal(q.push('a', job), true)
-  assert.equal(q.push('a', job), false)
-  q.push('b', job); q.push('c', job)
-  await q.onIdle()
-  assert.equal(peak, 2)
+// Small/spec: a busy checkout must not delay independent repositories.
+test('queue runs different repositories in parallel and serializes issues within a repository', async () => {
+  const q = new JobQueue(), release = Promise.withResolvers()
   const order = []
+  const start = issue => () => { order.push(issue); return issue === 'a/one#1' ? release.promise : undefined }
+  for (const key of ['a/one#1', 'a/one#2', 'a/two#1', 'b/three#1']) assert.equal(q.push(key, start(key)), true)
+  assert.equal(q.push('a/one#1', start('duplicate')), false)
+  await Promise.resolve()
+  assert.deepEqual(order, ['a/one#1', 'a/two#1', 'b/three#1'])
+  release.resolve()
+  await q.onIdle()
+  assert.deepEqual(order, ['a/one#1', 'a/two#1', 'b/three#1', 'a/one#2'])
+})
+
+test('queue serializes locks with the same name', async () => {
+  const q = new JobQueue(), order = []
   await Promise.all([
     q.withLock('m', async () => { order.push(1); await new Promise((r) => setTimeout(r, 20)); order.push(2) }),
     q.withLock('m', async () => { order.push(3) }),
@@ -129,7 +136,7 @@ test('queue: dedupes keys, honours concurrency, serialises locks', async () => {
 })
 
 test('queue: reports the keys currently running', async () => {
-  const q = new JobQueue({ concurrency: 1 })
+  const q = new JobQueue()
   let seen
   const job = () => { seen ??= [...q.active]; return new Promise(r => setTimeout(r, 10)) }
   q.push('a#1', job); q.push('a#2', job)

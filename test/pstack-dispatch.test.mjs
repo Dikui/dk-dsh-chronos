@@ -242,6 +242,42 @@ test('maintainer retry of managed work after a mode switch uses the same endpoin
   await localRetry(s,'allow blanks');assert.notEqual(s.request.runId,parent.runId);assert.equal(s.request.task.followUp.parentRunId,parent.runId);assert.equal(s.rec().reviewRequested,true);assert.equal(s.rec().sessionId,'')
 })
 
+// Archive-manager #2/#3 [medium/regression]. The CLI fixture stands in for an
+// accepted solver that keeps working after its start RPC has already returned.
+test('a pending answer is accepted while another issue in its repository is running',async t=>{
+  const s=setup(t); await s.cycle(); const parent=s.request
+  s.change(()=>s.snapshot('finished',2,{status:'needs_input',question:'Refresh immediately?',summary:'Need expected behavior'})); await s.cycle()
+  s.gh.openIssue(2,{title:'Speed up list'});s.change(()=>s.snapshot());await s.cycle()
+  assert.equal(s.request.task.issue.number,2)
+  const note='Refresh immediately after restore.'
+  assert.deepEqual(await localRetry(s,note),{ok:true,action:'retry',number:1,queued:true})
+  assert.equal(s.request.task.issue.number,2)
+  assert.equal(s.rec().revision,parent.runId)
+  assert.equal(s.rec().queuedRetry.note,note)
+  await s.c.issueLabelTasks.get(`${repo}#1`)
+  assert.deepEqual(s.gh.labelsOf(1),['chronos:queued'])
+  s.change(req=>req.op==='get'?s.snapshot('finished',2,{status:'no_change',reason:'answered',summary:'Explained.',evidence:'Checked list.'}):s.snapshot())
+  const restarted=s.engine();await s.cycle(restarted)
+  assert.equal(s.request.task.issue.number,1,s.rec(restarted).reviewFailure)
+  assert.deepEqual(s.request.task.followUp,{parentRunId:parent.runId,source:'maintainer',note})
+  assert.deepEqual(s.gh.labelsOf(1),['chronos:working'])
+})
+
+test('a delayed answer does not start after the saved policy is withdrawn',async t=>{
+  const s=setup(t);await s.cycle();const parent=s.request
+  s.change(()=>s.snapshot('finished',2,{status:'needs_input',question:'Which format?',summary:'Need expected behavior'}));await s.cycle()
+  const hold=Promise.withResolvers();s.c.queue.push(`${repo}#2`,()=>hold.promise)
+  let allowed=true
+  const input={action:'retry',number:1,revision:parent.runId,note:'Keep the original format.'}
+  assert.equal((await s.c.reviewAction(s.config.repos[0],input,'local',()=>allowed)).queued,true)
+  allowed=false;hold.resolve();await s.c.queue.onIdle()
+  assert.equal(s.rec().queuedRetry,null)
+  assert.equal(s.rec().revision,parent.runId)
+  assert.match(s.rec().reviewFailure,/review policy changed/)
+  assert.deepEqual(s.gh.labelsOf(1),['chronos:blocked'])
+  assert.equal(s.calls.filter(x=>x.op==='start').length,1)
+})
+
 test('a lost/active writer still consumes a concurrency slot, queued issues resume only after a sealed terminal',async t=>{
   const s=setup(t);s.gh.openIssue(2,{title:'Second parser',body:'## Acceptance criteria\n- Ignore spaces'});await s.cycle()
   assert.deepEqual(s.calls.filter(x=>x.op==='start').map(x=>x.task.issue.number),[1]);assert.equal(s.c.state.getIssue(repo,2).phase,'queued')
@@ -325,7 +361,7 @@ test('a stale delayed retry cannot reopen a different revision inside the issue 
   const s=setup(t), original=s.c.git.remoteHead.bind(s.c.git)
   s.c.git.remoteHead=async()=>{throw Object.assign(Error('offline'),{code:'CHRONOS_GIT_READ_UNAVAILABLE'})};await s.cycle()
   s.c.git.remoteHead=original;s.gh.clock+=s.config.pollIntervalSec*1000
-  const hold=Promise.withResolvers();s.c.queue.push('unrelated',()=>hold.promise)
+  const hold=Promise.withResolvers();s.c.queue.push(`${repo}#2`,()=>hold.promise)
   await s.c.pollAll();s.c.state.putIssue(repo,1,{phase:'done',dispatchWait:null,revision:'newer-closed-record'});hold.resolve()
   await s.c.queue.onIdle();assert.equal(s.rec().phase,'done');assert.deepEqual(s.calls,[])
 })
@@ -349,13 +385,11 @@ test('pinned solver approval rejects missing, displaced or wrong-stage pins insi
   s.change(()=>s.snapshot('finished',2,result));await s.cycle();const input={number:1,revision:s.request.runId,action:'approve',headSha,baseSha,stage:'publish'}
   for(const patch of [{stage:'merge'},{headSha:null},{baseSha:'f'.repeat(40)}])await assert.rejects(s.c.reviewAction(r,{...input,...patch},'local'))
   await assert.rejects(s.c.reviewAction(r,input,'me'),{status:400})
-  for(const action of ['approve','retry']) {
-    const hold=Promise.withResolvers(); s.c.queue.push('other-issue',()=>hold.promise)
-    let current=true
-    const result=s.c.reviewAction(r,{...input,action},'local',rec=>rec.revision===input.revision && current)
-    current=false; hold.resolve(); await assert.rejects(result,{status:409}); await s.c.queue.onIdle()
-    assert.equal(s.rec().phase,'awaiting-approval'); assert.equal(approved,undefined)
-  }
+  const hold=Promise.withResolvers(); s.c.queue.push(`${repo}#2`,()=>hold.promise)
+  let current=true
+  const approval=s.c.reviewAction(r,input,'local',rec=>rec.revision===input.revision && current)
+  current=false; hold.resolve(); await assert.rejects(approval,{status:409}); await s.c.queue.onIdle()
+  assert.equal(s.rec().phase,'awaiting-approval'); assert.equal(approved,undefined)
   await s.c.reviewAction(r,input,'local');assert.deepEqual(approved,{headSha,baseSha,stage:'publish',source:'gui',actor:'local',revision:input.revision})
 })
 test('restart after deadline queries cancellation on the original run and never replays its start',async t=>{

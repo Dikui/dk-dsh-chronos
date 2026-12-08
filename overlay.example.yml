@@ -4,7 +4,6 @@
   name: dk-dsh-chronos
   config:
     pollIntervalSec: 120
-    concurrency: 1
     # Choose the native task mode from the current DSH catalog in Chronos.
     # New issues use the standard native mode unless an explicit mode/old endpoint is configured.
     permissionMode: workspace-write

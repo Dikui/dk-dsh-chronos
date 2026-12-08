@@ -168,8 +168,8 @@ test('a queued instruction without preview never follows a replacement fix',asyn
   const {engine,main,base,rec,turns,wt,bare,branch,head}=await fixture(t)
   git(bare,'update-ref','-d',`refs/heads/${branch}`)
   let release,queued; const enqueued=new Promise(resolve=>{queued=resolve})
-  engine.queue.push('hold',()=>new Promise(resolve=>{release=resolve}))
-  const push=engine.queue.push.bind(engine.queue);engine.queue.push=(key,fn)=>{const ok=push(key,fn);if(ok)queued();return ok}
+  engine.queue.push(`${engine.config.repos[0].repo}#2`,()=>new Promise(resolve=>{release=resolve}))
+  const push=engine.queue.push.bind(engine.queue);engine.queue.push=(key,fn,ready)=>{const ok=push(key,fn,ready);if(ok)queued();return ok}
   const p=engine.reviewAction(engine.config.repos[0],{action:'instruction',number:1,revision:rec().revision,note:'按这版合入。'},'local')
   await enqueued;git(bare,'update-ref',`refs/heads/${branch}`,head);release()
   await assert.rejects(p,{code:'REMOTE_CANDIDATE_CHANGED'});await engine.queue.onIdle()
