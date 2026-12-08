@@ -82,7 +82,7 @@ const remoteHas = (file, ref = 'main') => {
 }
 const remoteBranches = () => execFileSync('git', ['--git-dir', remote, 'branch', '--format=%(refname:short)'], { encoding: 'utf8' }).trim().split('\n')
 
-// Chronos #1 [medium/regression]: fake CLI boundary, real worktree and trusted retry.
+// Chronos #1 [medium/regression]: fake CLI boundary, real worktree and local retry.
 test('initial dispatch and retry bind the repository selection and record only backend-confirmed models', async () => {
   const selected = { provider: 'fixture', model: 'first-chat', reasoningEffort: 'high' }
   const { c, gh, config } = setup({ modelSelection: selected })
@@ -100,6 +100,8 @@ test('initial dispatch and retry bind the repository selection and record only b
   const next = { provider: 'other-fixture', model: 'second-chat' }
   config.repos[0].modelSelection = next
   gh.userComment(11, 'me', '/retry use updated selection'); await cycle(c)
+  assert.equal(calls.length, 1)
+  await c.reviewAction(config.repos[0], {action:'retry',number:11,revision:first.revision}, 'local'); await c.queue.onIdle()
   const second = c.state.getIssue('me/proj', 11)
   assert.deepEqual(calls[1], { selection: next, sessionId: 'session-fixture' }); assert.deepEqual(second.requestedModel, next); assert.equal(second.confirmedModel, null)
   assert.doesNotMatch(gh.botComments(11).at(-1).body, /private transport/)
@@ -240,25 +242,15 @@ test('no result file or failing tests -> needs-decision with reasons', async () 
   assert.ok(!remoteHas('fix-6.txt'), 'even the owner cannot approve a failed test into the base')
 })
 
-test('startFrom=now ignores issues opened before the first poll; skip label honoured', async () => {
+// Passive intake [medium/spec]: the existing cursor still excludes older issues, regardless of new comments.
+test('startFrom=now accepts a new skip-labelled issue but comments cannot backfill old issues', async () => {
   const { c, gh } = setup({}, { startFrom: 'now' })
-  gh.openIssue(7, { title: '[fix] old', author: 'me' })
-  gh.openIssue(17, { title: '[fix] also old', author: 'me' })
-  gh.tick()
-  await c.setupRepo(c.config.repos[0])
+  gh.openIssue(7, { title: '[fix] old', author: 'me' }); gh.tick(); await cycle(c)
+  gh.openIssue(12, { title: '[fix] new', author: 'me', labels: ['chronos:skip'] })
+  gh.userComment(7, 'me', '/retry'); gh.issues.get(7).updated_at = gh.tick()
   await cycle(c)
-  assert.equal(gh.botComments(7).length, 0)
-  gh.openIssue(12, { title: '[fix] new but skipped', author: 'me', labels: ['chronos:skip'] })
-  await cycle(c)
-  assert.equal(gh.botComments(12).length, 0)
-  // An explicit /retry from the owner picks up an old issue anyway.
-  gh.userComment(7, 'me', '/retry')
-  gh.userComment(17, 'me', '/retry implement option A')
-  await cycle(c)
-  for (const n of [7,17]) {
-    assert.equal(c.state.getIssue('me/proj', n).phase, 'awaiting-approval', 'admission is not an approval')
-    assert.ok(!remoteHas(`fix-${n}.txt`))
-  }
+  assert.equal(c.state.getIssue('me/proj', 7),null)
+  assert.equal(c.state.getIssue('me/proj', 12).phase,'done')
 })
 
 test('pr mode: trusted fix goes through a PR that is merged via the API', async () => {

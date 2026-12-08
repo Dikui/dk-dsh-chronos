@@ -143,15 +143,13 @@ test('an interrupted pre-anchor attempt cannot adopt an already published branch
   assert.equal(stats.runs, 1); assert.equal(rec(restarted).phase, 'failed'); assert.ok(!rec(restarted).mergeReceipt)
 })
 
-test('trusted GitHub retry can bind after first target check failed, never after local work', async t => {
+test('GitHub retry cannot bind a workspace after the first target check failed', async t => {
   const { gh, engine, bare, repo, rec, stats, cycle } = fixture(t)
   gh.getRepo = async () => ({ owner: gh.owner, clone_url: '/fixture-wrong-remote' }); await cycle()
   assert.equal(rec().phase, 'failed'); assert.ok(!rec().reviewTarget); assert.equal(stats.runs, 0)
   gh.getRepo = async () => ({ owner: gh.owner, clone_url: bare }); await engine.setupRepo(repo)
   gh.userComment(number, 'reporter', '/retry'); await cycle(); assert.equal(stats.runs, 0)
-  gh.userComment(number, 'me', '/retry after setup'); await cycle(); assert.equal(rec().phase, 'awaiting-approval'); assert.equal(stats.runs, 1)
-  engine.state.putIssue(repo.repo, number, { phase: 'failed', reviewTarget: null })
-  gh.userComment(number, 'me', '/retry'); await cycle(); assert.equal(stats.runs, 1); assert.equal(rec().phase, 'failed')
+  gh.userComment(number, 'me', '/retry after setup'); await cycle(); assert.equal(rec().phase, 'failed'); assert.equal(stats.runs, 0)
 })
 
 test('review commands cannot retry or merge an issue while its original desktop session is working', async t => {
@@ -180,7 +178,7 @@ test('missing model credentials give the operator a safe reason to retry', async
   assert.equal(rec().phase, 'failed')
   assert.match(rec().reviewFailure, /凭据|认证|鉴权/)
   const comment = gh.botComments(number).at(-1).body
-  assert.ok(comment.includes(rec().reviewFailure)); assert.match(comment, /\/retry/); assert.doesNotMatch(comment, /fixture-secret/)
+  assert.ok(comment.includes(rec().reviewFailure)); assert.match(comment, /本机/); assert.doesNotMatch(comment, /fixture-secret|\/retry/)
 })
 
 test('a busy original session has an actionable retry reason without leaking private exceptions', async t => {
