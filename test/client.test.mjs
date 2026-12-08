@@ -144,6 +144,81 @@ const accepted = ({ action, number }) => ({ json:{ok:true,action,number} })
 const pins = {headSha:'a'.repeat(40),baseSha:'b'.repeat(40)}
 const preview = {...pins,baseBranch:'main',branch:'fix/issue-3',commitsAhead:1,text:'+actual',truncated:false}
 
+// small/spec — issue-solver/v1 §6: the management card reviews local commits, not a remote preview or a session.
+const solverReview = { ...pins, phase:'awaiting-approval', approvalStage:'publish', branch:'fix/issue-3',
+  canInstruct:false, verification:'passed', verificationSha:pins.headSha }
+const trustedClick = { nativeEvent:{isTrusted:true} }
+test('the management card reviews a local patch and separately approves publication and merge', async () => {
+  let stage = 'publish'
+  const card = await issueCard(solverReview, p => {
+    if (p.action === 'diff') return {json:{...pins,text:'+local change',truncated:false}}
+    stage = p.action === 'approve-publish' ? 'merge' : null; return accepted(p)
+  }, {}, (r,page) => ({json:{repo:entry.repo,page,pageCount:1,records:stage ? [{...r,sessionId:'',review:{...r.review,approvalStage:stage}}] : []}}))
+  for (const [stage,label] of [['publish','approvePublish'],['merge','approveMerge']]) {
+    assert.equal(card.field(), undefined); assert.equal(card.button(card.t('remoteView')),undefined)
+    assert.ok(card.button(card.t(label)).disabled)
+    await card.click(card.t('viewDiff')); assert.match(card.message(), /\+local change/)
+    for (const fact of [pins.baseSha,pins.headSha,'fix/issue-3','main']) assert.ok(card.message().includes(fact))
+    const approve = card.button(card.t(label)); assert.ok(!approve.disabled)
+    approve.onClick({nativeEvent:{isTrusted:false}}); assert.equal(card.requests.at(-1).action,'diff')
+    approve.onClick(trustedClick); approve.onClick(trustedClick); await card.tick()
+    assert.deepEqual(card.requests.filter(p=>p.action===`approve-${stage}`), [{action:`approve-${stage}`,...card.scope,...pins}])
+  }
+  assert.match(card.message('status'), /Decision submitted/)
+  assert.ok(!card.requests.some(p => p.action === 'remote-diff'))
+})
+
+// small/regression — a remote exploration, earlier commit pair or failed read is not proof for a local decision.
+test('a newly sealed review replaces a pinned remote preview; a changed base invalidates the local review', async () => {
+  let local = false, baseSha = pins.baseSha
+  const card = await issueCard({}, p => p.action === 'remote-diff' ? {json:{...preview,text:'+remote only'}} :
+    p.action === 'diff' ? {json:{...pins,text:'+local only',truncated:false}} : accepted(p), {}, (r,page) =>
+    ({json:{repo:entry.repo,page,pageCount:1,records:[local ? {...r,phase:solverReview.phase,review:{...r.review,...solverReview,baseSha}} : r]}}))
+  await card.click(card.t('remoteView')); assert.match(card.message(), /remote only/)
+  local = true; await card.tick(); assert.doesNotMatch(card.message(), /remote only|View remote changes/)
+  await card.click(card.t('viewDiff')); const old = card.button(card.t('approvePublish')); assert.ok(!old.disabled)
+  baseSha = 'c'.repeat(40); await card.tick(); old.onClick(trustedClick)
+  assert.doesNotMatch(card.message(), /local only/); assert.equal(card.button(card.t('approvePublish')).disabled,true)
+  await card.click(card.t('viewDiff')); assert.equal(card.button(card.t('approvePublish')).disabled,true)
+  assert.match(card.message('alert'), /Could not read|no longer current/); assert.ok(!card.requests.some(p=>p.action.startsWith('approve-')))
+})
+
+test('a refused or uncertain approval is never replayed; accepted-but-not-refreshed stays distinct', async () => {
+  for (const [reply,status] of [[{status:409},'reviewStale'],[{json:{ok:true,action:'approve-merge',number:3}},'reviewUncertain'],[accepted({action:'approve-publish',number:3}),'acceptedNotRefreshed']]) {
+    let clicked = false
+    const card = await issueCard(solverReview, p => {
+      if (p.action === 'diff') return {json:{...pins,text:'+local',truncated:false}}
+      clicked = true; return reply
+    }, {}, (r,page) => clicked && status==='acceptedNotRefreshed' ? {status:503} : {json:{repo:entry.repo,page,pageCount:1,records:[r]}})
+    await card.click(card.t('viewDiff')); const old = card.button(card.t('approvePublish')); old.onClick(trustedClick); await card.tick()
+    assert.ok(card.message().includes(card.t(status))); assert.ok(card.button(card.t('approvePublish'))?.disabled ?? true)
+    old.onClick(trustedClick); await card.tick(); assert.equal(card.requests.filter(p=>p.action==='approve-publish').length,1)
+  }
+})
+
+test('sealed solver feedback requests changes or answers a question without approving either stage', async () => {
+  for (const phase of ['awaiting-approval','needs-decision','failed']) {
+    const card = await issueCard({...solverReview,phase,approvalStage:phase==='awaiting-approval' ? 'publish' : undefined,
+      canDiff:phase!=='failed',canRemote:false,canRequestChanges:true},accepted,{},(r,page) => ({json:{repo:entry.repo,page,pageCount:1,
+        records:[{...r,solverWait:phase==='needs-decision' ? 'needs-input' : undefined}]}}))
+    const note = 'Please cover the empty case.'; assert.match(card.message(), /may edit the worktree.*does not approve pushing or merging the current candidate/)
+    await card.type(note); assert.ok(card.button(card.t(phase==='needs-decision' ? 'sendAnswer' : 'sendChanges'))); assert.equal(card.button(card.t('sendInstructions')),undefined)
+    await card.send(true); assert.deepEqual(card.requests.slice(2), [{action:'request-changes',...card.scope,note},{action:'issues',repo:entry.repo,page:1}])
+    assert.ok(card.message('status').includes(card.t('changesSent')))
+  }
+})
+
+// small/spec — missing evidence or authority must not create a decision from the phase name.
+test('read-only records do not offer publication, merge, or directions to approve elsewhere', async () => {
+  for (const review of [{approvalStage:undefined},{approvalStage:'other'},{baseSha:'HEAD'},{baseSha:pins.headSha},{branch:'fix/issue-4'},
+    {verification:'not-run',verificationSha:''},{remoteCandidate:true,canDiff:false},{canDiff:false}]) {
+    const card = await issueCard({...solverReview,...review},undefined,{},(r,page)=>({json:{repo:entry.repo,page,pageCount:1,
+      records:[{...r,issueUrl:'https://github.com/acme/example/issues/3'}]}}))
+    assert.ok(!card.button(card.t('approvePublish')) && !card.button(card.t('approveMerge')) && !card.field())
+    assert.ok(card.message().includes(card.t('noLocalDecision'))); assert.doesNotMatch(card.message(), /GitHub issue for the recorded approval|retry command/)
+  }
+})
+
 const redispatchPage = (record, page, flag) => {
   const { review, ...unstarted } = record
   return {json:{repo:entry.repo,page,pageCount:1,records:[{...unstarted,sessionId:'',canRedispatch:flag}]}}
@@ -399,6 +474,7 @@ test('a sensitive candidate asks separately to push for CI and to merge the disp
   const row = { ...scope, phase:'awaiting-approval', branch:'fix/issue-3', target:'main', agentTest:'passed', verification:'passed', verificationSha:pins.headSha, hasCommits:true, canInstruct:false }
   const m = mount(p => {
     if (p.action === 'list') return { json: { tracked:true, active:[], pending:stage ? [{ ...row, approvalStage:stage, ...(stage === 'merge' && {solverCiStatus:'not-required'}) }] : [], merged:[] } }
+    if (p.action === 'diff') return {json:{...pins,text:'+local',truncated:false}}
     stage = stage === 'publish' ? 'merge' : null; return accepted(p)
   }, true, ui.react)
   const slot = 'sidebar.right.pane.tab', { reviews } = m.slots.get(slot).inject(sessionId), t = k => m.messages.en[k]
@@ -409,12 +485,26 @@ test('a sensitive candidate asks separately to push for CI and to merge the disp
     const facts = nodes.filter(n => n.type === 'dt' || n.type === 'dd').flatMap(n => n.props.children).join(' ')
     assert.equal(facts.includes('GitHub CI Not required by the repository policy'), action === 'approve-merge')
     assert.doesNotMatch(facts, /GitHub CI Passed/)
-    const button = nodes.find(n => n.type === 'button' && n.props.children.flat(Infinity).includes(label)); assert.ok(button && !button.props.disabled, label)
-    button.props.onClick({ nativeEvent:{ isTrusted:false } }); assert.equal(m.requests.at(-1).action, 'list')
+    const buttonFor = text => nodes.find(n => n.type === 'button' && n.props.children.flat(Infinity).includes(text))
+    assert.ok(buttonFor(label).props.disabled); buttonFor(t('viewDiff')).props.onClick(); nodes = await render()
+    const button = buttonFor(label); assert.ok(button && !button.props.disabled, label)
+    button.props.onClick({ nativeEvent:{ isTrusted:false } }); assert.deepEqual(m.requests.at(-1),{action:'diff',repo:scope.repo,number:scope.number,revision:scope.revision})
     const click = { nativeEvent:{ isTrusted:true } }; button.props.onClick(click); button.props.onClick(click); nodes = await render()
     assert.deepEqual(m.requests.at(-2), { ...scope, sessionId, action }); assert.equal(m.requests.at(-1).action, 'list')
   }
-  assert.deepEqual(m.requests.map(p => p.action), ['list','approve-publish','list','approve-merge','list'])
+  assert.deepEqual(m.requests.map(p => p.action), ['list','diff','approve-publish','list','diff','approve-merge','list'])
+})
+
+test('the session review sends sealed feedback through its local scoped action, not legacy instructions', async () => {
+  const ui = componentHost(), sessionId = 'workspace-session', revision = '11111111-1111-4111-8111-111111111111'
+  const row = {...solverReview,phase:'needs-decision',approvalStage:undefined,canRequestChanges:true,repo:entry.repo,number:3,revision,title:'Answer needed'}
+  const m = mount(p=>p.action==='list' ? {json:{tracked:true,active:[],pending:[row],merged:[]}} : accepted(p),true,ui.react)
+  const slot = 'sidebar.right.pane.tab', {reviews} = m.slots.get(slot).inject(sessionId), t = k=>m.messages.en[k]
+  const render = ()=>ui.render(m.components.get(slot),{reviews,t}); let nodes = await render(); const note = 'Keep the old format.'
+  nodes.find(n=>n.type==='textarea').props.onChange({target:{value:note}}); nodes = await render()
+  nodes.find(n=>n.type==='form').props.onSubmit({preventDefault(){}}); nodes = await render()
+  assert.deepEqual(m.requests[1],{action:'request-changes',repo:entry.repo,number:3,revision,sessionId,note})
+  assert.ok(nodes.some(n=>n.props.role==='status' && n.props.children.includes(t('changesSent'))))
 })
 
 test('read-only waiting cards name pending CI and the backend input still needed', async () => {

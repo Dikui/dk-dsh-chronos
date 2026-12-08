@@ -109,7 +109,7 @@ test('[small/regression] stopping during startup never schedules another poll', 
   assert.equal(interval.mock.callCount(), 0)
 })
 
-test('[medium/regression] an approval still queued at config reload is delivered once after restart', async (t) => {
+test('[medium/regression] GitHub approvals cannot gain authority on config reload or restart', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'chronos-config-reload-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const c = config(dir)
@@ -117,7 +117,7 @@ test('[medium/regression] an approval still queued at config reload is delivered
   const makeWatcher = () => new Chronos({ config: c, github, state: new StateStore(c.storageDir), queue: new JobQueue(), logger })
   const before = makeWatcher()
   before.state.setCursor(repo.repo, { startedAt: '2025-01-01', commentsSince: '2025-01-01' })
-  before.state.putIssue(repo.repo, 12, { phase: 'awaiting-approval', worktree: '/fake/worktree' })
+  const review = before.state.putIssue(repo.repo, 12, { phase: 'awaiting-approval', worktree: '/fake/worktree' })
   github.userComment(12, 'me', '/approve')
   github.userComment(12, 'me', 'later, unrelated comment')
   before.queue.push('another-issue', () => finishJob.promise)
@@ -127,13 +127,12 @@ test('[medium/regression] an approval still queued at config reload is delivered
   await stopped
 
   const after = makeWatcher()
-  // No commits triggers the normal approval reply without performing a git operation.
-  after.git = { commitsAhead: async () => 0 }
   github.openIssue(12, { title: 'demo' })
   await after.pollAll()
   await after.queue.onIdle()
   await after.pollAll()
   await after.queue.onIdle()
-  assert.equal(github.botComments(12).length, 1)
+  assert.deepEqual(after.state.getIssue(repo.repo, 12), review)
+  assert.equal(github.botComments(12).length, 0)
   await after.stop()
 })

@@ -213,8 +213,8 @@ test('only a local owner can redispatch; the request carries no instructions or 
   assert.deepEqual(calls,[req]); assert.deepEqual(host.entry.options.config,raw)
 })
 
-// small/spec — issue-solver/v1 §6. The repository manager cannot approve a solver candidate.
-test('repository issue history identifies the current backend wait without exposing chat or workspace approval', async () => {
+// small/spec — waiting alone is not evidence that there is an approvable candidate.
+test('repository issue history identifies the current backend wait without offering unsupported actions', async () => {
   const repo = 'team/app', revision = '11111111-1111-4111-8111-111111111111', question = 'Keep the original date format?'
   const base = { solver:'pstack', revision, solverTask:{ runId:revision }, sessionId:`session-${revision}` }
   const records = [ { ...base, number:1, phase:'awaiting-ci' }, { ...base, number:2, phase:'needs-decision',
@@ -224,9 +224,7 @@ test('repository issue history identifies the current backend wait without expos
   const { records:[ci, input] } = await ok(host, { action:'issues', repo, page:1 })
   assert.deepEqual([ci.phase, ci.solverWait, ci.sessionId], ['working','awaiting-ci',''])
   assert.deepEqual([input.phase, input.solverWait, input.reason, input.sessionId], ['needs-decision','needs-input',question,''])
-  for (const action of ['approve-publish','approve-merge']) {
-    assert.equal((await host.post({ action, repo, number:1, revision, baseSha:'b'.repeat(40), headSha:'c'.repeat(40) })).status, 400)
-  }
+  for (const row of [ci,input]) assert.equal(row.review?.approvalStage,undefined)
 })
 
 test('remote errors expose only recognized conflict codes, not runner diagnostics', async () => {

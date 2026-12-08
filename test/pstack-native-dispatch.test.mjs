@@ -222,7 +222,7 @@ for (const [decisionImpact,expected] of [['public-contract','major'],['routine',
   })
 }
 
-test('a trusted retry starts from the exact local commit left by a native reviewer decision', async t => {
+test('only a local retry starts from the exact commit left by a native reviewer decision', async t => {
   let authors=0
   const s = setup(t, async ({cwd,role,onSession,onExecution}) => {
     const ref = role==='reviewer' ? reviewerRef : authors++===0 ? sessionRef : 'session-10000000-0000-4000-8000-000000000003'
@@ -237,8 +237,10 @@ test('a trusted retry starts from the exact local commit left by a native review
   const first=s.record(), localHead=git(first.worktree,'rev-parse','HEAD')
   assert.equal(first.solverSnapshot.result.status,'needs_input')
   assert.notEqual(localHead,first.solverTask.task.target.startHeadSha)
-  s.github.userComment(1,'me','/retry keep the corrected output')
-  await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  s.github.userComment(1,'me','/retry throw away the corrected output'); await s.cycle()
+  assert.equal(s.record().revision,first.revision); assert.deepEqual(s.calls,['writer','reviewer'])
+  await s.e.reviewAction(s.e.config.repos[0],{action:'retry',number:1,revision:first.revision,note:'Keep the corrected output.'},'local')
+  await s.e.queue.onIdle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
   assert.equal(s.record().solverTask.task.target.startHeadSha,localHead)
   assert.equal(s.record().solverTask.task.followUp.parentRunId,first.revision)
   assert.equal(s.record().solverSnapshot.result.status,'no_change')

@@ -11,6 +11,9 @@ import {StateStore} from '../lib/state.js'
 import {normalizeConfig} from '../lib/config.js'
 import {newIssueBinding} from '../lib/pstack-dispatch.js'
 import {buildIssuePage,solverApprovalStage} from '../lib/status.js'
+import {Readable} from 'node:stream'
+import {registerManagement} from '../lib/management.js'
+import {createRepositoryIssueAction} from '../lib/issue-actions.js'
 import {JobQueue} from '../lib/queue.js'
 import {FakeGitHub} from './fixtures/fake-github.mjs'
 const vectors=JSON.parse(readFileSync(new URL('../docs/issue-solver/v1/vectors.json',import.meta.url))).cases
@@ -34,14 +37,29 @@ async function fixture(t,{path='parser.txt',mode='direct',conclusion='success',p
  const checks=()=>conclusion?[{id:1,name:'test',status:'completed',app:{id:123},conclusion,head_sha:head}]:[];gh.checkRuns=async()=>checks()
  gh.getPull=async(_,num)=>{const p=gh.pulls.find(p=>p.number===num);return {draft:false,mergeable:true,mergeable_state:'clean',...p,merged:!!p.mergedSha,merge_commit_sha:p.mergedSha,head:{ref:w.branch,sha:head,repo:{full_name:name}},base:{ref:'main',sha:base,repo:{full_name:name}}}}
  gh.mergePull=async(_,num,sha)=>{assert.equal(sha,head);git(checkout,'fetch','origin',w.branch);git(checkout,'merge','--no-ff','--no-edit',head);const s=git(checkout,'rev-parse','HEAD');git(checkout,'push','origin','main');gh.pulls.find(p=>p.number===num).mergedSha=s;return {merged:true,sha:s}}
- return {run:()=>e.deliverSolver(repo,n,{task:req.task,snapshot:snap}),rec:()=>state.getIssue(name,n),set:data=>state.putIssue(name,n,data),tip:()=>git(remote,'rev-parse','main'),fix:()=>e.git.remoteHead(checkout,'origin',w.branch),ci:x=>{conclusion=x},approve:(overrides={})=>e.approveSolver(repo,n,{revision:req.runId,source:'github',actor:'me',commentId:null,headSha:head,baseSha:base,stage:state.getIssue(name,n).solverPublishHold===req.runId?'publish':'merge',...overrides}),poll:async()=>{e.pollSolverDeliveries(repo);await e.queue.onIdle()},repo,e,gh,head,base}
+ return {run:()=>e.deliverSolver(repo,n,{task:req.task,snapshot:snap}),rec:()=>state.getIssue(name,n),set:data=>state.putIssue(name,n,data),tip:()=>git(remote,'rev-parse','main'),fix:()=>e.git.remoteHead(checkout,'origin',w.branch),ci:x=>{conclusion=x},approve:(overrides={})=>e.approveSolver(repo,n,{revision:req.runId,source:'gui',actor:'local',headSha:head,baseSha:base,stage:state.getIssue(name,n).solverPublishHold===req.runId?'publish':'merge',...overrides}),poll:async()=>{e.pollSolverDeliveries(repo);await e.queue.onIdle()},repo,e,gh,head,base}
 }
 test('PR waits for positive CI, then records the observed remote merge once',async t=>{
  const f=await fixture(t,{mode:'pr',conclusion:null});await f.run();assert.equal(f.rec().phase,'awaiting-ci');assert.equal(f.tip(),f.base);assert.equal(f.gh.pulls.length,1)
  f.ci('success');await f.poll();assert.equal(f.rec().mergeReceipt?.sha,f.tip());assert.notEqual(f.tip(),f.base);await f.poll();assert.equal(f.gh.pulls.length,1)
 })
 test('sensitive path requires separate publication and landing approval on the bound SHA',async t=>{
- const f=await fixture(t,{path:'.github/workflows/verify.yml'});await f.run();assert.equal(await f.fix(),'');assert.equal(f.rec().phase,'awaiting-approval');await assert.rejects(f.approve({stage:'merge'}));await f.approve();assert.equal(await f.fix(),f.head);assert.equal(f.tip(),f.base);await assert.rejects(f.approve({stage:'publish'}));await assert.rejects(f.approve({headSha:f.base}));await f.approve();assert.equal(f.tip(),f.head);assert.equal(f.rec().mergeReceipt.trigger,'manual')
+ const f=await fixture(t,{path:'.github/workflows/verify.yml'});await f.run()
+ const githubOwner={source:'github',actor:'me',commentId:123}
+ await assert.rejects(f.approve(githubOwner)); assert.equal(await f.fix(),''); assert.equal(f.rec().phase,'awaiting-approval')
+ await assert.rejects(f.approve({stage:'merge'})); await f.approve()
+ assert.equal(await f.fix(),f.head); assert.equal(f.tip(),f.base)
+ await assert.rejects(f.approve(githubOwner)); await assert.rejects(f.approve({stage:'publish'})); await assert.rejects(f.approve({headSha:f.base}))
+ assert.equal(f.tip(),f.base); assert.equal(f.rec().mergeReceipt,undefined)
+ await f.approve(); assert.equal(f.tip(),f.head); assert.equal(f.rec().mergeReceipt.trigger,'manual')
+})
+test('replaying delivery cannot publish a sensitive candidate with an old grant of unknown origin',async t=>{
+ const f=await fixture(t,{path:'.github/workflows/verify.yml'})
+ // Older versions stored only the run ID, including for grants made from GitHub.
+ f.set({solverPublishGrant:f.rec().revision}); await f.run()
+ assert.equal(await f.fix(),''); assert.equal(f.tip(),f.base); assert.equal(f.rec().phase,'awaiting-approval')
+ assert.equal(f.rec().solverPublishHold,f.rec().revision); assert.equal(f.rec().solverPublishGrant,null)
+ await f.approve(); assert.equal(await f.fix(),f.head); assert.equal(f.tip(),f.base)
 })
 test('lost publication acknowledgement is reconciled by observing the exact remote fix without a second push',async t=>{
  const f=await fixture(t,{mode:'pr',conclusion:null});const publish=f.e.publishFix.bind(f.e);let calls=0
@@ -179,4 +197,43 @@ test('local-only checks remote rules again at merge time and respects a rejected
  await assert.rejects(f.approve());assert.equal(puts,0);assert.equal(f.tip(),f.base);assert.ok(!f.rec().mergeIntent)
  f.e.mergePull=merge;f.gh.getPull=get
  await assert.rejects(f.approve());assert.equal(puts,1);assert.equal(f.tip(),f.base);assert.ok(!f.rec().mergeReceipt)
+})
+
+// The repository-history HTTP route, delivery queue and Git refs; no external service.
+function ownerPanel(f) {
+  const config=f.e.config, raw=structuredClone(config), watcher={engine:f.e}, source=()=>({config,watcher})
+  const peer={principal:{kind:'owner'}}; let handler
+  const web={connection:{browserPeer:peer,admit:()=>({peer}),allowsRemoteAuthorities:false},webServer:{protocol:'http:',host:'127.0.0.1',port:4567},
+    configEditor:{edit:assert.fail},on:(_,fn)=>{handler=fn}}
+  registerManagement({fiber:{entry:{options:{config:raw}}},inject:(_,attach)=>attach(web)},null,(...args)=>buildIssuePage(source(),...args),createRepositoryIssueAction(source))
+  const post=async(body,headers={})=>{
+    const req=Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]),{url:'/api/dk-dsh-chronos/repos',method:'POST',socket:{remoteAddress:'127.0.0.1'},
+      headers:{host:'127.0.0.1:4567','x-dk-chronos':'1','content-type':'application/json',...headers}})
+    const res={}; await handler(req,{writeHead:s=>{res.status=s},end:b=>{res.data=JSON.parse(b)}},assert.fail); return res
+  }
+  const row=async()=>{const res=await post({action:'issues',repo:f.repo.repo,page:1});assert.equal(res.status,200);return res.data.records[0]}
+  return {post,row,raw,watcher}
+}
+test('local issue card previews an unpublished sensitive patch and grants only the displayed stage',async t=>{
+  const f=await fixture(t,{path:'.github/workflows/change.yml'}); await f.run(); const {post,row,raw,watcher}=ownerPanel(f)
+  const record=await row(), key={repo:f.repo.repo,number:record.number,revision:record.revision}, {headSha,baseSha}=record.review
+  assert.deepEqual([record.review.approvalStage,record.review.canDiff,record.review.canRemote,record.review.canRequestChanges],['publish',true,false,true])
+  assert.equal(await f.fix(),'');assert.equal(f.tip(),f.base)
+  const diff=await post({...key,action:'diff'});assert.equal(diff.status,200);assert.deepEqual([diff.data.headSha,diff.data.baseSha],[headSha,baseSha]);assert.match(diff.data.text,/\+fixed/)
+  const publish={...key,headSha,baseSha,action:'approve-publish'}, merge={...publish,action:'approve-merge'}
+  assert.equal((await post(publish,{origin:'https://outside.invalid'})).status,403)
+  assert.equal((await post({...publish,headSha:baseSha})).status,409); assert.equal((await post(merge)).status,409)
+  raw.repos[0].testCommand='changed';assert.equal((await row()).review.approvalStage,undefined);assert.equal((await post(publish)).status,409);raw.repos[0].testCommand=f.repo.testCommand
+  watcher.waitingForPrevious=true;assert.equal((await row()).review.approvalStage,undefined);assert.equal((await post(publish)).status,503);watcher.waitingForPrevious=false
+  assert.equal(await f.fix(),''); assert.equal((await post(publish)).status,200);assert.equal(await f.fix(),f.head);assert.equal(f.tip(),f.base)
+  assert.equal((await post(publish)).status,409);assert.equal((await row()).review.approvalStage,'merge')
+  assert.equal((await post(merge)).status,200);assert.equal(f.tip(),f.head);assert.equal(f.rec().mergeReceipt.trigger,'manual');assert.equal((await post(merge)).status,409)
+})
+test('local changes request is a revision-bound note, not publication or landing',async t=>{
+  const f=await fixture(t,{path:'.github/workflows/change.yml'});await f.run();const {post,row}=ownerPanel(f), record=await row()
+  const req={action:'request-changes',number:record.number,repo:f.repo.repo,revision:record.revision,note:'Keep the current interface.'}
+  assert.equal((await post({...req,stage:'publish'})).status,400);assert.equal((await post({...req,note:'  '})).status,400)
+  let options; f.e.processIssue=async(_r,_n,opts)=>{options=opts;f.set({revision:'22222222-2222-4222-8222-222222222222'})}
+  assert.deepEqual(await post(req),{status:200,data:{ok:true,action:req.action,number:req.number}})
+  assert.equal(options.note,req.note);assert.equal(f.rec().reviewRequested,true);assert.equal(options.parentRunId,req.revision);assert.equal(await f.fix(),'');assert.equal(f.tip(),f.base)
 })

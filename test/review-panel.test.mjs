@@ -6,6 +6,8 @@ import { Readable } from 'node:stream'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { routePolicyPin } from '../lib/pstack-dispatch.js'
+import { normalizeConfig } from '../lib/config.js'
 import { registerReviews } from '../lib/reviews.js'
 import { StateStore } from '../lib/state.js'
 
@@ -28,6 +30,7 @@ test('workspace instructions cannot cross workspaces, bypass owner admission, or
 
 // small/spec — issue-solver/v1 §6. Wire examples stand in for the finished backend run.
 const vectors = JSON.parse(readFileSync(new URL('../docs/issue-solver/v1/vectors.json', import.meta.url))).cases
+const solverSettings = { solver:'pstack', testCommand:'npm test', solverCommand:'/fixture/solver', solverConfigFile:'/fixture/solver.json' }
 const headSha = 'b'.repeat(40), baseSha = 'a'.repeat(40)
 function candidate(f, stage) {
   const { repo, path: checkout, baseBranch } = f.repo, number = 1, branch = 'fix/issue-1'
@@ -46,8 +49,8 @@ function candidate(f, stage) {
 // Global execution mode, small/regression. Neither changing the global default nor
 // editing a different repository grants a new approval path for a sealed candidate.
 test('managed Pstack candidate remains reviewable without a per-repository solver setting',async t=>{
-  const f=fixture(t); Object.assign(f.repo,{testCommand:'npm test'}); f.engine.supportsPinnedSolverApproval=true
-  f.add(1,{...candidate(f,'merge'),solverRoute:'managed'})
+  const f=fixture(t,{testCommand:'npm test'}); f.engine.supportsPinnedSolverApproval=true
+  f.add(1,{...candidate(f,'merge'),solverRoute:'managed',solverPolicyPin:routePolicyPin(f.repo,'managed'),solverEndpointPin:'a'.repeat(64)})
   const req={...act,action:'approve-merge',baseSha,headSha}; delete req.note
   const {data:{pending:[row]}}=await f.post({action:'list',sessionId:'ordinary'})
   assert.equal(row.approvalStage,'merge'); assert.equal((await f.post(req)).status,200)
@@ -56,7 +59,7 @@ test('managed Pstack candidate remains reviewable without a per-repository solve
 })
 
 test('a workspace owner can approve publication and landing only as distinct pinned decisions', async t => {
-  const f = fixture(t); Object.assign(f.repo, { solver: 'pstack', testCommand: 'npm test' }); f.engine.supportsPinnedSolverApproval = true
+  const f = fixture(t,{...solverSettings}); f.engine.supportsPinnedSolverApproval = true
   for (const stage of ['publish', 'merge']) {
     f.add(1, candidate(f, stage))
     const { data: { pending: [row] } } = await f.post({ action: 'list', sessionId: 'ordinary' })
@@ -69,8 +72,21 @@ test('a workspace owner can approve publication and landing only as distinct pin
   assert.equal(f.calls.length, 2)
 })
 
+test('a sealed solver question can be answered in the plugin without a candidate to approve', async t => {
+  const f=fixture(t,solverSettings);f.engine.supportsPinnedSolverApproval=true
+  const record=candidate(f,'publish'), snapshot={...record.solverSnapshot,result:{status:'needs_input',question:'Keep the old date format?'}}
+  const update=(patch={})=>f.add(1,{...record,phase:'needs-decision',solverPublishHold:null,review:{commitsAhead:0},solverSnapshot:snapshot,...patch})
+  const list=async()=>(await f.post({action:'list',sessionId:'ordinary'})).data.pending[0]
+  const request={...act,action:'request-changes',note:'Keep the old format.'};update()
+  const row=await list();assert.equal(row.canRequestChanges,true);assert.equal(row.approvalStage,undefined);assert.equal(row.solverWait,'needs-input')
+  assert.equal((await f.post(request)).status,200);assert.deepEqual(f.calls[0],[act.repo,{action:'retry',revision,number:1,note:request.note},'local'])
+  update({phase:'failed',solverSnapshot:{...snapshot,result:{status:'failed',retryable:false}}})
+  assert.equal((await list()).canRequestChanges,undefined);assert.equal((await f.post(request)).status,409)
+  update({solverQuarantined:true});assert.equal((await f.post(request)).status,409);assert.equal(f.calls.length,1)
+})
+
 test('a stale or uncertain Pstack decision cannot acquire merge, chat, or remote authority', async t => {
-  const f = fixture(t); Object.assign(f.repo, { solver: 'pstack', testCommand: 'npm test', solverRequiredChecks: ['42:test'] }); f.engine.supportsPinnedSolverApproval = true
+  const f = fixture(t,{...solverSettings, solverRequiredChecks:['42:test']}); f.engine.supportsPinnedSolverApproval = true
   const good = candidate(f, 'merge'), ci = { runId: revision, baseSha, headSha, status: 'passed' }
   const req = { action: 'approve-merge', repo: f.repo.repo, number: 1, sessionId: 'ordinary', revision, headSha, baseSha }
   f.add(1, { ...good, solverCi: ci })
@@ -104,7 +120,7 @@ test('pending and failed workspace cards admit whole instructions only for resum
 })
 
 test('workspace cards distinguish waiting for CI from a backend question without exposing a solver session', async t => {
-  const f = fixture(t); Object.assign(f.repo, { solver: 'pstack', testCommand: 'npm test' })
+  const f = fixture(t,solverSettings)
   const c = candidate(f, 'merge'), result = { status:'needs_input', summary:'Decision needed', question:'Which date format should be retained?' }
   f.add(1, { ...c, phase:'awaiting-ci' })
   f.add(2, { solver:'pstack', sessionBackend:'pstack', phase:'needs-decision', solverTask:{ runId: revision },
@@ -144,7 +160,7 @@ test('review cards distinguish requested, confirmed and unverified models withou
   assert.doesNotMatch(JSON.stringify(pending), /private/)
 })
 
-function fixture(t) {
+function fixture(t, overrides = {}) {
   const path = realpathSync(mkdtempSync(join(tmpdir(), 'chronos-reviews-')))
   t.after(() => rmSync(path, { recursive: true, force: true }))
   const peer = { principal: { kind: 'owner' } }
@@ -153,11 +169,15 @@ function fixture(t) {
     webServer: { host: '127.0.0.1', port: 4500, protocol: 'http:' },
     workspaceRegistry: { list: () => [{ path, sessionIds: ['ordinary', 'issue-session'] }, { path: '/different', sessionIds: ['other'] }] },
     on: (event, fn) => { assert.equal(event, 'connection/request'); handler = fn } }
-  const repo = { repo: 'team/app', owner: 'team', name: 'app', path, baseBranch:'main', remote:'origin', mergeMode:'direct', enabled: true }, state = new StateStore(path)
+  const raw = { storageDir:path, worktreeRoot:path, repos:[{ repo:'team/app', path, modelSelection:{ provider:'studio', model:'chat' }, ...overrides }] }
+  const config = normalizeConfig(raw), repo = config.repos[0], state = new StateStore(path)
   const queue = { active: new Set(), pending: [] }
-  const calls = [], engine = { config: { worktreeRoot: path, sessionBackend: 'cli' }, state, queue, reviewAction: async (cfg, body, actor) => { calls.push([cfg.repo, body, actor]); return { ok: true } } }
+  const calls = [], engine = { config, state, queue, reviewAction: async (cfg, body, actor, check) => {
+    if (check) assert.equal(check(state.getIssue(cfg.repo,body.number)),true)
+    calls.push([cfg.repo, body, actor]); return { ok: true }
+  } }
   let live = engine
-  registerReviews({ fiber:{entry:{options:{config:{repos:[repo]}}}}, inject: (deps, mount) => { assert.ok(deps.every(k => web[k])); mount(web) } }, { repos: [repo], storageDir: path }, () => live)
+  registerReviews({ fiber:{entry:{options:{config:raw}}}, inject: (deps, mount) => { assert.ok(deps.every(k => web[k])); mount(web) } }, config, () => live)
   async function post(body, headers = {}) {
     const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', url: '/api/dk-dsh-chronos/reviews',
       socket: { remoteAddress: '127.0.0.1' }, headers: { host: '127.0.0.1:4500', 'content-type': 'application/json', 'x-dk-chronos': '1', ...headers } })

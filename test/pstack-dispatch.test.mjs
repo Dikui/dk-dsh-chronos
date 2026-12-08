@@ -49,6 +49,7 @@ function setup(t, overrides={}, global={}) {
   }
   return {c,config,gh,engine,calls,observed,errors,snapshot,managedLookups,remote,savedManagedIssue,change:f=>{response=f},get request(){return request},rec:(e=c)=>e.state.getIssue(repo,1),cycle:async(e=c)=>{await e.pollAll();await e.queue.onIdle()}}
 }
+const localRetry = (s, note) => s.c.reviewAction(s.config.repos[0], {action:'retry', number:1, revision:s.rec().revision, note}, 'local')
 test('explicit Pstack without a native host waits instead of bootstrapping a legacy endpoint', async t => {
   for (const solver of ['legacy','pstack']) {
     const s=setup(t,{solver},{executionMode:'pstack'})
@@ -128,6 +129,16 @@ for(const [result,phase] of [
   assert.equal(rec.review,null);assert.equal(s.gh.pulls.length,0);assert.deepEqual(s.errors,[]);assert.deepEqual(s.calls.map(x=>x.op),['start','get']);assert.ok(!s.gh.botComments(1).some(c=>c.body.includes('Private note')))
 })
 
+// Local review authority [medium/regression]: only an ordinary retryable failure is a forge retry target.
+for (const [code,mayRetry] of [['worker_lost',true], ['review_blocked',false]]) test(`an external retry after ${code} ${mayRetry?'restarts execution without merge authority':'cannot restart a failed review'}`,async t=>{
+  const s=setup(t); await s.cycle(); const parent=s.request.runId
+  s.change(()=>s.snapshot('finished',2,{status:'failed',code,summary:'failed',retryable:true})); await s.cycle()
+  s.change(()=>s.snapshot()); s.gh.userComment(1,'me','/retry'); await s.cycle()
+  if(mayRetry){assert.notEqual(s.request.runId,parent);assert.equal(s.request.task.followUp.parentRunId,parent);assert.equal(s.rec().reviewRequested,true)}
+  else {assert.equal(s.request.runId,parent);assert.equal(s.rec().phase,'failed')}
+  assert.equal(s.rec().mergeReceipt,undefined)
+})
+
 // Medium/spec: answering the issue finishes local work; it is not permission to merge or close it.
 for (const reason of ['answered','already_satisfied']) test(`no change/${reason} completes without a delivery receipt`,async t=>{
   const s=setup(t), summary='Private answer', evidence='Private verification';await s.cycle()
@@ -157,6 +168,8 @@ test('a managed candidate still needs its original CI and pinned approval after 
   s.gh.checkRuns=async()=>[{app:{id:39},name:'ci',head_sha:result.headSha,status:'completed',conclusion:'success'}]
   await s.cycle(fresh);assert.equal(s.rec(fresh).phase,'awaiting-approval');assert.equal(git(s.remote,'rev-parse','main'),base)
   s.gh.userComment(1,'me','/approve');await s.cycle(fresh)
+  assert.equal(s.rec(fresh).mergeReceipt,undefined); assert.equal(git(s.remote,'rev-parse','main'),base)
+  await fresh.reviewAction(s.config.repos[0],{number:1,action:'approve',revision:s.request.runId,headSha:result.headSha,baseSha:base,stage:'merge'},'local')
   assert.equal(s.rec(fresh).mergeReceipt?.sha,result.headSha);assert.equal(git(s.remote,'rev-parse','main'),result.headSha)
 })
 
@@ -187,7 +200,8 @@ test('CI repair binds a fresh round to the explicit terminal parent, exact tips 
 test('maintainer retry of managed work after a mode switch uses the same endpoint without inheriting approval',async t=>{
   const s=setup(t,{solver:'legacy'}, {executionMode:'pstack'});await s.savedManagedIssue();await s.cycle();s.config.executionMode='legacy';const parent=s.request;s.change(()=>s.snapshot('finished',2,{status:'needs_input',question:'Use blanks?',summary:'choose'}));await s.cycle()
   s.gh.userComment(1,'outsider','/retry allow blanks');await s.cycle();assert.equal(s.request.runId,parent.runId)
-  s.change(()=>s.snapshot());s.gh.userComment(1,'me','/retry allow blanks');await s.cycle();assert.notEqual(s.request.runId,parent.runId);assert.equal(s.request.task.followUp.parentRunId,parent.runId);assert.equal(s.rec().reviewRequested,true);assert.equal(s.rec().sessionId,'')
+  s.change(()=>s.snapshot());s.gh.userComment(1,'me','/retry allow blanks');await s.cycle();assert.equal(s.request.runId,parent.runId)
+  await localRetry(s,'allow blanks');assert.notEqual(s.request.runId,parent.runId);assert.equal(s.request.task.followUp.parentRunId,parent.runId);assert.equal(s.rec().reviewRequested,true);assert.equal(s.rec().sessionId,'')
 })
 
 test('a lost/active writer still consumes a concurrency slot, queued issues resume only after a sealed terminal',async t=>{
@@ -220,14 +234,14 @@ test('new work on an explicitly configured solver repo uses legacy when globally
 test('records queued before opt-in keep their legacy executor on restart',async t=>{
   const s=setup(t);s.c.state.putIssue(repo,1,{phase:'queued'});await s.c.start();await s.c.queue.onIdle();await s.c.stop();assert.deepEqual(s.calls,[]);assert.deepEqual(s.errors,['unexpected legacy CLI'])
 })
-// Installer #1 [medium/regression]: a pre-upgrade intake hold can be retried without editing the Issue.
-test('a trusted retry can dispatch a pre-upgrade intake hold using its original expected outcome',async t=>{
+// Installer #1 [medium/regression]: an unbound historical decision is not admission authority.
+test('GitHub retry cannot displace a pre-upgrade decision hold',async t=>{
   const s=setup(t), binding=await newIssueBinding(s.c,s.config.repos[0])
   s.gh.issues.get(1).body='期望结果\n空输入返回空列表。'
   s.c.state.putIssue(repo,1,{...binding,phase:'needs-decision',revision:'pre-upgrade-intake-hold',reviewReadyAt:new Date(s.gh.clock).toISOString()})
   await s.cycle();assert.deepEqual(s.calls,[])
   s.gh.userComment(1,'me','/retry');await s.cycle()
-  assert.deepEqual(s.request?.task.acceptance,['空输入返回空列表。']);assert.equal(s.rec().reviewRequested,true)
+  assert.deepEqual(s.calls,[]);assert.equal(s.rec().revision,'pre-upgrade-intake-hold');assert.equal(s.rec().phase,'needs-decision')
 })
 
 // Installer #1 / archive-manager #2-3 [medium/regression]: run the real poll and persist to disk.
@@ -300,15 +314,17 @@ test('a stale delayed retry cannot reopen a different revision inside the issue 
   await s.c.queue.onIdle();assert.equal(s.rec().phase,'done');assert.deepEqual(s.calls,[])
 })
 
-test('when investigation finds a missing product decision, only a trusted retry can resume work',async t=>{
+test('only local feedback can resolve a product question, under the original task scope',async t=>{
   const s=setup(t);s.gh.issues.get(1).body='The column layout needs improvement.'
-  await s.cycle();const parent=s.request.runId
+  await s.cycle();const parent=s.request
   s.change(()=>s.snapshot('finished',2,{status:'needs_input',summary:'No preference given',question:'Should the name or date come first?'}))
   await s.cycle();assert.equal(s.rec().phase,'needs-decision');assert.equal(s.gh.pulls.length,0)
-  s.gh.issues.get(1).body='Place the date column first.'
-  s.gh.userComment(1,'outsider','/retry implement');await s.cycle();assert.equal(s.request.runId,parent)
-  s.change(()=>s.snapshot());s.gh.userComment(1,'me','/retry implement');await s.cycle()
-  assert.equal(s.request.task.followUp.parentRunId,parent);assert.equal(s.rec().reviewRequested,true)
+  s.gh.issues.get(1).body='## Acceptance\n- Place the date column first.'
+  s.gh.userComment(1,'outsider','/retry implement');s.gh.userComment(1,'me','/retry date first');await s.cycle();assert.equal(s.request.runId,parent.runId)
+  s.change(()=>s.snapshot());await localRetry(s,'Keep the name first.')
+  assert.deepEqual(s.request.task.followUp,{parentRunId:parent.runId,source:'maintainer',note:'Keep the name first.'})
+  assert.deepEqual(s.request.task.issue,parent.task.issue);assert.deepEqual(s.request.task.acceptance,parent.task.acceptance)
+  assert.equal(s.rec().reviewRequested,true)
 })
 
 test('pinned solver approval rejects missing, displaced or wrong-stage pins inside the issue queue',async t=>{
@@ -316,7 +332,15 @@ test('pinned solver approval rejects missing, displaced or wrong-stage pins insi
   s.c.deliverSolver=async(_,n)=>s.c.state.putIssue(repo,n,{phase:'awaiting-approval',review:{headSha,baseSha},solverPublishHold:s.request.runId});let approved;s.c.approveSolver=async(_,__,input)=>{approved=input}
   s.change(()=>s.snapshot('finished',2,result));await s.cycle();const input={number:1,revision:s.request.runId,action:'approve',headSha,baseSha,stage:'publish'}
   for(const patch of [{stage:'merge'},{headSha:null},{baseSha:'f'.repeat(40)}])await assert.rejects(s.c.reviewAction(r,{...input,...patch},'local'))
-  await s.c.reviewAction(r,input,'local');assert.deepEqual(approved,{headSha,baseSha,stage:'publish',source:'gui',actor:'local',revision:input.revision,commentId:null})
+  await assert.rejects(s.c.reviewAction(r,input,'me'),{status:400})
+  for(const action of ['approve','retry']) {
+    const hold=Promise.withResolvers(); s.c.queue.push('other-issue',()=>hold.promise)
+    let current=true
+    const result=s.c.reviewAction(r,{...input,action},'local',rec=>rec.revision===input.revision && current)
+    current=false; hold.resolve(); await assert.rejects(result,{status:409}); await s.c.queue.onIdle()
+    assert.equal(s.rec().phase,'awaiting-approval'); assert.equal(approved,undefined)
+  }
+  await s.c.reviewAction(r,input,'local');assert.deepEqual(approved,{headSha,baseSha,stage:'publish',source:'gui',actor:'local',revision:input.revision})
 })
 test('restart after deadline queries cancellation on the original run and never replays its start',async t=>{
   const s=setup(t,{solverDeadlineSec:1});s.change(()=>{throw Error('unknown')});await s.cycle();s.gh.clock+=60000;const fresh=s.engine();s.change(()=>s.snapshot('finished',2,{status:'failed',code:'deadline',summary:'deadline',retryable:false}));await s.cycle(fresh)
@@ -327,7 +351,7 @@ test('a working record with lost durable request cannot create a replacement wri
 })
 
 test('a fresh writer cannot reuse its parent’s model-session identity',async t=>{
-  const s=setup(t);await s.cycle();s.change(()=>s.snapshot('finished',3,{status:'needs_input',question:'Use blanks?',summary:'choose'}));await s.cycle();s.change(()=>s.snapshot());s.gh.userComment(1,'me','/retry allow blanks');await s.cycle();s.change(()=>s.snapshot('running',1));await s.cycle();assert.equal(s.rec().solverQuarantined,true)
+  const s=setup(t);await s.cycle();s.change(()=>s.snapshot('finished',3,{status:'needs_input',question:'Use blanks?',summary:'choose'}));await s.cycle();s.change(()=>s.snapshot());await localRetry(s,'allow blanks');await s.c.queue.onIdle();s.change(()=>s.snapshot('running',1));await s.cycle();assert.equal(s.rec().solverQuarantined,true)
 })
 test('a stale response cannot overwrite a newer issue revision even on transport failure',async t=>{
   const s=setup(t);await s.cycle();s.change(()=>{s.c.state.putIssue(repo,1,{revision:'another-revision',phase:'awaiting-approval'});return {...s.snapshot('running',1),runId:'another-run'}});await s.cycle();assert.equal(s.rec().revision,'another-revision');assert.equal(s.rec().phase,'awaiting-approval');assert.equal(s.rec().solverSnapshot.state,'accepted')

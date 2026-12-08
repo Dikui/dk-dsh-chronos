@@ -44,8 +44,10 @@ test('config: rejects bad repo entries', () => {
   assert.throws(() => normalizeConfig({ repos: [{ repo: 'a/b', path: '/p' }, { repo: 'a/b', path: '/q' }] }), /duplicate/)
 })
 
-test('commands: parse approve/retry with note, ignore bot and mid-text', () => {
-  assert.deepEqual(parseCommand('/approve', cmdCfg), { cmd: 'approve', note: '' })
+test('comments parse retry notes, never approvals, bot messages, or commands in prose', () => {
+  assert.equal(parseCommand('/approve', cmdCfg), null)
+  assert.equal(parseCommand('/approve', { ...cmdCfg, approveCommand:'/land', retryCommand:'/approve' }), null)
+  assert.equal(parseCommand('/land proceed', { ...cmdCfg, approveCommand:'/land', retryCommand:'/land' }), null)
   assert.deepEqual(parseCommand('  /retry 用方案 A\n并补测试', cmdCfg), { cmd: 'retry', note: '用方案 A\n并补测试' })
   assert.equal(parseCommand('/approved', cmdCfg), null)
   assert.equal(parseCommand('please /approve', cmdCfg), null)

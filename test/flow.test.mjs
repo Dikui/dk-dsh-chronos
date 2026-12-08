@@ -158,29 +158,29 @@ test('[medium/spec] review action rejects a displaced worktree and stale revisio
   assert.ok(!remoteHas('fix-15.txt'))
 })
 
-test('other author: fix pushed to branch, waits; untrusted /approve ignored, owner /approve merges', async () => {
-  const { c, gh } = setup()
+// Local-owner review [medium/regression]: the forge supplies issue data, not approval authority.
+test('GitHub comments cannot land a pending CLI fix, even from a trusted author', async () => {
+  const { c, gh } = setup({ trustedAuthors: ['maintainer', 'local'] }, { approveCommand: '/ship' })
   await c.setupRepo(c.config.repos[0])
   gh.openIssue(2, { title: '[fix] typo', author: 'stranger' })
   await cycle(c)
   assert.ok(!remoteHas('fix-2.txt'))
   assert.ok(remoteHas('fix-2.txt', 'fix/issue-2'))
   assert.deepEqual(gh.labelsOf(2), ['chronos:awaiting-approval'])
-  assert.match(gh.botComments(2).at(-1).body, /\/approve/)
-
-  gh.userComment(2, 'stranger', '/approve')
-  await cycle(c)
-  assert.ok(!remoteHas('fix-2.txt'), 'stranger cannot approve')
-
-  gh.userComment(2, 'me', '/approve')
-  await cycle(c)
-  assert.ok(remoteHas('fix-2.txt'))
-  assert.equal(gh.issues.get(2).state, 'closed')
-  assert.equal(c.state.getIssue('me/proj', 2).mergeReceipt.source, 'github')
-  assert.deepEqual(gh.labelsOf(2), ['chronos:done'])
+  const first = c.state.getIssue('me/proj', 2)
+  for (const [login, body] of [['stranger','/ship'], ['me','/approve'], ['maintainer','/ship'], ['local','/retry please merge'], ['me','I approve this change']]) {
+    gh.userComment(2, login, body)
+    await cycle(c)
+    assert.deepEqual(c.state.getIssue('me/proj', 2), first)
+  }
+  assert.ok(!remoteHas('fix-2.txt')); assert.equal(gh.issues.get(2).state, 'open')
+  const guidance = gh.botComments(2).at(-1).body
+  assert.match(guidance, /本机/); assert.doesNotMatch(guidance, /\/approve|\/ship|\/retry/)
+  await c.reviewAction(c.config.repos[0], {action:'approve', number:2, revision:first.revision}, 'local')
+  assert.equal(c.state.getIssue('me/proj', 2).mergeReceipt.source, 'gui')
 })
 
-test('session asks for a decision -> needs-decision, nothing merged; /retry resumes the same session', async () => {
+test('a product decision ignores GitHub feedback until the local owner resumes the same CLI session', async () => {
   const { c, gh } = setup()
   await c.setupRepo(c.config.repos[0])
   gh.openIssue(3, { title: '[decide] which format?', author: 'me' })
@@ -196,8 +196,12 @@ test('session asks for a decision -> needs-decision, nothing merged; /retry resu
   const run = c.runSession
   let resumedPhase, resumedLabels
   c.runSession = opts => { resumedPhase = c.state.getIssue('me/proj', 3).phase; resumedLabels = gh.labelsOf(3); return run(opts) }
-  gh.userComment(3, 'me', '/retry 用方案 A')
+  const {revision} = c.state.getIssue('me/proj', 3)
+  gh.userComment(3, 'me', '/retry 用方案 B'); gh.userComment(3, 'me', '直接合入')
   await cycle(c)
+  assert.equal(c.state.getIssue('me/proj', 3).revision, revision); assert.equal(resumedPhase, undefined)
+  await c.reviewAction(c.config.repos[0], {action:'retry', number:3, revision, note:'用方案 A'}, 'local')
+  await c.queue.onIdle()
   assert.equal(resumedPhase, 'working'); assert.deepEqual(resumedLabels, ['chronos:working'])
   const last = readFileSync(dshLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).at(-1)
   assert.equal(last.args[last.args.indexOf('--session-id') + 1], sid)
@@ -214,8 +218,7 @@ test('needs-decision with commits can still be approved by the owner', async () 
   await c.setupRepo(c.config.repos[0])
   gh.openIssue(4, { title: '[decide] api shape', author: 'me' })
   await cycle(c)
-  gh.userComment(4, 'me', '/approve')
-  await cycle(c)
+  await c.reviewAction(c.config.repos[0], {action:'approve', number:4, revision:c.state.getIssue('me/proj', 4).revision}, 'local')
   assert.ok(remoteHas('fix-4.txt'))
 })
 
@@ -252,8 +255,10 @@ test('startFrom=now ignores issues opened before the first poll; skip label hono
   gh.userComment(7, 'me', '/retry')
   gh.userComment(17, 'me', '/retry implement option A')
   await cycle(c)
-  assert.ok(remoteHas('fix-7.txt'))
-  assert.equal(c.state.getIssue('me/proj', 17).phase, 'awaiting-approval', 'feedback is not approval even on first pickup')
+  for (const n of [7,17]) {
+    assert.equal(c.state.getIssue('me/proj', n).phase, 'awaiting-approval', 'admission is not an approval')
+    assert.ok(!remoteHas(`fix-${n}.txt`))
+  }
 })
 
 test('pr mode: trusted fix goes through a PR that is merged via the API', async () => {
@@ -311,7 +316,7 @@ for (const mode of ['direct', 'pr']) test(`restart reconciles ${mode} without re
   assert.equal(sideEffects, 1)
 })
 
-test('branch mode: even the owner waits for /approve', async () => {
+test('branch mode: even the owner waits for a local review', async () => {
   const { c, gh } = setup({ mergeMode: 'branch' })
   await c.setupRepo(c.config.repos[0])
   gh.openIssue(9, { title: '[fix] careful repo', author: 'me' })
@@ -337,8 +342,7 @@ test('main moved meanwhile: fix is rebased, re-tested and pushed', async () => {
   git(clone, 'add', '.')
   git(clone, 'commit', '-qm', 'someone else')
   git(clone, 'push', '-q', 'origin', 'HEAD:main')
-  gh.userComment(10, 'me', '/approve')
-  await cycle(c)
+  await c.reviewAction(c.config.repos[0], {action:'approve', number:10, revision:c.state.getIssue('me/proj', 10).revision}, 'local')
   assert.ok(remoteHas('fix-10.txt'))
   assert.ok(remoteHas('other.txt'))
   const { review, mergeReceipt } = c.state.getIssue('me/proj', 10)
@@ -383,9 +387,8 @@ test('old GitHub review comments cannot approve an attempt prepared after they w
   assert.equal(gh.issues.get(n).state, 'open')
 })
 
-// Plan 4/5: old phases never prove a merge. Only a freshly authorised,
-// verified legacy retry may regenerate a proposal for the GUI.
-test('legacy done is not a receipt; verified legacy GitHub retry starts a fresh session', async () => {
+// Local review migration: an old phase proves neither a merge nor authority to start again.
+test('pre-revision CLI reviews cannot be reopened or adopted through GitHub', async () => {
   const { c, gh, config } = setup()
   gh.openIssue(24, { title: '[fix] pending', author: 'stranger' })
   await cycle(c)
@@ -401,9 +404,8 @@ test('legacy done is not a receipt; verified legacy GitHub retry starts a fresh 
   gh.userComment(24, 'me', '/retry reconsider')
   await cycle(c)
   const rec = legacy.getIssue(config.repos[0].repo, 24)
-  assert.ok(rec.revision && rec.review.headSha)
-  assert.notEqual(rec.sessionId, 'old-unbound')
-  assert.equal(rec.retryNote, 'reconsider')
+  assert.equal(rec.phase, 'awaiting-approval'); assert.equal(rec.sessionId, 'old-unbound')
+  assert.equal(rec.revision, undefined); assert.equal(rec.retryNote, undefined)
   assert.equal(legacy.getIssue('me/proj', 25).mergeReceipt, undefined)
 })
 

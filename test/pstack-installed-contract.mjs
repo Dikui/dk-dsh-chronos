@@ -49,7 +49,8 @@ for (const managed of [false,true]) test(managed ? 'global Pstack provisions the
  let e=watcher();const cycle=async()=>{await e.pollAll();await e.queue.onIdle()};await cycle();const runId=e.state.getIssue(name,number)?.solverTask?.runId;assert.ok(runId,'persisted task before restart');await e.stop();e=watcher();t.after(()=>e.stop());await e.start();await e.queue.onIdle()
  for(let i=0;i<160;i++){const rec=e.state.getIssue(name,number);if(['needs-decision','failed','awaiting-approval','done'].includes(rec?.phase))break;await delay(150);await cycle()}
  const rec=e.state.getIssue(name,number);assert.equal(rec.phase,'awaiting-approval',`${rec.phase}: ${rec.reviewFailure||rec.error||rec.solverSnapshot?.result?.code}`);assert.equal(rec.solverTask.runId,runId);assert.equal(rec.solverSnapshot.result.status,'candidate_ready');assert.equal(rec.solverSnapshot.result.review.status,'passed');assert.equal(rec.review.verification.status,'passed');assert.equal(base,git(remote,'rev-parse','main'))
- // The synthetic GitHub controls the operator lease; no credentials or forge requests are made.
- const last=await gh.userComment(number,'me','/approve');last.created_at=new Date(Date.now()+60_000).toISOString();last.updated_at=last.created_at;await cycle()
+ // The forge never controls the operator lease. Only local owner approval of these pins can land the candidate.
+ gh.userComment(number,'me','/approve');await cycle();assert.equal(base,git(remote,'rev-parse','main'))
+ await e.reviewAction(e.config.repos[0],{number,action:'approve',revision:runId,headSha:rec.review.headSha,baseSha:rec.review.baseSha,stage:'merge'},'local')
  assert.equal(git(remote,'show','main:main.txt'),'revised');assert.equal(e.state.getIssue(name,number).mergeReceipt?.sha,git(remote,'rev-parse','main'));assert.equal(readFileSync(configFile,'utf8'),JSON.stringify(managed?control.runner:control))
 })

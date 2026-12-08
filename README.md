@@ -36,16 +36,14 @@ DeepSeek Harness 插件：监控 GitHub 仓库的 issue。新 issue 出现时，
 | 满足条件，作者可信，`mergeMode` 不是 `branch` | 合入 `baseBranch`，回复 issue，关闭 issue，删除 worktree |
 | 满足条件，作者不可信，或 `mergeMode: branch` | 推送 `fix/issue-N`（`pr` 模式下另开 PR），列入仓库策略限制，保留维护者的批准入口 |
 | 人工审批中 | 原会话按完整指示答复、修改或请求合入。只让它解释或修改，不会因此合入；同一条指示也可以约定满足什么条件后合入 |
-| 已有审核提交并被合入（自动、`/approve` 或按指示合入） | 回复合入结果并删除 worktree；工作区有未提交改动或未跟踪文件时保留并提示 |
+| 已有审核提交并被合入（自动或经本机维护者批准） | 回复合入结果并删除 worktree；工作区有未提交改动或未跟踪文件时保留并提示 |
 | issue 在外部被关闭（未合入） | 标记 `done`，删除干净的工作树，保留 `fix/issue-N` 分支以便恢复；有未提交改动或未跟踪文件时保留 |
 | 重大决定或证据不足 | 分别进入重大审核或阻塞。旧 CLI 不自动推送受保护路径或被阻塞的候选，不能用批准跳过失败的验证 |
 | 出现异常 | 打 `chronos:failed` 标签，回复错误信息 |
 
 **可信作者**：仓库创建者（仅限个人仓库的 owner）加上 `trustedAuthors` 里的用户。组织仓库必须在 `trustedAuthors` 里显式列出。
 
-**评论指令**（只认可信作者）：
-- `/approve`：用于有可审批提交且验证未被阻塞的记录。执行前重新核对 Git 仓库、目标分支、修复分支及审核 SHA；直接合入与 PR 合入分别按下述流程执行。
-- `/retry 说明`：核对 worktree 和已保存的会话目录后，用 `--session-id` 带着说明续接。监听器必须能读取 CLI profile 的持久会话历史；会话仍在其他 Host 活跃、历史不可读或目录不符时不会启动。不要在 Chronos 处理期间从别处续接同一会话：当前 CLI 没有把这次目录核验和后续写租约绑定成一次原子操作。也可对插件启动前未处理的旧 issue 手动触发一次新处理。
+**GitHub 不是审批入口。** 问题提供方无需输入命令。任何账号（包括可信作者和仓库所有者）在 Issue 评论中输入 `/approve` 都不能批准推送或合入。进入审核后，GitHub 评论中的 `/retry` 或自然语言也不会作为审核意见。可信账号的 `/retry` 仅用于未开始的议题或符合条件的首次执行故障；带准确运行标识的 `/cancel` 可请求停止运行中的 solver。
 
 插件自己发的评论都带有 `botMarker`，因此永远不会被当作指令。
 
@@ -54,7 +52,7 @@ DeepSeek Harness 插件：监控 GitHub 仓库的 issue。新 issue 出现时，
 - `direct`（默认）：按审核 SHA 准备合入；基线前进时，针对新基线变基并复跑已配置的 `testCommand`。仅推送确认过的提交到目标分支，不强推基线。同一仓库的合入串行执行。
 - `pr`：推送 fix 分支并通过 GitHub API 合并。请求按审核的头提交 SHA 加锁；GitHub 不提供同一请求内锁定目标分支的参数，请勿在审批期间改 PR 的目标。Chronos 在提交前和记账前分别核对 PR 的仓库、目标和头提交；最终 PR 或合并 SHA 不符就保留待核对状态，不记录成功。
 - 推送或合并的结果不明确时，Chronos 保留记录并在恢复时核对远端，不自动再发一次合入请求。核对不了则保留待决定状态。
-- `branch`：只推送 fix 分支。要合入，可在 Chronos 的审批意见中说明，或由可信维护者评论 `/approve`。
+- `branch`：只推送 fix 分支。要合入，只能由本机维护者在 Chronos 中审核。
 
 ## 安装
 
@@ -75,6 +73,8 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 点击 **议题处理记录** 可查看该仓库所有状态的议题。路径、基线分支、合入方式和模型不在首页展示，可在 **编辑配置** 中查看或修改。
 
 普通 Issue 不用补模板或等人点按钮：Chronos 会先按标题和正文调查。升级时，对旧版卡在首次派工检查的议题，后台会重新核对开放状态、标签和原派工配置；确认从未开工才自动补派一次。首次派工前读取 Git 远端遇到暂时性网络错误时，议题留在 **进行中 → 等待派工**，由后台重试。已有执行轮、候选改动或审批不会重放；自动补派也不批准合入。其余符合条件的未开工记录仍可在卡片上点 **重新派工**。
+
+**原生会话 / Pstack：直接在待审议题卡操作。** 查看当前候选的本地差异；敏感改动尚未推送时没有远端差异。批准推送只允许发布这次的修复分支，不是合入；验证满足后再单独批准合入。也可要求修改：插件按填写的要求启动新一轮，不以意见代替批准。旧页面或已变化的提交不能批准新版本。
 
 **用自己的话告诉原议题 Agent 下一步做什么。** 在支持续接的旧 CLI 议题卡填写意见并发送，不用先选「合入」还是「修改」，也没有特殊口令。例如：
 
@@ -125,7 +125,7 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 | `storageDir` | `$DSH_HOME/storages/dk-dsh-chronos` | 存放 `state.json`，会话日志放在 `logs/<owner>__<repo>/issue-N.ndjson` |
 | `worktreeRoot` | `<storageDir>/worktrees` | |
 | `botMarker` | `<!-- dk-dsh-chronos -->` | |
-| `approveCommand` / `retryCommand` | `/approve` / `/retry` | |
+| `retryCommand` | `/retry` | 仅限未开工议题及合格的首次执行故障，不接受审核意见。旧 `approveCommand` 设置不能启用评论审批。 |
 | `labels` | `chronos:*` | 可覆盖 `working`、`awaitingApproval`、`needsDecision`、`done`、`failed`、`skip` 这几个标签的名字 |
 
 每个仓库：
