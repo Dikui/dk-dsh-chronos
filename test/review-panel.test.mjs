@@ -72,6 +72,22 @@ test('a workspace owner can approve publication and landing only as distinct pin
   assert.equal(f.calls.length, 2)
 })
 
+// Functional review [small/regression]: read-only workspace history is not an alternate approval channel.
+test('an offline workspace retains the product summary but offers no approval', async t => {
+  const f=fixture(t,solverSettings), rec=candidate(f,'publish'); f.engine.supportsPinnedSolverApproval=true
+  rec.solverTask.task.issue.body='## Actual behavior\nThe date is missing.\n\n## Expected behavior\nThe date should be visible.'
+  f.add(1,rec)
+  const list=async()=>(await f.post({action:'list',sessionId:'ordinary'})).data.pending[0]
+  const online=await list();assert.equal(online.approvalStage,'publish');assert.match(online.functionalChange.expected,/date should be visible/)
+  f.offline();const offline=await list();assert.deepEqual(offline.functionalChange,online.functionalChange);assert.equal(offline.unavailableReason,'stopped');assert.equal(offline.approvalStage,undefined)
+})
+
+test('a paused CLI product decision reports the unavailable watcher, without granting an action', async t => {
+  const f=fixture(t);f.add(1,{phase:'needs-decision',attentionKind:'major'});f.offline()
+  const {data:{pending:[row]}}=await f.post({action:'list',sessionId:'ordinary'})
+  assert.equal(row.unavailableReason,'stopped');assert.equal(row.canInstruct,false);assert.equal(row.approvalStage,undefined)
+})
+
 test('a sealed solver question can be answered in the plugin without a candidate to approve', async t => {
   const f=fixture(t,solverSettings);f.engine.supportsPinnedSolverApproval=true
   const record=candidate(f,'publish'), snapshot={...record.solverSnapshot,result:{status:'needs_input',question:'Keep the old date format?'}}

@@ -65,7 +65,7 @@ repos:
     solverSensitivePaths: ['scripts/custom-release', 'platform/iam'] # 额外保护的文件或目录前缀
 ```
 
-示例检查只演示最小 fixture，实际使用必须换成项目的验收测试。`solverCiMode` 默认为 `required`：必需 CI 每项是 `GitHub App 的数值 ID:精确 check-run 名称`，不是 PR 名或任意同名 commit status。空列表的 PR 不会合入，即使维护者批准。GitHub token 由 Chronos 管理，需要 Issue/PR/Contents 权限；查询检查还需读取 Checks 的权限。不要给执行器这枚 token，也不要授予绕过分支规则的权限。
+示例检查只演示最小 fixture，实际使用必须换成项目的验收测试。`solverCiMode` 默认为 `required`：必需 CI 每项是 `GitHub App 的数值 ID:精确 check-run 名称`，不是 PR 名或任意同名 commit status。`direct` 模式在独立复验和必需检查都通过、且未命中审核规则时，自动把候选提交推到目标分支（默认 `main`），不要求手动批准。必需检查列表为空并不等于检查通过：此时不会自动推主线，PR 即使有人工批准也不会合入。GitHub token 由 Chronos 管理，需要 Issue/PR/Contents 权限；查询检查还需读取 Checks 的权限。不要给执行器这枚 token，也不要授予绕过分支规则的权限。
 
 **不要求远端 CI 的仓库**可显式设 `mergeMode: pr`、`solverCiMode: local-only`、`solverRequiredChecks: []`。这只免除 Chronos 对 GitHub check-run 的要求，不会关闭 GitHub 工作流、改动分支保护，或将本地验证上报为 GitHub CI 通过。Chronos 仍对冻结提交独立执行 `testCommand`；自动合入仍需通过独立审查、可信作者、已复现且不改变公开契约，并且不涉及敏感变更。策略台账单独记录 `not-required`、`local-only` 和本轮 run/head/base。敏感路径仍先批准发布，再批准合入。GitHub 未算出可合入性时轮询同一 PR；明确阻止、草稿或冲突均不写入。GitHub 对 PR 的拒绝不会降级为直接推基线。API 只原子绑定 head，因此仍在合入前后核对实际 base、head 和合并内容。
 
@@ -87,7 +87,7 @@ repos:
 | `candidate_ready` | 平台重新读工作树、提交关系、diff、复现/验收/审查和独立复验。缺独立复验或 SHA 不符不放行。solver 自报“完成”不算合入。 |
 | CI 未出现或进行中 | 继续检查原提交，不重派、不消费修复预算；持续缺失达到等待上限后转为阻塞。CI 查询失败、未知结论、取消或同名结果来源不明确都不是绿色。 |
 | 明确 CI 红灯 | 只有未进入人工审批、满足自动条件且预算未用尽的候选，才会带失败检查名和原 head/base 新开一轮。默认最多 3 轮。再次修改必须重新验证、审查和查 CI。 |
-| 敏感改动 | 修改发布、权限、凭据、基础设施或 CI 路径时，在 Chronos 的议题卡片审查本地候选，无需问题提供方操作 GitHub，**首次批准只同意推修复分支**（推分支可能触发工作流）；完成验证后再单独批准合入。 |
+| 敏感改动 | 修改发布、权限、凭据、基础设施或 CI 路径时，在 Chronos 的议题卡片确认功能变化、影响和待决定事项；不必阅读代码或去 GitHub 输入命令，**首次批准只同意推修复分支**（推分支可能触发工作流）；完成验证后再单独批准合入。 |
 | `branch` 或人工审查 | 不把人的一次批准当成以后所有轮的授权。只有绑定的实际版本可进主线；基线变化必须重新派工或核对，绝不靠重做变基沿用旧审查。 |
 | 账本/停止状态不确定 | `get` 不触发写入。管理员用相同私有配置运行 `pstack-issue-solver recover`。明确未启动的占位可封存；不能证明旧写者已死则保持 `stopping` 和锁。退出码 2 表示仍隔离，不能把它当成功然后开第二个写者。 |
 

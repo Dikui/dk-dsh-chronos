@@ -10,16 +10,23 @@ window.__ModuleLoader__.load({
         reviews: 'Chronos issues', reviewIntro: 'View work in progress, review fixes and see confirmed merges for this workspace.', pending: 'Major changes to review', merged: 'Merged', noPending: 'No major changes need your review.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'Action not accepted. Refresh to check the current commit and waiting reason.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Instructions accepted. Check the issue for the outcome.', reviewPaused: 'The watcher is not active.', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Commit for review', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Trusted author; automatic fix checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', noCommit: 'No reviewed changes to merge.', mergeHeld: 'The remote outcome is unknown. Instructions are locked to avoid a duplicate merge.', unavailable: 'Not recorded',
         'awaiting-ci': 'Waiting for CI', 'needs-input': 'Backend needs input', remoteCi: 'GitHub CI', ciNotRequired: 'Not required by the repository policy',
         approvePublish: 'Approve push to fix branch only', approveMerge: 'Approve merge into target branch',
-        publishHint: 'This sensitive change can trigger CI. Approval pushes only the displayed fix branch; merging requires a separate decision.',
-        mergeHint: 'Approve merging the displayed candidate into the displayed base. Chronos will recheck both commits and required checks.',
+        publishHint: 'This approval allows the fix to be published for checks. It does not allow a merge into {target}; that requires a separate decision.',
+        mergeHint: 'This approval allows Chronos to merge this version into {target} if the required checks still pass. Approval is not a merge receipt.',
+        technicalDetails: 'Technical details', functionalChange: 'Functional change', before: 'Before', after: 'After (candidate)', outcome: 'After or expected', expected: 'Expected (not confirmed)', whyDecide: 'Why this needs your decision',
+        beforeUnknown: 'Previous behavior was not recorded.', outcomeUnknown: 'No outcome or expected behavior was recorded.',
+        publishReason: 'Your permission is required to publish this fix for checks. No more specific reason was recorded.', mergeReason: 'Your permission is required before this fix can be merged. No more specific reason was recorded.', policyReason: 'The repository policy requires a decision before this fix can proceed.', decisionReasonUnknown: 'The record does not say why a decision is needed.',
         approvalSent: 'Decision submitted. Check the refreshed status for its outcome.', baseCommit: 'Base commit',
         remoteFeedbackConflict: 'Feedback was not delivered. The remote fix branch differs from this review. Select “View remote changes” on this issue in Chronos.', acceptedNotRefreshed: 'Action accepted, but the list could not be refreshed. Refresh to check progress; do not submit again.',
         returnLocal: 'Return to recorded changes', pinnedPreview: 'Sending instructions will reference these two commits, even if the preview is hidden.', remoteView: 'View remote changes', remoteReload: 'Reload remote changes', remoteLoading: 'Reading remote changes…', remoteTitle: 'Remote changes', remoteHead: 'Fix branch and commit', remoteBase: 'Base branch and commit', remoteAhead: 'Commits ahead', remoteUnchecked: 'This remote commit has not been verified in this review. Earlier test results do not apply.',
         reviewSessionInUse: 'The original session already has a writer. Your instructions were not sent; your draft is kept. If DSH Desktop is holding it, copy your draft, quit and reopen DSH, then submit from this card without opening the interactive session.',
         sendInstructions: 'Send instructions', remoteClose: 'Hide remote changes', savedForCopy: 'Unsent feedback (copy it to the Chronos issue card)',
         remoteMergeUnknown: 'The merge outcome is unconfirmed. Check the issue before submitting anything else.', remoteEmpty: 'No remote changes are available to review.', remoteChanged: 'The review or the remote commits changed. View the current remote changes before deciding again.', remoteWorktree: 'The worktree conflicts with the remote commit. Resolve the local changes, then view the remote changes again.', remoteCheckFailed: 'Checks did not pass for this commit. No merge was approved. Review the remote changes to request a revision.', remoteReadFailed: 'Could not read the remote changes. Try viewing them again.',
-        decisionNote: 'Review instructions', lastReport: 'Previous run report', checks: 'Checks and branch', options: 'See the options', decisionTitle: 'Your decision', noReason: 'No specific question was recorded.', moreReasons: 'Other checks', partialReport: 'The report preview is truncated.', diffStale: 'The changes are no longer current. Refresh this issue.', diffFailed: 'Could not read the changes. Refresh the issue and try again.', viewDiff: 'View local changes', hideDiff: 'Hide changes', partialDiff: 'Showing the first 64 KiB.', noDiff: 'No changed lines.', waitingReason: 'Waiting reason',
-        discardNote: 'Leave this page and discard your unsent feedback?', noLocalDecision: 'No local decision is available for this record.', reviewLocalFirst: 'Open the local changes for this candidate before approving.',
+        decisionNote: 'Review instructions', lastReport: 'Previous run report', options: 'See the options', moreReasons: 'Other checks', partialReport: 'The report preview is truncated.', diffStale: 'The changes are no longer current. Refresh this issue.', diffFailed: 'Could not read the changes. Refresh the issue and try again.', viewDiff: 'View local changes', hideDiff: 'Hide changes', partialDiff: 'Showing the first 64 KiB.', noDiff: 'No changed lines.', waitingReason: 'Waiting reason',
+        discardNote: 'Leave this page and discard your unsent feedback?', noLocalDecision: 'No local decision is available for this record.',
+        decisionStarting: 'The watcher is starting. Check again when it is ready.', decisionStopped: 'Monitoring is paused or stopped. Check the repository and watcher status.',
+        decisionError: 'The watcher failed. Check its status before trying again.', decisionHandover: 'The previous watcher is finishing. Decisions will be checked again after handover.',
+        decisionStale: 'This record may no longer match the current version or settings. Refresh to check the latest status.',
+        decisionUnavailable: 'The record gives no reason. Monitoring may be inactive or this version may no longer be current. Refresh to check.',
         changeNote: 'Request changes', answerNote: 'Answer for the next run', changeHint: 'Describe what the next run should change.', answerHint: 'Answer the question above so work can continue.', sendChanges: 'Start a new run with these changes', sendAnswer: 'Continue with this answer', changeScope: 'This starts a new run that may edit the worktree. It does not approve pushing or merging the current candidate.', changesSent: 'New run requested. Check the refreshed status for progress.',
         decisionHint: 'Describe everything you want the original session to do…',
         redispatch: 'Dispatch again', redispatchHint: 'Starts work on this issue. This does not approve a merge.',
@@ -54,7 +61,7 @@ window.__ModuleLoader__.load({
         loadingModels: 'Reading the Web model catalog…', noModels: 'No selectable models in the Web catalog.', modelsFailed: 'Could not read the Web model catalog.', partialModels: 'Some providers could not be listed.',
         staleModel: 'This selection is no longer in the Web catalog. Edit the model or effort before saving or enabling.', refreshModels: 'Refresh model catalog',
         branch: 'Branch · approval required', direct: 'Direct push', pr: 'Pull request',
-        branchHint: 'Push the fix branch and wait for approval before merging.', directHint: 'Eligible trusted fixes can be pushed directly to the base branch.', prHint: 'Eligible trusted fixes can be merged automatically through a pull request.',
+        branchHint: 'Push the fix branch and wait for approval before merging.', directHint: 'Eligible trusted fixes go directly to the base branch after local verification and required checks. This does not bypass repository approval rules.', prHint: 'Eligible trusted fixes can be merged automatically through a pull request.',
         addHint: 'A new repository starts paused.', editTitle: 'Edit {repo}', editHint: 'Wait for outstanding tasks to finish before changing these settings.',
         pauseTitle: 'Pause {repo}?', pauseHint: 'Stop picking up new work for this repository. Work already in progress may finish.',
         enableTitle: 'Enable {repo}?', enableHint: 'Chronos can pick up issues and start local DSH sessions for this repository.',
@@ -80,16 +87,23 @@ window.__ModuleLoader__.load({
         reviews: 'Chronos 议题', reviewIntro: '查看当前工作区进行中的议题、待处理的修复和已确认的合入记录。', pending: '重大改动待审核', merged: '已合入', noPending: '没有需要你审核的重大改动。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '审批要求已受理，请查看议题进展。', reviewPaused: '监听器当前未运行。', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '本次提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '可信作者，修复满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '本轮没有可供核对的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受审批要求。', unavailable: '未记录',
         'awaiting-ci': '等待 CI', 'needs-input': '后台需要输入', remoteCi: 'GitHub CI', ciNotRequired: '仓库策略不要求',
         approvePublish: '仅准许推送修复分支', approveMerge: '准许合入目标分支',
-        publishHint: '此敏感改动的推送可能触发 CI。本次只准许推送所示修复分支，不准许合入；合入需要另行决定。',
-        mergeHint: '本次准许将所示候选合入所示基线。Chronos 仍会核对两端提交和必需检查。',
+        publishHint: '本次只允许发布修复分支，发布可能触发自动检查。是否合入 {target} 需要另行决定。',
+        mergeHint: '本次允许 Chronos 在重新核对版本和必需检查后，将这次改动合入 {target}。批准不等于已合入。',
+        technicalDetails: '技术详情', functionalChange: '功能变动', before: '之前', after: '之后（候选版本）', outcome: '之后或预期', expected: '预期（尚未确认）', whyDecide: '为何要我决定',
+        beforeUnknown: '未记录改动前的行为。', outcomeUnknown: '未记录改动后的实际表现或预期结果。',
+        publishReason: '修复分支需要获准才能发布并接受检查；记录未说明更具体的原因。', mergeReason: '此修复需要获准才能合入；记录未说明更具体的原因。', policyReason: '仓库策略要求人工决定后才能继续。', decisionReasonUnknown: '记录未说明为何需要你决定。',
         approvalSent: '决定已提交，请查看刷新后的状态，确认处理结果。', baseCommit: '基线提交',
         remoteFeedbackConflict: '本次意见未送入会话。远端修复分支与审核记录不一致，请在 Chronos 议题页点「查看远端改动」。', acceptedNotRefreshed: '操作已受理，但列表未能更新。请刷新查看进度，不要重复提交。',
         returnLocal: '返回本轮审核', pinnedPreview: '发送审批要求时将附上这两个提交；收起预览不影响关联。', remoteView: '查看远端改动', remoteReload: '重新查看远端改动', remoteLoading: '正在读取远端改动…', remoteTitle: '远端改动', remoteHead: '修复分支与提交', remoteBase: '基线分支与提交', remoteAhead: '领先基线的提交数', remoteUnchecked: '此远端提交未经本轮验证，不沿用先前的测试结果。',
         reviewSessionInUse: '原会话的写权正被占用，审批意见未发送，草稿已保留。如果是桌面端占用，先复制草稿，完全退出并重开 DSH，再直接从议题卡提交，不要先打开交互会话。',
         sendInstructions: '发送审批要求', remoteClose: '收起远端改动', savedForCopy: '未发送的意见（可复制到 Chronos 议题卡）',
         remoteMergeUnknown: '合入结果待核对。请先查看议题，不要重复提交要求。', remoteEmpty: '目前没有可审核的远端改动。', remoteChanged: '审核记录或远端提交已变化，请重新查看远端改动后再决定。', remoteWorktree: '本地工作树与远端提交冲突。请处理本地改动后重新查看远端改动。', remoteCheckFailed: '此提交未通过检查，未获准合入。可重新查看远端改动并要求继续修改。', remoteReadFailed: '未能读取远端改动，可重新查看。',
-        decisionNote: '审批要求', lastReport: '上一轮处理报告', checks: '测试与分支', options: '查看备选方案', decisionTitle: '需要你决定', noReason: '本轮没有记录具体问题。', moreReasons: '其他检查', partialReport: '这里只展示报告节选。', diffStale: '待审改动已变化，请刷新议题。', diffFailed: '未能读取待审改动，请刷新议题后重试。', viewDiff: '查看本地改动', hideDiff: '收起改动', partialDiff: '仅展示前 64 KiB。', noDiff: '没有更改的行。', waitingReason: '等待原因',
-        discardNote: '离开此页并放弃尚未发送的意见？', noLocalDecision: '此记录当前没有可在本机执行的决定。', reviewLocalFirst: '请先展开并核对本轮候选的本地改动，再决定是否同意。',
+        decisionNote: '审批要求', lastReport: '上一轮处理报告', options: '查看备选方案', moreReasons: '其他检查', partialReport: '这里只展示报告节选。', diffStale: '待审改动已变化，请刷新议题。', diffFailed: '未能读取待审改动，请刷新议题后重试。', viewDiff: '查看本地改动', hideDiff: '收起改动', partialDiff: '仅展示前 64 KiB。', noDiff: '没有更改的行。', waitingReason: '等待原因',
+        discardNote: '离开此页并放弃尚未发送的意见？', noLocalDecision: '此记录当前没有可在本机执行的决定。',
+        decisionStarting: '监听器正在启动，请在就绪后再查看。', decisionStopped: '仓库监听已暂停或停止，请检查仓库和监听器状态。',
+        decisionError: '监听器运行出错，请先检查监听器状态。', decisionHandover: '正在等待上一轮监听器收尾；接手后会重新核对能否操作。',
+        decisionStale: '此记录可能与当前版本或设置不再匹配，请刷新查看最新状态。',
+        decisionUnavailable: '记录未说明原因。可能尚未恢复监听，或这已不是当前版本；请刷新核对。',
         changeNote: '要求修改', answerNote: '给下一轮处理的答复', changeHint: '写下希望下一轮修改的内容。', answerHint: '回答上面的问题，以便继续处理。', sendChanges: '按此要求开始新一轮', sendAnswer: '按此答复继续处理', changeScope: '新一轮处理可能修改工作树；此操作不批准推送或合入当前候选。', changesSent: '已受理新一轮处理请求，请查看刷新后的议题状态。',
         decisionHint: '写下希望原会话如何处理这个议题，可包含条件或多项要求…',
         redispatch: '重新派工', redispatchHint: '启动这个议题的处理，不会批准合入。',
@@ -124,7 +138,7 @@ window.__ModuleLoader__.load({
         loadingModels: '正在读取 Web 模型目录…', noModels: 'Web 目录中没有可选模型。', modelsFailed: '无法读取 Web 模型目录。', partialModels: '部分提供商的目录读取失败。',
         staleModel: '此选择已不在 Web 目录中。请在保存或启用前编辑模型或推理强度。', refreshModels: '刷新模型目录',
         branch: '推送分支 · 需审批', direct: '直接推送', pr: '拉取请求',
-        branchHint: '推送修复分支，等待审批后再合入。', directHint: '符合条件的可信修复可直接推送到基线分支。', prHint: '符合条件的可信修复可通过拉取请求自动合入。',
+        branchHint: '推送修复分支，等待审批后再合入。', directHint: '符合条件的可信修复通过本地复验和仓库要求的检查后，可自动进入基线分支；不会跳过仓库的审批规则。', prHint: '符合条件的可信修复可通过拉取请求自动合入。',
         addHint: '新仓库默认暂停。', editTitle: '编辑 {repo}', editHint: '请等尚未结束的任务完成后，再修改这些设置。',
         pauseTitle: '暂停 {repo}？', pauseHint: '停止接收此仓库的新任务。已开始的任务仍可能继续执行至完成。',
         enableTitle: '启用 {repo}？', enableHint: 'Chronos 将可处理此仓库的议题，并启动本地 DSH 会话。',
@@ -262,9 +276,10 @@ window.__ModuleLoader__.load({
 .dk-chronos .dc-identity [data-phase=failed]::before {background:var(--dsw-alias-state-error-primary)}
 .dk-chronos .dc-identity [data-phase=done]::before {background:var(--dsw-alias-state-success-primary)}
 .dk-chronos .dc-issue-card h2 {font-size:clamp(15px,2.4cqi,18px);line-height:1.45;margin-top:.4rem}
-.dk-chronos .dc-question {margin:1.05rem 0;padding:.1rem 0 .1rem .85rem;border-inline-start:2px solid var(--dsw-alias-state-warn-primary);max-width:80ch;white-space:pre-line}
-.dk-chronos .dc-question > strong,.dk-chronos .dc-decision label {font-size:12px;font-weight:600}
-.dk-chronos .dc-question p {margin-top:.25rem}.dk-chronos .dc-question summary {margin-top:.35rem}
+.dk-chronos .dc-change {margin-block:1rem;padding-inline-start:.85rem;border-inline-start:2px solid var(--dsw-alias-state-warn-primary);max-width:80ch}
+.dk-chronos .dc-change dl {display:grid;gap:.5rem;margin-top:.4rem}
+.dk-chronos .dc-change dd {white-space:pre-line}
+.dk-chronos .dc-decision label {font-size:12px;font-weight:600}
 .dk-chronos .dc-decision {display:grid;gap:.5rem;margin-block:1rem}
 .dk-chronos .dc-decision textarea {display:block;width:100%;min-height:4.6rem;resize:vertical;font:inherit;line-height:1.5;color:inherit;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-sm);padding:.6rem .75rem}
 .dk-chronos .dc-decision label {display:grid;gap:.4rem}
@@ -539,7 +554,7 @@ window.__ModuleLoader__.load({
 
     // A change of stage or either endpoint invalidates what was shown, even on the same issue/revision.
     const localBinding = row => JSON.stringify([row.repo, row.number, row.revision, row.phase, row.approvalStage, row.branch, row.target, row.baseSha, row.headSha])
-    function DiffPreview({ row, t, repositories, disabled, approve, approvalLocked }) {
+    function DiffPreview({ row, t, repositories, disabled }) {
       const [shown, setPreview] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState(''), request = useRef(null)
       const binding = localBinding(row), preview = shown?.binding === binding && shown.result
       useEffect(() => () => request.current?.abort(), [])
@@ -553,8 +568,7 @@ window.__ModuleLoader__.load({
       }
       return h('div', null, h(Button, { 'aria-expanded': !!preview, disabled: busy || disabled, onClick: toggle }, t(preview ? 'hideDiff' : 'viewDiff')),
         error && h('p', { role: 'alert' }, t(error)), preview && h('pre', { style: { maxHeight: '24rem', overflow: 'auto' }, tabIndex: 0 }, preview.text || t('noDiff')),
-        preview?.truncated && h('p', { className: 'dc-caption' }, t('partialDiff')),
-        approve && h(ApprovalDecision, { row, t, disabled: disabled || approvalLocked || !preview, approve: () => approve(row), needsPreview: !preview }))
+        preview?.truncated && h('p', { className: 'dc-caption' }, t('partialDiff')))
     }
 
     function Report({ review, t }) {
@@ -567,28 +581,48 @@ window.__ModuleLoader__.load({
           : h('p', { style: { whiteSpace: 'pre-wrap' } }, review.summary), review.partialReport && h('small', null, t('partialReport'))))
     }
 
+    // A report, test result or issue title alone is not proof of a behavior change.
+    const recordedText = v => typeof v === 'string' ? v.trim() : ''
+    const isFeatureReview = (row, kind) => row.phase === 'awaiting-approval' || (row.phase === 'needs-decision' &&
+      (kind === 'major' || row.solverWait === 'needs-input' || !!recordedText(row.functionalChange?.after)))
+    const unavailableKeys = { starting: 'decisionStarting', stopped: 'decisionStopped', error: 'decisionError', handover: 'decisionHandover', stale: 'decisionStale' }
+    function NoLocalDecision({ row, t }) {
+      const key = Object.hasOwn(unavailableKeys, row.unavailableReason) ? unavailableKeys[row.unavailableReason] : 'decisionUnavailable'
+      return h('p', { className: 'dc-caption' }, `${t('noLocalDecision')} ${t(key)}`)
+    }
+    function FunctionalChange({ row, kind, waitingReason, t }) {
+      const change = row.functionalChange, before = recordedText(change?.before), after = recordedText(change?.after), expected = recordedText(change?.expected)
+      const reason = recordedText(change?.reason) || recordedText(waitingReason) || t(kind === 'policy' ? 'policyReason'
+        : row.approvalStage === 'publish' ? 'publishReason' : row.approvalStage === 'merge' ? 'mergeReason' : 'decisionReasonUnknown')
+      const fact = (label, text) => h('div', null, h('dt', null, t(label)), h('dd', null, text))
+      return h('section', { className: 'dc-change', 'aria-label': t('functionalChange') }, h('h3', null, t('functionalChange')),
+        h('dl', null, fact('before', before || t('beforeUnknown')), fact(after ? 'after' : expected ? 'expected' : 'outcome', after || expected || t('outcomeUnknown')),
+          fact('whyDecide', h(DecisionReason, { reason, t }))))
+    }
+
     // Fold explicit lettered alternatives, never invent options or rewrite the question.
     function DecisionReason({ reason, t }) {
       const split = /(?:^|\s)(?=A[.、．]\s*)/.exec(reason)
       const choices = split && reason.slice(split.index).trim().split(/\s+(?=[B-Z][.、．]\s*)/)
       const hasChoices = choices?.length > 1 && split.index > 0
-      return h('section', { className: 'dc-question' }, h('strong', null, t('decisionTitle')),
-        h('p', null, hasChoices ? reason.slice(0, split.index).trim() : reason || t('noReason')),
+      return h('div', null, h('p', null, hasChoices ? reason.slice(0, split.index).trim() : reason),
         hasChoices && h('details', null, h('summary', null, t('options')), choices.map((s, i) => h('p', { key: i }, s))))
     }
 
-    function ReviewChecks({ row, reasons, t }) {
+    function ReviewChecks({ row, reasons, t, repositories, disabled }) {
       const fact = (key, value) => h('div', null, h('dt', null, t(key)), h('dd', null, value))
       const test = value => t(value === 'failed' ? 'testFailed' : value)
-      return h('details', null, h('summary', null, t('checks')), h('div', { className: 'dc-checks dc-stack' },
-        h('dl', null, fact('target', row.target), fact('agentTest', test(row.agentTest)),
+      return h('details', null, h('summary', null, t('technicalDetails')), h('div', { className: 'dc-checks dc-stack' },
+        h('dl', null, fact('target', row.branch ? `${row.branch} → ${row.target}` : row.target), fact('agentTest', test(row.agentTest)),
           fact('verification', [test(row.verification), row.verificationSha].filter(Boolean).join(' · ')),
-          row.solverCiStatus === 'not-required' && fact('remoteCi', t('ciNotRequired')), row.hasCommits && fact('reviewed', row.headSha)),
+          row.solverCiStatus === 'not-required' && fact('remoteCi', t('ciNotRequired')), row.hasCommits && fact('reviewed', row.headSha),
+          row.baseSha && fact('baseCommit', row.baseSha)),
+        row.canDiff && h(DiffPreview, { row, t, repositories, disabled }),
         !row.hasCommits && h('p', null, t('noCommit')), reasons.length > 0 && h('div', null, h('strong', null, t('moreReasons')), h('ul', null, reasons.map((s, i) => h('li', { key: i }, s))))))
     }
 
     const cardKey = row => `${row.repo}#${row.number}`
-    const issueRow = (rec, repo) => ({ ...rec.review, solverCiStatus: rec.solverCiStatus, repo: rec.repo ?? repo, number: rec.number, revision: rec.revision, phase: rec.review?.phase ?? rec.phase,
+    const issueRow = (rec, repo) => ({ ...rec.review, unavailableReason: rec.review?.unavailableReason ?? rec.unavailableReason, solverWait: rec.solverWait, solverCiStatus: rec.solverCiStatus, repo: rec.repo ?? repo, number: rec.number, revision: rec.revision, phase: rec.review?.phase ?? rec.phase,
       canRedispatch: rec.canRedispatch === true && rec.phase === 'needs-decision' && !rec.review && !rec.sessionId && attemptRevision.test(rec.revision) })
     function reconcileRemote(current, records, repo) {
       if (!current) return null
@@ -697,22 +731,22 @@ window.__ModuleLoader__.load({
         const canPreview = !!rec.sessionId && attemptRevision.test(row.revision)
         const disabled = controls.disabled || (!!selected && !draft)
         const remoteOnly = !localOnly && (remote || r?.remoteCandidate === true)
-        const reason = r?.reasons[0] || rec.reason, primaryReason = reason || ''
+        const primaryReason = r?.reasons.find(recordedText) || rec.reason || ''
+        const feature = !remoteOnly && isFeatureReview(row, rec.attentionKind)
         const waiting = row.phase === 'queued' && rec.dispatchWait
         return h('li', { key: localBinding(row), className: 'dc-card dc-issue-card' },
           h('div', { className: 'dc-identity' }, h('span', null, `${row.repo} · #${row.number}`),
             h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(waiting ? 'dispatchWaiting' : issuePhaseKey(row.phase, rec.solverWait, rec.attentionKind)))),
           h('h2', null, rec.title || t('untitled')),
           waiting && h('p', { className: 'dc-caption' }, t(waiting === 'checking' ? 'dispatchChecking' : (waiting === 'git_read_unavailable' || modeReasons.has(waiting)) ? waiting : 'probe_failed')),
-          row.phase === 'needs-decision' && rec.attentionKind === 'major' ? h(DecisionReason, { reason: primaryReason, t })
+          feature ? h(FunctionalChange, { row, kind: rec.attentionKind, waitingReason: primaryReason, t })
             : primaryReason && h('p', { className: 'dc-caption' }, primaryReason),
           !watcherHandover && (row.canRedispatch ? h('div', { className: 'dc-controls' },
             h(Button, { primary: true, disabled: disabled || controls.blocked, onClick: () => controls.redispatch(row),
               'aria-describedby': `chronos-redispatch-${row.revision}` }, t('redispatch')),
             h('small', { id: `chronos-redispatch-${row.revision}`, className: 'dc-caption' }, t('redispatchHint')))
-            : !decision && !changesOnly && !r?.canInstruct && (row.phase === 'awaiting-approval' || row.phase === 'needs-decision' && rec.attentionKind === 'major') && h('p', { className: 'dc-caption' }, t('noLocalDecision'))),
-          decision && h(ApprovalTarget, { row, t }),
-          !remoteOnly && r?.canDiff && h(DiffPreview, { row, t, repositories, disabled, approve: decision && controls.approve, approvalLocked: controls.blocked || !!draft?.note || !!saved }),
+            : !decision && !changesOnly && !r?.canInstruct && (feature || row.unavailableReason) && h(NoLocalDecision, { row, t })),
+          decision && h(ApprovalDecision, { row, t, disabled: disabled || controls.blocked || !!draft?.note || !!saved, approve: () => controls.approve(row) }),
           !localOnly && r?.canRemote && h(RemoteReview, { row, t, view: remote, disabled: disabled || controls.blocked,
             open: controls.openRemote, collapse: controls.collapse, returnLocal: controls.returnLocal }),
           !r?.canRemote && remote?.error && h('p', { className: 'dc-alert', role: 'alert' }, t(remote.error)),
@@ -722,7 +756,9 @@ window.__ModuleLoader__.load({
             submit: note => controls.submit(row, note, remote) }),
           rec.merge && h('p', null, `${t('merged')} · ${t(rec.merge.trigger)} · ${rec.merge.target} · ${rec.merge.sha}`),
           h('div', { className: 'dc-support' },
-            !remoteOnly && r?.summary && h(Report, { review: r, t }), !remoteOnly && r && h(ReviewChecks, { row, t, reasons: r.reasons.filter(s => s !== primaryReason) }),
+            !remoteOnly && r && h(ReviewChecks, { row, t, repositories, disabled,
+              reasons: r.reasons.filter(s => s !== ((feature && recordedText(row.functionalChange?.reason)) || primaryReason)) }),
+            !remoteOnly && r?.summary && h(Report, { review: r, t }),
             canPreview && h(Button, { 'aria-expanded': !!view, disabled: controls.disabled,
               onClick: () => toggleHistory(row, rec.sessionId, !!view) }, t(view ? 'hideSession' : 'previewSession')),
             rec.sessionId && !canPreview && h('span', null, t('sessionHistoryUnbound')),
@@ -996,7 +1032,7 @@ window.__ModuleLoader__.load({
     function Editor({ view, t, busy, blocked, submit, cancel, feedback, repositories }) {
       const { action, row } = view
       const form = action === 'add' || action === 'edit'
-      const [fields, setFields] = useState(row ?? { repo: '', path: '', baseBranch: 'main', mergeMode: 'branch' })
+      const [fields, setFields] = useState(row ?? { repo: '', path: '', baseBranch: 'main', mergeMode: 'direct' })
       const needsModel = form || action === 'enable'
       const { catalog, failed, refresh } = useModelCatalog(repositories.models, needsModel)
       const selection = fields.modelSelection
@@ -1063,14 +1099,9 @@ window.__ModuleLoader__.load({
       const { repo, number, revision } = row
       return { action: 'request-changes', repo, number, revision, note }
     }
-    function ApprovalTarget({ row, t }) {
-      return h('dl', null, ...[['remoteHead', row.branch, row.headSha], ['remoteBase', row.target, row.baseSha]].map(([key, branch, sha]) =>
-        h('div', { key }, h('dt', null, t(key)), h('dd', null, branch, ' · ', h('code', null, sha)))))
-    }
-    function ApprovalDecision({ row, t, disabled, approve, needsPreview }) {
+    function ApprovalDecision({ row, t, disabled, approve }) {
       const publish = row.approvalStage === 'publish'
-      return h('div', { className: 'dc-stack' }, h('p', null, t(publish ? 'publishHint' : 'mergeHint')),
-        needsPreview && h('p', { className: 'dc-caption' }, t('reviewLocalFirst')),
+      return h('div', { className: 'dc-stack' }, h('p', null, t(publish ? 'publishHint' : 'mergeHint', { target: row.target })),
         h(Button, { disabled, primary: true, onClick: e => { if (!disabled && e?.nativeEvent?.isTrusted === true) approve() } }, t(publish ? 'approvePublish' : 'approveMerge')))
     }
 
@@ -1095,20 +1126,28 @@ window.__ModuleLoader__.load({
       const header = h('div', { className: 'dc-controls' }, h('h3', null, `${row.repo} #${row.number} · ${row.title}`),
         h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(merge ? row.trigger : issuePhaseKey(row.phase, row.solverWait, row.attentionKind))))
       if (row.phase === 'queued' || row.phase === 'working') return h('li', { className: 'dc-card' }, header)
-      return h('li', { className: 'dc-card' }, header,
-        row.summary && h('p', null, row.summary), row.reasons?.length > 0 && h('ul', null, row.reasons.map((s, i) => h('li', { key: i }, s))),
-        h('dl', null, value('target', row.branch ? `${row.branch} → ${row.target || '—'}` : row.target), value('agentTest', test(row.agentTest)),
+      const feature = !merge && isFeatureReview(row, row.attentionKind), decision = !merge && approvableCandidate(row), editable = !merge && editableNote(row)
+      const reasons = Array.isArray(row.reasons) ? row.reasons.filter(recordedText) : []
+      const reasonList = reasons.length > 0 && h('ul', null, reasons.map((s, i) => h('li', { key: i }, s)))
+      const facts = h('dl', null, value('target', row.branch ? `${row.branch} → ${row.target || '—'}` : row.target), value('agentTest', test(row.agentTest)),
           value('verification', [test(row.verification), row.testCommand, row.verification !== 'not-run' && row.verificationSha].filter(Boolean).join(' · ')),
           row.solverCiStatus === 'not-required' && value('remoteCi', t('ciNotRequired')),
           row.requestedModel && value('requestedModel', modelLabel(row.requestedModel)),
           row.requestedModel && value('confirmedModel', row.confirmedModel ? modelLabel(row.confirmedModel) : t('unconfirmed')),
           row.baseSha && value('baseCommit', row.baseSha), value('reviewed', row.headSha), row.prNumber && h('div', null, h('dt', null, 'PR'), h('dd', null, row.prUrl ? h('a', { href: row.prUrl, target: '_blank', rel: 'noopener noreferrer' }, `#${row.prNumber}`) : `#${row.prNumber}`)),
           merge && value('basis', row.trigger === 'auto' ? [t('trustedFix'), row.author].filter(Boolean).join(' · ') : `${t('approvedBy')} · ${row.source === 'gui' ? t('localOwner') : row.actor || t('unavailable')}`),
-          merge && value('finalCommit', row.sha), merge && value('mergeTime', new Date(row.at).toLocaleString())),
+          merge && value('finalCommit', row.sha), merge && value('mergeTime', new Date(row.at).toLocaleString()))
+      return h('li', { className: 'dc-card' }, header,
+        feature && h(FunctionalChange, { row, kind: row.attentionKind, waitingReason: reasons[0], t }),
+        !feature && row.summary && h('p', null, row.summary), !feature && reasonList,
         !merge && (row.phase === 'reconciling' || !row.hasCommits) && h('p', { className: 'dc-caption' }, t(row.phase === 'reconciling' ? 'mergeHeld' : 'noCommit')),
-        !merge && !editableNote(row) && !approvableCandidate(row) && ['major','policy'].includes(row.attentionKind) && h('p', { className: 'dc-caption' }, t('noLocalDecision')),
-        !merge && approvableCandidate(row) && h(DiffPreview, { row, t, repositories, disabled, approvalLocked: !!note, approve }),
-        !merge && editableNote(row) && h(InstructionForm, { t, disabled, changesOnly: canRequestChanges(row), needsAnswer: row.solverWait === 'needs-input', note, change, submit, discard: () => change('') }))
+        !merge && !editable && !decision && (feature || row.unavailableReason) && h(NoLocalDecision, { row, t }),
+        decision && h(ApprovalDecision, { row, t, disabled: disabled || !!note, approve }),
+        editable && h(InstructionForm, { t, disabled, changesOnly: canRequestChanges(row), needsAnswer: row.solverWait === 'needs-input', note, change, submit, discard: () => change('') }),
+        merge ? facts : h('details', null, h('summary', null, t('technicalDetails')), facts,
+          feature && row.summary && h(Report, { review: { summary: row.summary }, t }),
+          feature && reasonList,
+          decision && h(DiffPreview, { row, t, repositories, disabled })))
     }
 
     function ReviewPanel({ t, reviews }) {
@@ -1153,7 +1192,9 @@ window.__ModuleLoader__.load({
       }, [busy, draft, blocked, run])
       const change = (row, note) => { if (!inflight.current && !blocked) { forget(row); setFeedback(''); setDraft(note ? { row, note } : null) } }
       const sameIssue = (a, b) => a && noteKey(a) === noteKey(b)
-      const group = (key, rows = view[key]) => h(key === 'held' ? 'details' : 'section', { className: 'dc-stack' }, h(key === 'held' ? 'summary' : 'h2', null, `${t(key === 'active' ? 'phaseActive' : key === 'held' ? 'phaseHeld' : key)} · ${rows.length}`),
+      const group = (key, rows = view[key]) => h(key === 'held' ? 'details' : 'section', { className: 'dc-stack',
+        ...(key === 'held' && rows.some(row => isFeatureReview(row, row.attentionKind)) && { open: true }) },
+        h(key === 'held' ? 'summary' : 'h2', null, `${t(key === 'active' ? 'phaseActive' : key === 'held' ? 'phaseHeld' : key)} · ${rows.length}`),
         rows.length ? h('ul', { className: 'dc-list' }, rows.map(row => h(ReviewCard, { key: localBinding(row), row, t,
           note: sameIssue(draft?.row, row) ? draft.note : unsent[noteKey(row)] ?? '', change: note => change(row, note),
           approve: () => run({ row, approve: true }), submit: note => run({ row, note }), disabled: busy || blocked || (!!draft && !sameIssue(draft.row, row)) })))

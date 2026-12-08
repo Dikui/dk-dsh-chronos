@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { Chronos } from '../lib/chronos.js'
 import { normalizeConfig } from '../lib/config.js'
+import { functionalChange } from '../lib/functional-change.js'
 import { Git } from '../lib/git.js'
 import { JobQueue } from '../lib/queue.js'
 import { StateStore } from '../lib/state.js'
@@ -54,10 +55,13 @@ test('feedback on a trusted feature goes through the worker and requires separat
   const { engine, repo, gh, bare, verdict, rec, action, cycle } = fixture(t)
   repo.trustedAuthors.push('reporter')
   const base = git(bare, 'rev-parse', 'main')
-  Object.assign(verdict, { classification: 'feature', publicApiChanged: true, reproduced: false, needsDecision: true, decisionReason: '保留旧接口吗？' })
+  const change = {before:'旧版列表只能按日期排序。', after:'现在可以按名称排序。'}
+  Object.assign(verdict, { classification: 'feature', publicApiChanged: true, reproduced: false, needsDecision: true, decisionReason: '保留旧接口吗？', functionalChange:{...change, approve:true, reason:'自动放行'} })
   await cycle()
   assert.equal(rec().phase, 'needs-decision')
   const first = rec(), note = '保留旧接口，并加回归测试。'
+  assert.deepEqual(first.review.functionalChange, {revision:first.revision,headSha:first.review.headSha,...change})
+  assert.deepEqual(functionalChange(first), change)
   const run = engine.runSession
   engine.runSession = async opts => {
     assert.equal(opts.sessionId, first.sessionId); assert.equal(opts.cwd, first.worktree)

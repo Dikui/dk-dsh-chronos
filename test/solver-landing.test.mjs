@@ -39,6 +39,18 @@ async function fixture(t,{path='parser.txt',mode='direct',conclusion='success',p
  gh.mergePull=async(_,num,sha)=>{assert.equal(sha,head);git(checkout,'fetch','origin',w.branch);git(checkout,'merge','--no-ff','--no-edit',head);const s=git(checkout,'rev-parse','HEAD');git(checkout,'push','origin','main');gh.pulls.find(p=>p.number===num).mergedSha=s;return {merged:true,sha:s}}
  return {run:()=>e.deliverSolver(repo,n,{task:req.task,snapshot:snap}),rec:()=>state.getIssue(name,n),set:data=>state.putIssue(name,n,data),tip:()=>git(remote,'rev-parse','main'),fix:()=>e.git.remoteHead(checkout,'origin',w.branch),ci:x=>{conclusion=x},approve:(overrides={})=>e.approveSolver(repo,n,{revision:req.runId,source:'gui',actor:'local',headSha:head,baseSha:base,stage:state.getIssue(name,n).solverPublishHold===req.runId?'publish':'merge',...overrides}),poll:async()=>{e.pollSolverDeliveries(repo);await e.queue.onIdle()},repo,e,gh,head,base}
 }
+// Product review split [medium/regression]: actual destination, not a status inferred from green tests.
+test('a verified ordinary direct fix automatically reaches main without an owner decision',async t=>{
+  const f=await fixture(t,{mode:'direct',conclusion:null});await f.run()
+  assert.equal(f.tip(),f.base);assert.equal(f.rec().phase,'awaiting-ci')
+  f.ci('success');await f.poll()
+  assert.deepEqual([f.tip(),f.rec().phase,f.rec().mergeReceipt?.trigger,f.rec().mergeReceipt?.method,f.gh.pulls.length],[f.head,'done','auto','direct',0])
+})
+test('a compatible fix touching an explicitly protected file explains why the owner is needed',async t=>{
+  const path='lib/preferences.js', f=await fixture(t,{path,policy:{solverSensitivePaths:[path]}});await f.run()
+  assert.equal(f.tip(),f.base);assert.equal(await f.fix(),'');assert.equal(f.rec().review.guard,'repository-policy')
+  assert.match(f.rec().reviewFailure,/仓库.*审核/);assert.doesNotMatch(f.rec().reviewFailure,/差异|代码/)
+})
 test('PR waits for positive CI, then records the observed remote merge once',async t=>{
  const f=await fixture(t,{mode:'pr',conclusion:null});await f.run();assert.equal(f.rec().phase,'awaiting-ci');assert.equal(f.tip(),f.base);assert.equal(f.gh.pulls.length,1)
  f.ci('success');await f.poll();assert.equal(f.rec().mergeReceipt?.sha,f.tip());assert.notEqual(f.tip(),f.base);await f.poll();assert.equal(f.gh.pulls.length,1)
@@ -228,6 +240,16 @@ test('local issue card previews an unpublished sensitive patch and grants only t
   assert.equal(await f.fix(),''); assert.equal((await post(publish)).status,200);assert.equal(await f.fix(),f.head);assert.equal(f.tip(),f.base)
   assert.equal((await post(publish)).status,409);assert.equal((await row()).review.approvalStage,'merge')
   assert.equal((await post(merge)).status,200);assert.equal(f.tip(),f.head);assert.equal(f.rec().mergeReceipt.trigger,'manual');assert.equal((await post(merge)).status,409)
+})
+test('an offline owner sees why the feature decision is unavailable, not a generic read-only card',async t=>{
+  const f=await fixture(t,{path:'.github/workflows/change.yml'});await f.run();const {row,watcher}=ownerPanel(f)
+  watcher.engine=undefined
+  for(const phase of ['starting','error','stopped']) {
+    watcher.phase=phase;const {review}=await row();assert.equal(review.unavailableReason,phase);assert.equal(review.approvalStage,undefined)
+  }
+  watcher.waitingForPrevious=true;assert.equal((await row()).review.unavailableReason,'handover')
+  watcher.engine=f.e;watcher.waitingForPrevious=false;watcher.phase='running';assert.equal((await row()).review.unavailableReason,undefined);assert.equal((await row()).review.approvalStage,'publish')
+  assert.equal(await f.fix(),'');assert.equal(f.tip(),f.base)
 })
 test('local changes request is a revision-bound note, not publication or landing',async t=>{
   const f=await fixture(t,{path:'.github/workflows/change.yml'});await f.run();const {post,row}=ownerPanel(f), record=await row()

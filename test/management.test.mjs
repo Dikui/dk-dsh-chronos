@@ -647,6 +647,7 @@ test('issue pages expose only the selected pending attempt’s reasons, summary 
   }
   engine.queue.pending.push({ key: `${repo}#8` }); assert.equal(row().review, undefined, 'the queued attempt supersedes old evidence')
   engine.queue.pending.length = 0; rec.workspacePath = '/other'; assert.equal(row().review, undefined)
+  rec.phase = 'awaiting-approval'; assert.equal(row().unavailableReason, 'stale'); assert.equal(row().review, undefined)
 })
 
 // Status drill-down (small/spec): the editor can change before the watcher is reloaded.

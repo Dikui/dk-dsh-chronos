@@ -62,11 +62,12 @@ function componentHost() {
     useCallback(fn, deps) { const c = cell(); if (!same(c.deps, deps)) { c.deps = deps; c.fn = fn }; return c.fn },
     useEffect(fn, deps) { const c = cell(); if (!same(c.deps, deps)) { c.deps = deps; effects.push(() => { c.cleanup?.(); c.cleanup = fn() }) } },
   }
-  function walk(node, id) {
-    if (Array.isArray(node)) return node.forEach((v,i) => walk(v, `${id}.${i}`))
+  function walk(node, id, folded = false) {
+    if (Array.isArray(node)) return node.forEach((v,i) => walk(v, `${id}.${i}`, folded))
     if (!node?.type || node.props.hidden) return
-    if (typeof node.type === 'function') { path = `${id}:${node.type.name}`; index = 0; walk(node.type(node.props), path); return }
-    nodes.push(node); walk(node.props.children, id)
+    if (typeof node.type === 'function') { path = `${id}:${node.type.name}`; index = 0; walk(node.type(node.props), path, folded); return }
+    nodes.push({ ...node, folded }); node.props.children.forEach((child,i) => walk(child, `${id}.${i}`,
+      folded || (node.type === 'details' && !node.props.open && child?.type !== 'summary')))
   }
   return { react, async render(type, props) {
     for (let i = 0; i < 12; i++) {
@@ -100,9 +101,13 @@ async function issueCard(overrides = {}, reply = () => ({}), services = {}, issu
     async type(note) { assert.ok(field() && !field().disabled, 'issue card must offer a writable input'); field().onChange({ target:{value:note} }); await render() },
     submitButton: () => nodes.find(n => n.type === 'button' && n.props.type === 'submit')?.props,
     async send(repeat = false) { const form = nodes.find(n => n.type === 'form').props; form.onSubmit({preventDefault(){}}); if (repeat) form.onSubmit({preventDefault(){}}); await render() },
+    visible: () => visibleText(nodes),
     message: role => nodes.filter(n => !role || n.props.role === role).flatMap(n => n.props.children.flat(Infinity)).filter(s => typeof s === 'string').join(' '),
   }
 }
+
+const visibleText = nodes => nodes.filter(n => n.type !== 'style' && !n.folded)
+  .flatMap(n => n.props.children.flat(Infinity)).filter(s => typeof s === 'string').join(' ')
 
 // small/regression — technical questions belong to execution history, not the major review inbox.
 test('a blocked investigation shows its reason without asking for a decision', async () => {
@@ -148,24 +153,43 @@ const preview = {...pins,baseBranch:'main',branch:'fix/issue-3',commitsAhead:1,t
 const solverReview = { ...pins, phase:'awaiting-approval', approvalStage:'publish', branch:'fix/issue-3',
   canInstruct:false, verification:'passed', verificationSha:pins.headSha }
 const trustedClick = { nativeEvent:{isTrusted:true} }
-test('the management card reviews a local patch and separately approves publication and merge', async () => {
+test('the management card approves only the displayed stage without reading a diff', async () => {
   let stage = 'publish'
   const card = await issueCard(solverReview, p => {
-    if (p.action === 'diff') return {json:{...pins,text:'+local change',truncated:false}}
     stage = p.action === 'approve-publish' ? 'merge' : null; return accepted(p)
   }, {}, (r,page) => ({json:{repo:entry.repo,page,pageCount:1,records:stage ? [{...r,sessionId:'',review:{...r.review,approvalStage:stage}}] : []}}))
   for (const [stage,label] of [['publish','approvePublish'],['merge','approveMerge']]) {
     assert.equal(card.field(), undefined); assert.equal(card.button(card.t('remoteView')),undefined)
-    assert.ok(card.button(card.t(label)).disabled)
-    await card.click(card.t('viewDiff')); assert.match(card.message(), /\+local change/)
-    for (const fact of [pins.baseSha,pins.headSha,'fix/issue-3','main']) assert.ok(card.message().includes(fact))
-    const approve = card.button(card.t(label)); assert.ok(!approve.disabled)
-    approve.onClick({nativeEvent:{isTrusted:false}}); assert.equal(card.requests.at(-1).action,'diff')
+    const approve = card.button(card.t(label)); assert.ok(approve && !approve.disabled)
+    approve.onClick({nativeEvent:{isTrusted:false}}); assert.equal(card.requests.at(-1).action,'issues')
     approve.onClick(trustedClick); approve.onClick(trustedClick); await card.tick()
     assert.deepEqual(card.requests.filter(p=>p.action===`approve-${stage}`), [{action:`approve-${stage}`,...card.scope,...pins}])
   }
   assert.match(card.message('status'), /Decision submitted/)
-  assert.ok(!card.requests.some(p => p.action === 'remote-diff'))
+  assert.ok(!card.requests.some(p => p.action.includes('diff')))
+})
+
+// small/spec — the owner decides on behavior; missing evidence never becomes an observed result.
+const featureEvidence = { before:'Empty exports return an error.', after:'An empty report opens.', expected:'No rows should be created.', reason:'Choose how to handle an empty export.' }
+test('a management review leads with the behavior change and keeps commit details optional', async () => {
+  const card = await issueCard({...solverReview,functionalChange:featureEvidence})
+  const text = card.visible()
+  for (const fact of ['Functional change',`Before ${featureEvidence.before}`,`After (candidate) ${featureEvidence.after}`,
+    `Why this needs your decision ${featureEvidence.reason}`, 'Technical details',card.t('approvePublish')]) assert.ok(text.includes(fact),fact)
+  assert.doesNotMatch(text,/a{40}|b{40}|View local changes/)
+  for (const value of [pins.headSha,pins.baseSha,card.t('viewDiff')]) assert.ok(card.message().includes(value))
+})
+
+test('a partial or older review distinguishes expected behavior from an observed change', async () => {
+  const card = await issueCard({...solverReview,summary:'The run claims success.',reasons:['The export format would change.'],
+    functionalChange:{before:' ',after:{text:'invalid value'},expected:featureEvidence.expected}})
+  assert.match(card.visible(), /Before Previous behavior was not recorded\./)
+  assert.ok(card.visible().includes(`Expected (not confirmed) ${featureEvidence.expected}`))
+  assert.match(card.visible(), /Why this needs your decision The export format would change\./)
+  assert.doesNotMatch(card.visible(), /After \(candidate\)|invalid value|The run claims success/)
+  delete card.record.review.functionalChange; await card.tick()
+  assert.match(card.visible(), /No outcome or expected behavior was recorded/)
+  assert.ok(card.message().includes('The run claims success.'))
 })
 
 // small/regression — a remote exploration, earlier commit pair or failed read is not proof for a local decision.
@@ -178,9 +202,11 @@ test('a newly sealed review replaces a pinned remote preview; a changed base inv
   local = true; await card.tick(); assert.doesNotMatch(card.message(), /remote only|View remote changes/)
   await card.click(card.t('viewDiff')); const old = card.button(card.t('approvePublish')); assert.ok(!old.disabled)
   baseSha = 'c'.repeat(40); await card.tick(); old.onClick(trustedClick)
-  assert.doesNotMatch(card.message(), /local only/); assert.equal(card.button(card.t('approvePublish')).disabled,true)
-  await card.click(card.t('viewDiff')); assert.equal(card.button(card.t('approvePublish')).disabled,true)
-  assert.match(card.message('alert'), /Could not read|no longer current/); assert.ok(!card.requests.some(p=>p.action.startsWith('approve-')))
+  assert.doesNotMatch(card.message(), /local only/); assert.ok(!card.requests.some(p=>p.action.startsWith('approve-')))
+  await card.click(card.t('viewDiff')); assert.match(card.message('alert'), /Could not read|no longer current/)
+  const current = card.button(card.t('approvePublish')); assert.ok(!current.disabled)
+  current.onClick(trustedClick); await card.tick()
+  assert.deepEqual(card.requests.filter(p=>p.action==='approve-publish'), [{action:'approve-publish',...card.scope,...pins,baseSha}])
 })
 
 test('a refused or uncertain approval is never replayed; accepted-but-not-refreshed stays distinct', async () => {
@@ -217,6 +243,38 @@ test('read-only records do not offer publication, merge, or directions to approv
     assert.ok(!card.button(card.t('approvePublish')) && !card.button(card.t('approveMerge')) && !card.field())
     assert.ok(card.message().includes(card.t('noLocalDecision'))); assert.doesNotMatch(card.message(), /GitHub issue for the recorded approval|retry command/)
   }
+})
+
+// small/spec — an unavailable action is not evidence of a merge or authority to act.
+test('read-only management reviews explain the reported obstacle without granting a decision', async () => {
+  for (const [reason,hint] of [['starting',/starting/i],['stopped',/paused or stopped/i],['error',/watcher failed/i],
+    ['handover',/previous watcher/i],['stale',/match.*current/i],['private diagnostic',/record gives no reason.*may/i]]) {
+    const card = await issueCard({...solverReview,approvalStage:undefined,canRemote:false,canDiff:false,unavailableReason:reason})
+    assert.match(card.visible(), /Functional change/); assert.match(card.visible(),hint); assert.doesNotMatch(card.visible(),/private diagnostic/)
+    assert.equal(card.field(),undefined); assert.equal(card.button(card.t('approvePublish')),undefined)
+  }
+})
+test('a stale record without a matching review explains why it is read-only', async () => {
+  const card = await issueCard(solverReview,undefined,{},({review,...record},page)=>({json:{repo:entry.repo,page,pageCount:1,
+    records:[{...record,unavailableReason:'stale'}]}}))
+  assert.match(card.visible(),/Functional change.*No outcome or expected behavior was recorded/)
+  assert.match(card.visible(),/may no longer match the current version/); assert.equal(card.button(card.t('approvePublish')),undefined)
+})
+
+test('a completed CLI revision still shows its recorded outcome while waiting for owner instructions', async () => {
+  const card = await issueCard({functionalChange:featureEvidence,canRemote:false}, undefined, {}, (r,page) => ({json:{repo:entry.repo,page,pageCount:1,records:[{...r,attentionKind:'blocked'}]}}))
+  assert.match(card.visible(), /After \(candidate\) An empty report opens/)
+  assert.ok(card.field()); assert.equal(card.button(card.t('approveMerge')),undefined)
+})
+
+test('the read-only workspace review shows the expected change and watcher reason in Chinese', async () => {
+  const ui = componentHost(), row = {...solverReview,approvalStage:undefined,attentionKind:'policy',repo:entry.repo,number:3,title:'导出空表',
+    functionalChange:{before:'提示文件无效。',expected:'可以打开空表。'},unavailableReason:'starting',summary:'旧处理报告，不能视为结果。'}
+  const m = mount(()=>({json:{tracked:true,active:[],pending:[row],merged:[]}}),true,ui.react)
+  const slot = 'sidebar.right.pane.tab', {reviews} = m.slots.get(slot).inject('ordinary')
+  const text = visibleText(await ui.render(m.components.get(slot), { reviews,t:key=>m.messages.zh[key] }))
+  for (const value of ['功能变动','之前 提示文件无效。','预期（尚未确认） 可以打开空表。','为何要我决定','仓库策略','监听器正在启动']) assert.ok(text.includes(value),value)
+  assert.doesNotMatch(text,/旧处理报告|准许合入目标分支|仅准许推送修复分支|a{40}/)
 })
 
 const redispatchPage = (record, page, flag) => {
@@ -375,8 +433,10 @@ test('paging cancels an Open session waiting for a catalog refresh', async () =>
 })
 
 test('viewing or collapsing a remote diff never submits; Send pins the pair the owner saw', async () => {
-  const note = '先核对基线，再决定。', card = await issueCard({}, p => p.action === 'remote-diff' ? {json:preview} : accepted(p))
+  const note = '先核对基线，再决定。', card = await issueCard({phase:'awaiting-approval',functionalChange:featureEvidence}, p => p.action === 'remote-diff' ? {json:preview} : accepted(p))
+  assert.ok(card.visible().includes(featureEvidence.after))
   await card.type(note); await card.click(card.t('remoteView'))
+  assert.ok(!card.visible().includes(featureEvidence.after), 'the remote preview cannot inherit a local functional claim')
   assert.equal(card.field().value,note); await card.click(card.t('remoteClose'))
   assert.deepEqual(card.requests.map(p => p.action), ['list','issues','remote-diff'])
   await card.send(true)
@@ -473,7 +533,7 @@ test('a sensitive candidate asks separately to push for CI and to merge the disp
   let stage = 'publish'
   const row = { ...scope, phase:'awaiting-approval', branch:'fix/issue-3', target:'main', agentTest:'passed', verification:'passed', verificationSha:pins.headSha, hasCommits:true, canInstruct:false }
   const m = mount(p => {
-    if (p.action === 'list') return { json: { tracked:true, active:[], pending:stage ? [{ ...row, approvalStage:stage, ...(stage === 'merge' && {solverCiStatus:'not-required'}) }] : [], merged:[] } }
+    if (p.action === 'list') return { json: { tracked:true, active:[], pending:stage ? [{ ...row, functionalChange:featureEvidence, approvalStage:stage, ...(stage === 'merge' && {solverCiStatus:'not-required'}) }] : [], merged:[] } }
     if (p.action === 'diff') return {json:{...pins,text:'+local',truncated:false}}
     stage = stage === 'publish' ? 'merge' : null; return accepted(p)
   }, true, ui.react)
@@ -482,17 +542,19 @@ test('a sensitive candidate asks separately to push for CI and to merge the disp
   let nodes = await render()
   for (const [action, label] of [['approve-publish', 'Approve push to fix branch only'], ['approve-merge', 'Approve merge into target branch']]) {
     assert.ok(!nodes.some(n => n.type === 'textarea')); assert.ok([scope.baseSha, scope.headSha].every(v => nodes.some(n => n.props.children.flat(Infinity).includes(v))))
+    const visible = visibleText(nodes)
+    for (const value of ['Functional change',featureEvidence.before,featureEvidence.after,featureEvidence.reason,label]) assert.ok(visible.includes(value),value)
+    assert.doesNotMatch(visible,/a{40}|b{40}|View local changes/)
     const facts = nodes.filter(n => n.type === 'dt' || n.type === 'dd').flatMap(n => n.props.children).join(' ')
     assert.equal(facts.includes('GitHub CI Not required by the repository policy'), action === 'approve-merge')
     assert.doesNotMatch(facts, /GitHub CI Passed/)
     const buttonFor = text => nodes.find(n => n.type === 'button' && n.props.children.flat(Infinity).includes(text))
-    assert.ok(buttonFor(label).props.disabled); buttonFor(t('viewDiff')).props.onClick(); nodes = await render()
     const button = buttonFor(label); assert.ok(button && !button.props.disabled, label)
-    button.props.onClick({ nativeEvent:{ isTrusted:false } }); assert.deepEqual(m.requests.at(-1),{action:'diff',repo:scope.repo,number:scope.number,revision:scope.revision})
+    button.props.onClick({ nativeEvent:{ isTrusted:false } }); assert.deepEqual(m.requests.at(-1),{action:'list',sessionId})
     const click = { nativeEvent:{ isTrusted:true } }; button.props.onClick(click); button.props.onClick(click); nodes = await render()
     assert.deepEqual(m.requests.at(-2), { ...scope, sessionId, action }); assert.equal(m.requests.at(-1).action, 'list')
   }
-  assert.deepEqual(m.requests.map(p => p.action), ['list','diff','approve-publish','list','diff','approve-merge','list'])
+  assert.deepEqual(m.requests.map(p => p.action), ['list','approve-publish','list','approve-merge','list'])
 })
 
 test('the session review sends sealed feedback through its local scoped action, not legacy instructions', async () => {
@@ -768,6 +830,21 @@ async function modePanel(respond, lang = 'en') {
     text: (role) => nodes.filter(n => !role || n.props.role === role).flatMap(n => n.props.children.flat(Infinity)).filter(s => typeof s === 'string').join(' '),
   }
 }
+
+// small/spec — only an unsaved Add form defaults to checked automatic delivery to main.
+test('new repositories default to direct delivery without changing saved branch or PR policies', async () => {
+  for (const [action,saved,initial] of [['Add repository','branch','direct'],['Edit settings','branch','branch'],['Edit settings','pr','pr']]) {
+    const panel = await modePanel(p => ({json:p.action === 'models' ? {routes:[],partial:false} : {...snapshot,repos:[{...entry,enabled:false,mergeMode:saved}]}}))
+    await panel.click(action)
+    const mode = panel.nodes().find(n => n.type === 'select' && ['branch','pr','direct'].includes(n.props.value))
+    assert.equal(mode?.props.value,initial); assert.ok(panel.option('branch') && panel.option('pr') && panel.option('direct'))
+    if (action === 'Add repository') {
+      assert.ok(panel.nodes().some(n=>n.type==='input' && n.props.value==='main'))
+      assert.match(panel.text(),/starts paused/); assert.match(panel.text(),/local verification.*required checks/)
+    }
+    assert.ok(!panel.requests.some(r=>['add','edit','toggle'].includes(r.action)))
+  }
+})
 
 test('the repository overview alone offers the localized global mode when supported by the host', async () => {
   for (const [lang, heading, edit] of [['en', 'Task execution mode', 'Edit settings'], ['zh', '任务执行模式', '编辑配置']]) {

@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { Chronos } from '../lib/chronos.js'
 import { normalizeConfig } from '../lib/config.js'
 import { Git } from '../lib/git.js'
+import { functionalChange } from '../lib/functional-change.js'
 import { createRepositoryIssueAction } from '../lib/issue-actions.js'
 import { JobQueue } from '../lib/queue.js'
 import { StateStore } from '../lib/state.js'
@@ -84,6 +85,30 @@ test('Pstack opens native worktree sessions and hands the sealed candidate to in
   assert.equal(verified.headSha, row.solverSnapshot.result.headSha)
   assert.equal(git(s.remote, 'rev-parse', 'main'), row.solverTask.task.target.baseSha)
   assert.equal(readFileSync(join(s.path, 'source.txt'), 'utf8'), 'initial')
+})
+
+// Medium/spec: a native writer can report visible behavior without extending v1 or granting publication.
+test('a native candidate seals its readable functional change outside the solver protocol', async t => {
+  const brief = {before:'预约没有显示月份。', after:'每个预约都标出了月份。'}
+  const s = setup(t, async ({cwd,role,prompt,onSession,onExecution}) => {
+    const ref = role === 'writer' ? sessionRef : reviewerRef
+    await onSession({sessionRef:ref,role})
+    if (role === 'reviewer') {
+      assert.ok(prompt.includes(brief.after)) // reviewer receives the claimed outcome as data
+      return {sessionRef:ref,text:'{"status":"passed","detail":"Reviewed the outcome"}'}
+    }
+    await onExecution({sessionRef:ref,confirmedModel:modelSelection})
+    writeFileSync(join(cwd,'source.txt'),'corrected')
+    return {sessionRef:ref,text:JSON.stringify({...JSON.parse(candidate), functionalChange:{...brief, approvalStage:'merge'}}),paths:new Set(['source.txt'])}
+  })
+  s.e.verifySolverCommit = async () => ({ok:true,tail:''})
+  await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  const r = s.record()
+  assert.equal(r.phase,'awaiting-approval',r.reviewFailure)
+  assert.deepEqual(functionalChange(r),brief)
+  assert.deepEqual(r.solverHostFunctionalChange,{runId:r.revision,headSha:r.review.headSha,...brief})
+  assert.equal(r.solverSnapshot.result.functionalChange,undefined)
+  assert.ok(!s.github.botComments(1).some(c=>c.body.includes(brief.after)))
 })
 
 // Medium/regression: formatting is neither a grant nor a veto; delivery still needs repository policy and verified receipts.
