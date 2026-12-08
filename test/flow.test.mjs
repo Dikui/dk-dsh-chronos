@@ -231,7 +231,10 @@ test('no result file or failing tests -> needs-decision with reasons', async () 
   assert.equal(c.state.getIssue('me/proj', 6).review.verification.status, 'failed')
   assert.match(gh.botComments(5).at(-1).body, /session wrote no result file/)
   assert.match(gh.botComments(6).at(-1).body, /插件复跑测试命令失败/)
-  assert.ok(!remoteHas('fix-6.txt'))
+  assert.equal(c.state.getIssue('me/proj', 6).attentionKind, 'blocked')
+  assert.doesNotMatch(gh.botComments(6).at(-1).body, /\/approve/)
+  gh.userComment(6, 'me', '/approve'); await cycle(c)
+  assert.ok(!remoteHas('fix-6.txt'), 'even the owner cannot approve a failed test into the base')
 })
 
 test('startFrom=now ignores issues opened before the first poll; skip label honoured', async () => {

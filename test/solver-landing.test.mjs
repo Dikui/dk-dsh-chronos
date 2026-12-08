@@ -46,13 +46,14 @@ test('sensitive path requires separate publication and landing approval on the b
 test('lost publication acknowledgement is reconciled by observing the exact remote fix without a second push',async t=>{
  const f=await fixture(t,{mode:'pr',conclusion:null});const publish=f.e.publishFix.bind(f.e);let calls=0
  f.e.publishFix=async(...args)=>{calls++;await publish(...args);throw Error('lost publication acknowledgement')}
- await f.run();assert.equal(f.rec().solverPublishing,f.head);assert.equal(f.rec().phase,'needs-decision');assert.equal(f.tip(),f.base)
+ await f.run();assert.equal(f.rec().solverPublishing,f.head);assert.equal(f.rec().phase,'needs-decision');assert.equal(f.rec().attentionKind,'blocked');assert.equal(f.tip(),f.base)
  await f.poll();assert.equal(calls,1);assert.equal(f.rec().phase,'needs-decision');assert.equal(f.gh.pulls.length,0,'recovery cannot submit a possibly lost PR request');assert.equal(f.tip(),f.base)
- await f.gh.createPull('me/widget',{title:'operator-created PR',head:'fix/issue-42',base:'main'});await f.poll();assert.equal(f.rec().phase,'awaiting-ci');assert.equal(calls,1)
+ await f.gh.createPull('me/widget',{title:'operator-created PR',head:'fix/issue-42',base:'main'});await f.poll();assert.equal(f.rec().phase,'awaiting-ci');assert.equal(f.rec().attentionKind,null);assert.equal(calls,1)
 })
 test('only a definitive failed check starts a pinned repair and exhausted budgets stop',async t=>{
  const f=await fixture(t,{conclusion:'failure'});let request;f.e.processIssue=async(_r,_n,opts)=>{request=opts};await f.run();assert.equal(request.source,'ci');assert.equal(request.headSha,f.head);assert.equal(request.baseSha,f.base);assert.equal(request.parentRunId,f.rec().solverTask.runId)
- f.set({solverRepairCount:3});request=null;await f.poll();assert.equal(request,null);assert.equal(f.rec().phase,'needs-decision');await assert.rejects(f.approve());assert.equal(f.tip(),f.base)
+ f.set({solverRepairCount:3});request=null;await f.poll();assert.equal(request,null);assert.equal(f.rec().phase,'needs-decision');assert.equal(f.rec().attentionKind,'blocked')
+ f.ci('success');await assert.rejects(f.approve());assert.equal(f.tip(),f.base,'a later green CI does not turn a blocked record into a merge grant')
 })
 
 // issue-solver/v1 §7, per-repo CI [medium/spec]. The forge and verifier are fakes;
@@ -87,21 +88,53 @@ for(const [condition,options,verify] of [
  await f.run();assert.equal(f.rec().phase,'needs-decision')
  assert.equal(await f.fix(),'');assert.equal(f.gh.pulls.length,0);assert.equal(f.tip(),f.base)
 })
-for(const [condition,options] of [
- ['the issue author is untrusted',{author:'visitor'}],
- ['the bug was not reproduced',{candidate:s=>{s.result.reproduction.status='not_reproduced'}}],
- ['the public API changes',{candidate:s=>{s.result.publicApiChanged=true}}],
- ['review was delegated downstream',{policy:{...localOnly.policy,solverReview:'downstream'},candidate:s=>{s.result.review={status:'not_run'}}}],
-])test(`local-only still requires a maintainer when ${condition}`,async t=>{
- const f=await fixture(t,{...localOnly,...options});await f.run()
- assert.equal(f.rec().phase,'awaiting-approval',f.rec().reviewFailure)
+// Impact routing [medium/spec]: missing evidence is not a decision the owner can approve away.
+for(const [condition,candidate] of [
+ ['a bug was not reproduced',s=>{s.result.reproduction.status='not_reproduced'}],
+ ['the effect on the public contract is unknown',s=>{s.result.publicApiChanged=null}],
+])test(`delivery is blocked before publication when ${condition}`,async t=>{
+ const f=await fixture(t,{...localOnly,candidate});await f.run()
+ assert.equal(f.rec().attentionKind,'blocked');assert.equal(await f.fix(),'');assert.equal(f.gh.pulls.length,0)
+ assert.doesNotMatch(f.gh.botComments(42).at(-1).body,/\/approve/);await assert.rejects(f.approve());assert.equal(f.tip(),f.base)
+})
+for(const [condition,options,attentionKind,patch] of [
+ ['the issue author is untrusted',{author:'visitor'},'policy'],
+ ['the repository requires branch approval',{mode:'branch',policy:{solverRequiredChecks:['123:test']},conclusion:'success'},'policy'],
+ ['review was explicitly requested',{},'policy',{reviewRequested:true}],
+ ['the public API changes',{author:'visitor',candidate:s=>{s.result.publicApiChanged=true}},'major'],
+ ['review was delegated downstream',{policy:{...localOnly.policy,solverReview:'downstream'},candidate:s=>{s.result.review={status:'not_run'}}},'policy'],
+])test(`a pinned approval remains actionable as ${attentionKind} when ${condition}`,async t=>{
+ const f=await fixture(t,{...localOnly,...options});if(patch)f.set(patch);await f.run()
+ assert.equal(f.rec().phase,'awaiting-approval',f.rec().reviewFailure);assert.equal(f.rec().attentionKind,attentionKind)
  assert.equal(f.tip(),f.base);assert.equal(await f.fix(),f.head);assert.ok(!f.rec().mergeReceipt)
+ await f.approve();assert.equal(f.rec().mergeReceipt?.trigger,'manual')
+})
+
+for(const [condition,patch] of [['a cancelled round',{solverCancel:true}],['a superseded revision',{revision:'superseded'}]])test(`delivery cannot publish ${condition}`,async t=>{
+ const f=await fixture(t);f.set(patch);await f.run()
+ assert.equal(await f.fix(),'');assert.equal(f.tip(),f.base);assert.ok(!f.rec().mergeReceipt)
+})
+
+// Impact routing [medium/spec]: only the pinned repository objective and checks extend the compatible-fix grant.
+const compatibleFeature=s=>{s.result.classification='feature';s.result.reproduction.status='not_applicable'}
+for(const [condition,policy,exploratory,manual] of [
+ ['the repository objective and checks match',{},false,false],
+ ['only the Issue supplied the objective',{solverAcceptance:[]},false,true],
+ ['the repository objective differs from the task',{solverAcceptance:['a different outcome']},false,true],
+ ['the repository delegated no pinned checks',{solverChecks:[]},false,true],
+ ['the candidate predates objective provenance',{},undefined,true],
+])test(`a compatible feature respects the repository grant when ${condition}`,async t=>{
+ const f=await fixture(t,{...localOnly,policy:{...localOnly.policy,...policy},candidate:compatibleFeature})
+ if(exploratory!==undefined)f.set({solverExploratory:exploratory})
+ await f.run()
+ if(manual){assert.equal(f.rec().attentionKind,'policy');assert.equal(f.tip(),f.base);assert.ok(!f.rec().mergeReceipt)}
+ else {assert.equal(f.rec().mergeReceipt?.trigger,'auto',f.rec().reviewFailure);assert.notEqual(f.tip(),f.base)}
 })
 
 test('sensitive local-only PR needs separate pinned publication and merge approvals',async t=>{
- const f=await fixture(t,{...localOnly,path:'.github/workflows/test.yml'})
+ const f=await fixture(t,{...localOnly,path:'db/migrations/001_update.sql'})
  const stage=(patch={})=>solverApprovalStage(f.repo,{...f.rec(),...patch},f.e,f.rec().phase)
- await f.run();assert.equal(stage(),'publish');assert.equal(await f.fix(),'');assert.equal(f.gh.pulls.length,0)
+ await f.run();assert.equal(f.rec().attentionKind,'major');assert.equal(stage(),'publish');assert.equal(await f.fix(),'');assert.equal(f.gh.pulls.length,0)
  await assert.rejects(f.approve({stage:'merge'}));await f.approve()
  assert.equal(await f.fix(),f.head);assert.equal(stage(),'merge');assert.equal(f.tip(),f.base)
  const {solverCi:ci}=f.rec()

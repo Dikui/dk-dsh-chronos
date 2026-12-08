@@ -123,7 +123,19 @@ for(const [result,phase] of [
   [{status:'failed',code:'worker_lost',summary:'Private note',retryable:true},'failed'],
 ])test(`finished/${result.status} keeps evidence locally and does not publish, approve or retry`,async t=>{
   const s=setup(t);await s.cycle();s.change(()=>s.snapshot('finished',3,result));await s.cycle();await s.cycle()
-  const rec=s.rec();assert.equal(rec.phase,phase);assert.equal(rec.solverSnapshot.result.status,result.status);assert.equal(rec.review,null);assert.equal(s.gh.pulls.length,0);assert.deepEqual(s.errors,[]);assert.deepEqual(s.calls.map(x=>x.op),['start','get']);assert.ok(!s.gh.botComments(1).some(c=>c.body.includes('Private note')))
+  const rec=s.rec();assert.equal(rec.phase,phase);assert.equal(rec.attentionKind,'blocked');assert.equal(rec.solverSnapshot.result.status,result.status);
+  if (result.question) assert.equal(rec.result.summary,result.question)
+  assert.equal(rec.review,null);assert.equal(s.gh.pulls.length,0);assert.deepEqual(s.errors,[]);assert.deepEqual(s.calls.map(x=>x.op),['start','get']);assert.ok(!s.gh.botComments(1).some(c=>c.body.includes('Private note')))
+})
+
+// Medium/spec: answering the issue finishes local work; it is not permission to merge or close it.
+for (const reason of ['answered','already_satisfied']) test(`no change/${reason} completes without a delivery receipt`,async t=>{
+  const s=setup(t), summary='Private answer', evidence='Private verification';await s.cycle()
+  s.change(()=>s.snapshot('finished',2,{status:'no_change',reason,summary,evidence}));await s.cycle();await s.cycle()
+  const rec=s.rec();assert.equal(rec.phase,'done');assert.equal(rec.attentionKind,null);assert.equal(rec.result?.summary,summary)
+  assert.equal(rec.solverSnapshot.result.evidence,evidence);assert.equal(rec.mergeReceipt,undefined)
+  assert.equal(s.gh.issues.get(1).state,'open');assert.equal(s.gh.pulls.length,0)
+  assert.ok(!s.gh.botComments(1).some(c=>c.body.includes('Private')));assert.deepEqual(s.calls.map(c=>c.op),['start','get'])
 })
 
 function candidate(s){
@@ -275,7 +287,7 @@ test('a replaced repository executor leaves historical intake on the original de
 test('a failed read after creating a worktree stays a visible conflict and is not replayed',async t=>{
   const s=setup(t);s.c.git.remoteBase=async()=>{throw Object.assign(Error('offline'),{code:'CHRONOS_GIT_READ_UNAVAILABLE'})}
   await s.cycle();assert.equal(s.rec().phase,'needs-decision');assert.equal(s.rec().dispatchWait,null)
-  assert.equal(s.rec().solverTask,undefined);assert.equal(s.gh.botComments(1).length,1)
+  assert.equal(s.rec().attentionKind,'blocked');assert.equal(s.rec().solverTask,undefined);assert.equal(s.gh.botComments(1).length,1)
   await s.cycle(s.engine());await s.cycle(s.engine());assert.deepEqual(s.calls,[]);assert.equal(s.gh.botComments(1).length,1)
 })
 

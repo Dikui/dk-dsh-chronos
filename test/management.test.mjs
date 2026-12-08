@@ -541,13 +541,13 @@ test('repository issue pages read all records in update order without exposing r
   const host = fixture(raw, { apply: (await loadHost()).apply, rejectSave: true })
   const query = (repo, page) => ({ action: 'issues', repo, page })
   const list = await ok(host, { action: 'list' })
-  assert.deepEqual(list.status.repos[repo], { paused: true, counts: { queued: 0, working: 0, 'awaiting-approval': 0, 'needs-decision': 0, done: 0, failed: 27 },
+  assert.deepEqual(list.status.repos[repo], { paused: true, counts: { queued: 0, working: 0, 'awaiting-approval': 0, 'needs-decision': 0, done: 0, failed: 27, major: 0, held: 27 },
     runningCount: 0, queuedCount: 0, lastActivityAt: '2026-01-28T00:00:00.000Z' })
   const first = await ok(host, query(repo, 1))
   assert.deepEqual(Object.keys(first).sort(), ['page', 'pageCount', 'records', 'repo'])
   assert.equal(first.repo, repo); assert.equal(first.page, 1); assert.equal(first.pageCount, 2)
   assert.deepEqual(first.records.map(r => r.number), [1, ...Array.from({ length: 24 }, (_, i) => 27 - i)])
-  assert.deepEqual(first.records[0], { number: 1, title: 'issue 1', phase: 'failed', author: 'alice', trusted: false,
+  assert.deepEqual(first.records[0], { number: 1, title: 'issue 1', phase: 'failed', attentionKind:'blocked', author: 'alice', trusted: false,
     updatedAt: '2026-01-28T00:00:00.000Z', reason: 'model unavailable', requestedModel: selection, confirmedModel: null,
     sessionId, revision: '7d9f6c2a-1b2c-4d3e-8f90-123456789abc', issueUrl: 'https://github.com/team/app/issues/1' })
   const last = await ok(host, query(repo, 2))

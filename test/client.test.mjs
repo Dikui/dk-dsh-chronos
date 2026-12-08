@@ -84,7 +84,7 @@ async function issueCard(overrides = {}, reply = () => ({}), services = {}, issu
     canRemote:true, canInstruct:true, canDiff:true, agentTest:'unknown', verification:'not-run', verificationSha:'', ...overrides }
   const record = { ...scope, review, phase:review.phase, title:'Example', author:'', reason:'', sessionId:`session-${scope.revision}`, issueUrl:'', updatedAt:null }
   const list = filtered ? {...snapshot,status:{enabled:true,phase:'running',error:'',startedAt:null,lastPollAt:null,intervalSec:120,
-    repos:{[entry.repo]:{paused:false,counts:{'awaiting-approval':0,'needs-decision':1}}}}} : snapshot
+    repos:{[entry.repo]:{paused:false,counts:{major:0,held:1}}}}} : snapshot
   const m = mount(p => p.action === 'list' ? {json:list} : p.action === 'issues'
     ? issuePage(record, p.page)
     : reply(p), true, ui.react, services)
@@ -95,7 +95,7 @@ async function issueCard(overrides = {}, reply = () => ({}), services = {}, issu
     (n.props.children.flat(Infinity).includes(label) || n.props['aria-label'] === label))?.props
   const click = async label => { const b = button(label); assert.ok(b && !b.disabled, label); b.onClick({}); await render() }
   const field = () => nodes.find(n => n.type === 'textarea')?.props
-  await render(); await click(filtered ? `${t('sessionListTitle', {scope:t('scopeAll'),status:t('phasePending')})}: 1` : t('issueHistory'))
+  await render(); await click(filtered ? `${t('sessionListTitle', {scope:t('scopeAll'),status:t('phaseHeld')})}: 1` : t('issueHistory'))
   return { scope, record, click, button, t, field, requests:m.requests, async tick() { m.tick(); await render() },
     async type(note) { assert.ok(field() && !field().disabled, 'issue card must offer a writable input'); field().onChange({ target:{value:note} }); await render() },
     submitButton: () => nodes.find(n => n.type === 'button' && n.props.type === 'submit')?.props,
@@ -103,6 +103,14 @@ async function issueCard(overrides = {}, reply = () => ({}), services = {}, issu
     message: role => nodes.filter(n => !role || n.props.role === role).flatMap(n => n.props.children.flat(Infinity)).filter(s => typeof s === 'string').join(' '),
   }
 }
+
+// small/regression — technical questions belong to execution history, not the major review inbox.
+test('a blocked investigation shows its reason without asking for a decision', async () => {
+  const card = await issueCard({canInstruct:false, reasons:['Could not reproduce with the local archive.']}, undefined, {},
+    (rec,page) => ({json:{repo:entry.repo,page,pageCount:1,records:[{...rec,attentionKind:'blocked'}]}}))
+  assert.match(card.message(), /Could not reproduce/); assert.match(card.message(), /Blocked/)
+  assert.doesNotMatch(card.message(), /Your decision|cannot accept instructions/)
+})
 
 test('a detected issue waiting for its DSH mode is visible and read-only', async () => {
   const page = dispatchWait => (record, number) => {
@@ -167,16 +175,16 @@ test('an unconfirmed redispatch is not resent until the owner refreshes', async 
   assert.equal(card.requests.filter(p => p.action === 'redispatch').length,1)
 })
 
-test('redispatch from the pending filter keeps confirmation when the card leaves the list', async () => {
-  const phases = ['awaiting-approval','needs-decision']; let started = false
+test('redispatch from the blocked filter keeps confirmation when the card leaves the list', async () => {
+  const phases = ['awaiting-approval','needs-decision','failed']; let started = false
   const card = await issueCard({}, request => { started = true; return accepted(request) }, {}, (record,page) => {
     const { json } = redispatchPage(record,page,true)
-    return {json:{...json,repo:null,phases,records:started ? [] : json.records}}
+    return {json:{...json,repo:null,phases,attention:'held',records:started ? [] : json.records.map(r=>({...r,attentionKind:'blocked'}))}}
   }, true)
   await card.click('Dispatch again')
   assert.match(card.message('status'), /Dispatch accepted/)
   assert.equal(card.button('Dispatch again'),undefined)
-  assert.deepEqual(card.requests.slice(-2),[{action:'redispatch',...card.scope},{action:'issues',repo:null,phases,page:1}])
+  assert.deepEqual(card.requests.slice(-2),[{action:'redispatch',...card.scope},{action:'issues',repo:null,phases,attention:'held',page:1}])
 })
 
 test('one Send forwards the entire instruction once; acceptance is not a merge receipt', async () => {
@@ -453,8 +461,8 @@ test('a shell without workspace navigation offers no open-session action', () =>
 // small / spec — Repository overview combines progress without hiding unavailable counts.
 test('The issue overview groups progress and preserves unavailable counts', () => {
   const { summarizeIssues } = mount().slots.get('main').inject()
-  assert.deepEqual({ ...summarizeIssues({ queued: 2, working: 3, 'awaiting-approval': 4, 'needs-decision': 5, done: 6, failed: 7 }) }, {
-    active: 5, pending: 9, done: 6, failed: 7,
+  assert.deepEqual({ ...summarizeIssues({ queued: 2, working: 3, 'awaiting-approval': 4, 'needs-decision': 5, done: 6, failed: 7, major: 2, held: 14 }) }, {
+    active: 5, pending: 2, done: 6, held: 14,
   })
   for (const counts of [{}, { queued: 1 }, { done: null }, { failed: -1 }, { 'needs-decision': '2' }]) {
     assert.ok(Object.values(summarizeIssues(counts)).includes(null))
@@ -501,13 +509,13 @@ test('instruction capability must be boolean and bound to a resumable review rev
 })
 
 // small / spec — Clicking an overview status keeps its repository scope and all of its constituent phases.
-for (const [group, phases] of Object.entries({ active: ['queued', 'working'], pending: ['awaiting-approval', 'needs-decision'], done: ['done'], failed: ['failed'] })) {
+for (const [group, phases] of Object.entries({ active: ['queued', 'working'], pending: ['awaiting-approval', 'needs-decision'], done: ['done'], held: ['awaiting-approval', 'needs-decision', 'failed'] })) {
   test(`The ${group} session list requests its selected scope and phases on every page`, async () => {
     const { api, requests } = mount(query => ({ json: { ...query, pageCount: 2, records: [] } }))
     for (const repo of [null, entry.repo]) {
       for (const page of [1, 2]) {
         assert.equal((await api.sessions(repo, group, page)).page, page)
-        assert.deepEqual(requests.at(-1), { action: 'issues', repo, phases, page })
+        assert.deepEqual(requests.at(-1), { action: 'issues', repo, phases, ...(group === 'pending' ? {attention:'major'} : group === 'held' ? {attention:'held'} : {}), page })
       }
     }
   })

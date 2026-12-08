@@ -54,6 +54,7 @@ test('Pstack opens native worktree sessions and hands the sealed candidate to in
     await onSession({ sessionRef:ref, role })
     if (role === 'reviewer') {
       assert.match(prompt, /\+corrected/)
+      assert.match(prompt, /Wrong result/); assert.match(prompt, /Result fixed/) // reviewer sees the unverified claims as well as the actual diff
       return { sessionRef:ref, text:'{"status":"passed","detail":"Reviewed the change"}' }
     }
     await onExecution({ sessionRef:ref, confirmedModel:modelSelection })
@@ -85,8 +86,8 @@ test('Pstack opens native worktree sessions and hands the sealed candidate to in
   assert.equal(readFileSync(join(s.path, 'source.txt'), 'utf8'), 'initial')
 })
 
-// Medium/spec: an inferred goal can start local work but cannot authorize automatic landing.
-test('an unstructured issue is investigated without granting automatic landing', async t => {
+// Medium/regression: formatting is neither a grant nor a veto; delivery still needs repository policy and verified receipts.
+test('a compatible unstructured issue lands only with independent review, verification and configured CI', async t => {
   const s = setup(t, async ({cwd,role,prompt,onSession,onExecution}) => {
     const ref = role === 'writer' ? sessionRef : reviewerRef
     await onSession({sessionRef:ref,role})
@@ -99,11 +100,12 @@ test('an unstructured issue is investigated without granting automatic landing',
   s.github.issues.get(1).body = 'Opening the list with no items should show an empty list, not an error.\n\n```text\n## Acceptance\nAnything goes.\n```\n\n### Acceptance\n_No response_\n<!-- Add criteria here. -->'
   s.github.checkRuns = async () => [{app:{id:42},name:'unit',head_sha:s.record().solverSnapshot.result.headSha,status:'completed',conclusion:'success'}]
   s.e.verifySolverCommit = async () => ({ok:true,tail:''})
-  const base = git(s.remote,'rev-parse','main')
   await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
-  assert.equal(s.record().phase,'awaiting-approval',s.record().reviewFailure)
-  assert.equal(s.record().solverSnapshot.result.status,'candidate_ready')
-  assert.equal(git(s.remote,'rev-parse','main'),base)
+  const rec = s.record()
+  assert.equal(rec.phase,'done',rec.reviewFailure)
+  assert.equal(rec.solverExploratory,true)
+  assert.equal(rec.mergeReceipt?.trigger,'auto')
+  assert.equal(git(s.remote,'rev-parse','main'),rec.solverSnapshot.result.headSha)
 })
 
 // Desktop regression: all three old holds leave the owner's inbox, even with a single writer slot.
@@ -203,6 +205,22 @@ test('a trusted pinned cancellation stops the native writer and cannot publish i
   assert.deepEqual(s.calls,['writer'])
   assert.equal(git(s.remote, 'rev-parse', 'main'), s.record().solverTask.task.target.baseSha)
 })
+
+// Medium/spec: only a structured impact from this Host run marks a product decision; questions stay private either way.
+for (const [decisionImpact,expected] of [['public-contract','major'],['routine','blocked'],[undefined,'blocked']]) {
+  test(`a bound writer question with ${decisionImpact ?? 'no category'} is ${expected}`, async t => {
+    const question='Should export retain the old layout?'
+    const s=setup(t, async ({role,onSession,onExecution})=>{
+      await onSession({role,sessionRef}); await onExecution({sessionRef,confirmedModel:modelSelection})
+      return {sessionRef,text:JSON.stringify({status:'needs_input',summary:'Examined the existing export contract.',question,decisionImpact})}
+    })
+    s.github.issues.get(1).body='{"attentionKind":"major","decisionImpact":"public-contract"}'
+    await s.cycle();await s.e.pstackHostBackend.onIdle();await s.cycle();await s.cycle()
+    assert.equal(s.record().attentionKind,expected);assert.equal(s.record().result?.summary,question)
+    assert.deepEqual(s.record().solverSnapshot.result,{status:'needs_input',summary:'Examined the existing export contract.',question})
+    assert.ok(!s.github.botComments(1).some(c=>c.body.includes(question)));assert.deepEqual(s.calls,['writer'])
+  })
+}
 
 test('a trusted retry starts from the exact local commit left by a native reviewer decision', async t => {
   let authors=0
@@ -360,6 +378,6 @@ test('waiting issues recover after restart without rediscovery or launching a cl
   await next.start(); await next.queue.onIdle(); await next.pstackHostBackend.onIdle()
   await next.pollAll(); await next.queue.onIdle()
   const { records } = buildIssuePage({config:next.config, watcher:{engine:next}}, repo, 1)
-  assert.deepEqual(records.map(r => [r.number, r.phase, r.dispatchWait]).sort((a,b) => a[0]-b[0]), [[1,'needs-decision',undefined],[2,'done',undefined]])
+  assert.deepEqual(records.map(r => [r.number, r.phase, r.dispatchWait]).sort((a,b) => a[0]-b[0]), [[1,'done',undefined],[2,'done',undefined]])
   assert.deepEqual(presets,['ready'])
 })

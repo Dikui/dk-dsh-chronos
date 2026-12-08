@@ -7,7 +7,7 @@ window.__ModuleLoader__.load({
     const modes = ['branch', 'direct', 'pr']
     const messages = {
       en: {
-        reviews: 'Chronos issues', reviewIntro: 'View work in progress, review fixes and see confirmed merges for this workspace.', pending: 'Needs attention', merged: 'Merged', noPending: 'No issues need a decision.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'Action not accepted. Refresh to check the current commit and waiting reason.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Instructions accepted. Check the issue for the outcome.', reviewPaused: 'The watcher is not active.', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Commit for review', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Trusted author; automatic fix checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', noCommit: 'No reviewed changes to merge.', mergeHeld: 'The remote outcome is unknown. Instructions are locked to avoid a duplicate merge.', unavailable: 'Not recorded',
+        reviews: 'Chronos issues', reviewIntro: 'View work in progress, review fixes and see confirmed merges for this workspace.', pending: 'Major changes to review', merged: 'Merged', noPending: 'No major changes need your review.', noMerged: 'No confirmed merges recorded.', untracked: 'This session’s original workspace is not tracked by Chronos.', loadingReviews: 'Loading issues…', reviewFailed: 'Could not load issues. Refresh to try again.', reviewStale: 'Action not accepted. Refresh to check the current commit and waiting reason.', reviewUncertain: 'Action not confirmed. Refresh before trying again.', submitted: 'Instructions accepted. Check the issue for the outcome.', reviewPaused: 'The watcher is not active.', agentTest: 'Session-reported tests', verification: 'Chronos test run', passed: 'Passed', 'not-run': 'Not run', unknown: 'Not reported', testFailed: 'Failed', target: 'Target branch', reviewed: 'Commit for review', finalCommit: 'Merged commit', mergeTime: 'Confirmed at', basis: 'Merge basis', trustedFix: 'Trusted author; automatic fix checks passed', approvedBy: 'Approved by', localOwner: 'Local owner', auto: 'Automatic', manual: 'Approved', 'needs-decision': 'Decision needed', 'awaiting-approval': 'Awaiting approval', failedIssue: 'Processing failed', reconciling: 'Checking remote merge', noCommit: 'No reviewed changes to merge.', mergeHeld: 'The remote outcome is unknown. Instructions are locked to avoid a duplicate merge.', unavailable: 'Not recorded',
         'awaiting-ci': 'Waiting for CI', 'needs-input': 'Backend needs input', remoteCi: 'GitHub CI', ciNotRequired: 'Not required by the repository policy',
         approvePublish: 'Approve push to fix branch only', approveMerge: 'Approve merge into target branch',
         publishHint: 'This sensitive change can trigger CI. Approval pushes only the displayed fix branch; merging requires a separate decision.',
@@ -19,12 +19,12 @@ window.__ModuleLoader__.load({
         sendInstructions: 'Send instructions', remoteClose: 'Hide remote changes', savedForCopy: 'Unsent feedback (copy it to the Chronos issue card)',
         remoteMergeUnknown: 'The merge outcome is unconfirmed. Check the issue before submitting anything else.', remoteEmpty: 'No remote changes are available to review.', remoteChanged: 'The review or the remote commits changed. View the current remote changes before deciding again.', remoteWorktree: 'The worktree conflicts with the remote commit. Resolve the local changes, then view the remote changes again.', remoteCheckFailed: 'Checks did not pass for this commit. No merge was approved. Review the remote changes to request a revision.', remoteReadFailed: 'Could not read the remote changes. Try viewing them again.',
         decisionNote: 'Review instructions', lastReport: 'Previous run report', checks: 'Checks and branch', options: 'See the options', decisionTitle: 'Your decision', noReason: 'No specific question was recorded.', moreReasons: 'Other checks', partialReport: 'Report preview is truncated. Open the session for the full report.', diffStale: 'The changes are no longer current. Refresh this issue.', diffFailed: 'Could not read the changes. Refresh the issue and try again.', viewDiff: 'View changes to review', hideDiff: 'Hide changes', partialDiff: 'Showing the first 64 KiB.', noDiff: 'No changed lines.', waitingReason: 'Waiting reason',
-        discardNote: 'Leave this page and discard your unsent feedback?', readOnlyDecision: 'This record cannot accept instructions. Check the issue or the original session.',
+        discardNote: 'Leave this page and discard your unsent feedback?', approvalRoute: 'Open the GitHub issue for the recorded approval request and its instructions.', decisionRoute: 'A maintainer can answer in the GitHub issue using the retry command and the decision.',
         decisionHint: 'Describe everything you want the original session to do…',
         redispatch: 'Dispatch again', redispatchHint: 'Starts work on this issue. This does not approve a merge.',
         redispatching: 'Checking and dispatching the issue…', redispatchAccepted: 'Dispatch accepted. Check the issue status for progress.',
         redispatchRefused: 'No new run was confirmed. Refresh to check the issue and its waiting reason before trying again.',
-        title: 'Chronos', repositories: 'Repositories', intro: 'Select a status or open a repository to review changes and send instructions to an issue session.',
+        title: 'Chronos', repositories: 'Repositories', intro: 'Routine fixes run automatically within repository policy. Only major decisions appear in the review queue.',
         add: 'Add repository', edit: 'Edit settings', pause: 'Pause', enable: 'Enable', remove: 'Remove', refresh: 'Refresh', cancel: 'Cancel', backToRepos: 'Back to repositories', save: 'Save changes',
         executionMode: 'Task execution mode', standardMode: 'Standard', ptcMode: 'PTC', minimalMode: 'Minimal', creatorMode: 'Creator', saveMode: 'Save mode', modeSaved: 'Task execution mode saved.',
         modeRefused: 'The mode change was not accepted. Recheck availability and review the current setting before trying again.',
@@ -63,7 +63,7 @@ window.__ModuleLoader__.load({
         uncertain: 'The save could not be confirmed. Reload the list to check the saved settings before trying again. Reloading discards this draft.',
         statusRunning: 'Watcher running', statusStarting: 'Watcher starting', statusError: 'Watcher failed', statusStopped: 'Watcher stopped', statusDisabled: 'No enabled repositories',
         pollEvery: 'Every {seconds}s', lastPoll: 'Last poll {time}', notPolled: 'Not polled yet',
-        phaseQueued: 'Queued', phaseWorking: 'Processing', phaseDone: 'Done', phaseActive: 'In progress', phasePending: 'Needs attention', allRepos: 'All repositories', issueCounts: 'Issues by status', countsUnavailable: 'Issue counts unavailable.',
+        phaseQueued: 'Queued', phaseWorking: 'Processing', phaseDone: 'Done', phaseActive: 'In progress', phasePending: 'Major changes to review', phaseHeld: 'Blocked or held by policy', blockedWork: 'Blocked', policyHold: 'Repository policy hold', allRepos: 'All repositories', issueCounts: 'Issues by status', countsUnavailable: 'Issue counts unavailable.',
         issueHistory: 'Issue history', noActivity: 'Chronos has not received any issues for this repository yet.', viewIssue: 'Open GitHub issue', openSession: 'Open interactive session', untitled: 'Untitled',
         watcherHandover: 'Waiting for the previous watcher to finish its work. You can send instructions here once Chronos is ready and the record is eligible.',
         openingSession: 'Opening session…', openSessionFailed: 'Could not open the original session. Try again, or use the GitHub issue to review the record.',
@@ -76,7 +76,7 @@ window.__ModuleLoader__.load({
         repoGone: 'This repository is no longer configured.', previous: 'Previous', next: 'Next', pageOf: 'Page {page} of {pages}',
       },
       zh: {
-        reviews: 'Chronos 议题', reviewIntro: '查看当前工作区进行中的议题、待处理的修复和已确认的合入记录。', pending: '待处理', merged: '已合入', noPending: '没有需要决定的议题。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '审批要求已受理，请查看议题进展。', reviewPaused: '监听器当前未运行。', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '本次提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '可信作者，修复满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '本轮没有可供核对的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受审批要求。', unavailable: '未记录',
+        reviews: 'Chronos 议题', reviewIntro: '查看当前工作区进行中的议题、待处理的修复和已确认的合入记录。', pending: '重大改动待审核', merged: '已合入', noPending: '没有需要你审核的重大改动。', noMerged: '暂无已确认的合入记录。', untracked: 'Chronos 未监控此会话所属的原始工作区。', loadingReviews: '正在读取议题…', reviewFailed: '未能读取议题，请刷新重试。', reviewStale: '操作未获受理，请刷新并核对审核提交和当前等待原因。', reviewUncertain: '无法确认操作结果。请先刷新，不要重复提交。', submitted: '审批要求已受理，请查看议题进展。', reviewPaused: '监听器当前未运行。', agentTest: '会话报告的测试', verification: 'Chronos 独立复跑', passed: '通过', 'not-run': '未运行', unknown: '未报告', testFailed: '失败', target: '目标分支', reviewed: '本次提交', finalCommit: '实际合入提交', mergeTime: '确认时间', basis: '合入依据', trustedFix: '可信作者，修复满足自动合入条件', approvedBy: '批准人', localOwner: '本机所有者', auto: '自动合入', manual: '人工批准', 'needs-decision': '需要决定', 'awaiting-approval': '等待审批', failedIssue: '处理失败', reconciling: '核对远端合入结果中', noCommit: '本轮没有可供核对的修复提交。', mergeHeld: '远端结果尚未确认；为防止重复合入，暂不接受审批要求。', unavailable: '未记录',
         'awaiting-ci': '等待 CI', 'needs-input': '后台需要输入', remoteCi: 'GitHub CI', ciNotRequired: '仓库策略不要求',
         approvePublish: '仅准许推送修复分支', approveMerge: '准许合入目标分支',
         publishHint: '此敏感改动的推送可能触发 CI。本次只准许推送所示修复分支，不准许合入；合入需要另行决定。',
@@ -88,12 +88,12 @@ window.__ModuleLoader__.load({
         sendInstructions: '发送审批要求', remoteClose: '收起远端改动', savedForCopy: '未发送的意见（可复制到 Chronos 议题卡）',
         remoteMergeUnknown: '合入结果待核对。请先查看议题，不要重复提交要求。', remoteEmpty: '目前没有可审核的远端改动。', remoteChanged: '审核记录或远端提交已变化，请重新查看远端改动后再决定。', remoteWorktree: '本地工作树与远端提交冲突。请处理本地改动后重新查看远端改动。', remoteCheckFailed: '此提交未通过检查，未获准合入。可重新查看远端改动并要求继续修改。', remoteReadFailed: '未能读取远端改动，可重新查看。',
         decisionNote: '审批要求', lastReport: '上一轮处理报告', checks: '测试与分支', options: '查看备选方案', decisionTitle: '需要你决定', noReason: '本轮没有记录具体问题。', moreReasons: '其他检查', partialReport: '这里只展示报告节选；完整内容请查看原会话。', diffStale: '待审改动已变化，请刷新议题。', diffFailed: '未能读取待审改动，请刷新议题后重试。', viewDiff: '查看待审改动', hideDiff: '收起改动', partialDiff: '仅展示前 64 KiB。', noDiff: '没有更改的行。', waitingReason: '等待原因',
-        discardNote: '离开此页并放弃尚未发送的意见？', readOnlyDecision: '这条记录目前不接受审批要求，可从原会话或议题查看进展。',
+        discardNote: '离开此页并放弃尚未发送的意见？', approvalRoute: '打开 GitHub 议题，按本轮审批通知核对改动并批准。', decisionRoute: '维护者可在 GitHub 议题中用重试命令附上决定，继续处理。',
         decisionHint: '写下希望原会话如何处理这个议题，可包含条件或多项要求…',
         redispatch: '重新派工', redispatchHint: '启动这个议题的处理，不会批准合入。',
         redispatching: '正在核对议题并派工…', redispatchAccepted: '重新派工已受理，请查看议题状态。',
         redispatchRefused: '未能确认新一轮派工。请刷新并查看议题状态和等待原因，再决定是否重试。',
-        title: 'Chronos 议题自愈', repositories: '仓库', intro: '选择状态或打开仓库，即可查看改动并向议题会话发送审批要求。',
+        title: 'Chronos 议题自愈', repositories: '仓库', intro: '普通修复按仓库策略自动处理。只有需要你决定的重大改动才列入待审核。',
         add: '添加仓库', edit: '编辑配置', pause: '暂停', enable: '启用', remove: '移除', refresh: '刷新', cancel: '取消', backToRepos: '返回仓库列表', save: '保存更改',
         executionMode: '任务执行模式', standardMode: '标准', ptcMode: 'PTC', minimalMode: '极简', creatorMode: '创造', saveMode: '保存模式', modeSaved: '任务执行模式已保存。',
         modeRefused: '此次模式更改未获受理。请重新检测并核对当前设置后再试。',
@@ -132,7 +132,7 @@ window.__ModuleLoader__.load({
         uncertain: '无法确认更改是否已保存。请重新加载列表，核对已保存的设置后再操作。重新加载将放弃本次草稿。',
         statusRunning: '监听器运行中', statusStarting: '监听器正在启动', statusError: '监听器未能运行', statusStopped: '监听器已停止', statusDisabled: '没有已启用的仓库',
         pollEvery: '每 {seconds} 秒轮询', lastPoll: '上次轮询 {time}', notPolled: '尚未轮询',
-        phaseQueued: '排队中', phaseWorking: '处理中', phaseDone: '已完成', phaseActive: '进行中', phasePending: '待处理', allRepos: '全部仓库合计', issueCounts: '各状态议题数', countsUnavailable: '议题统计暂不可用。',
+        phaseQueued: '排队中', phaseWorking: '处理中', phaseDone: '已完成', phaseActive: '进行中', phasePending: '重大改动待审核', phaseHeld: '受阻或策略限制', blockedWork: '处理受阻', policyHold: '仓库策略限制', allRepos: '全部仓库合计', issueCounts: '各状态议题数', countsUnavailable: '议题统计暂不可用。',
         issueHistory: '议题处理记录', noActivity: 'Chronos 尚未收到此仓库的议题。', viewIssue: '打开 GitHub 议题', openSession: '打开可交互会话', untitled: '未命名',
         watcherHandover: '正在等待上一轮监听器收尾。Chronos 就绪后，可继续处理的议题会恢复意见输入。',
         openingSession: '正在打开会话…', openSessionFailed: '无法打开原会话。请重试，或打开 GitHub 议题查看记录。',
@@ -293,7 +293,7 @@ window.__ModuleLoader__.load({
     const phaseKey = phase => phase === 'queued' ? 'phaseQueued' : phase === 'working' ? 'phaseWorking'
       : phase === 'done' ? 'phaseDone' : phase === 'failed' ? 'failedIssue' : phase
 
-    const issuePhaseKey = (phase, wait) => ['awaiting-ci', 'needs-input'].includes(wait) ? wait : phaseKey(phase)
+    const issuePhaseKey = (phase, wait, kind) => kind === 'policy' ? 'policyHold' : kind === 'blocked' && phase !== 'reconciling' ? (phase === 'failed' ? 'failedIssue' : 'blockedWork') : ['awaiting-ci', 'needs-input'].includes(wait) ? wait : phaseKey(phase)
 
     // A malformed status must never take the settings list offline: drop it and
     // keep the repository rows.
@@ -336,12 +336,13 @@ window.__ModuleLoader__.load({
       return Array.isArray(blocks) && blocks.every(b => b && (b.type === 'code' ? typeof b.code === 'string'
         : ['paragraph', 'heading', 'list'].includes(b.type) && Array.isArray(b.lines) && b.lines.every(line => Array.isArray(line) && line.every(part))))
     }
-    function issuePage(data, { repo, phases }) {
-      if (data?.repo !== repo || (phases && (!Array.isArray(data.phases) || data.phases.length !== phases.length
+    function issuePage(data, { repo, phases, attention }) {
+      if (data?.repo !== repo || (attention && data.attention !== attention) || (phases && (!Array.isArray(data.phases) || data.phases.length !== phases.length
         || !phases.every(phase => data.phases.includes(phase)))) || !Number.isSafeInteger(data.page) || data.page < 1
         || !Number.isSafeInteger(data.pageCount) || data.pageCount < data.page || !Array.isArray(data.records)
         || !data.records.every(rec => Number.isSafeInteger(rec?.number) && rec.number > 0 && typeof rec.title === 'string'
           && (!phases || (typeof rec.repo === 'string' && rec.repo.length > 0 && (repo === null || rec.repo === repo) && phases.includes(rec.phase)))
+          && (!attention || (attention === 'major' ? rec.attentionKind === 'major' : ['blocked', 'policy'].includes(rec.attentionKind)))
           && (repo === null || rec.repo === undefined || rec.repo === repo) && validReview(rec) && phaseNames.includes(rec.phase) && typeof rec.author === 'string' && typeof rec.reason === 'string'
           && typeof rec.sessionId === 'string' && (rec.revision === undefined || typeof rec.revision === 'string')
           && typeof rec.issueUrl === 'string' && (!rec.issueUrl || rec.issueUrl.startsWith('https://'))
@@ -427,8 +428,8 @@ window.__ModuleLoader__.load({
       list: signal => request({ action: 'list' }, signal),
       issues: (repo, page, signal) => request({ action: 'issues', repo, page }, signal),
       sessions: (repo, groupKey, page, signal) => {
-        const { phases } = issueSummaryGroups.find(group => group.key === groupKey)
-        return request({ action: 'issues', repo, phases, page }, signal)
+        const { phases, attention } = issueSummaryGroups.find(group => group.key === groupKey)
+        return request({ action: 'issues', repo, phases, ...(attention && { attention }), page }, signal)
       },
       models: signal => request({ action: 'models' }, signal),
       async instruct(row, note, signal, preview) { return request(instruction(row, note, preview), signal) },
@@ -472,17 +473,17 @@ window.__ModuleLoader__.load({
     // The overview groups states; issue history and the repository protocol keep all six phases.
     const issueSummaryGroups = [
       { key: 'active', label: 'phaseActive', tone: 'working', phases: ['queued', 'working'] },
-      { key: 'pending', label: 'phasePending', tone: 'warning', phases: ['awaiting-approval', 'needs-decision'] },
+      { key: 'pending', label: 'phasePending', tone: 'warning', attention: 'major', phases: ['awaiting-approval', 'needs-decision'] },
       { key: 'done', label: 'phaseDone', tone: 'done', phases: ['done'] },
-      { key: 'failed', label: 'failedIssue', tone: 'failed', phases: ['failed'] },
+      { key: 'held', label: 'phaseHeld', tone: 'held', attention: 'held', phases: ['awaiting-approval', 'needs-decision', 'failed'] },
     ]
     const knownCount = value => Number.isSafeInteger(value) && value >= 0
     const issueSummary = values => {
       const sum = values.every(knownCount) ? values.reduce((total, n) => total + n, 0) : null
       return knownCount(sum) ? sum : null
     }
-    const summarizeIssues = (counts = {}) => Object.fromEntries(issueSummaryGroups.map(({ key, phases }) =>
-      [key, issueSummary(phases.map(phase => counts[phase]))]))
+    const summarizeIssues = (counts = {}) => Object.fromEntries(issueSummaryGroups.map(({ key, phases, attention }) =>
+      [key, issueSummary((attention ? [attention] : phases).map(phase => counts[phase]))]))
 
     function IssueCounts({ counts, t, scope, disabled, onSelect }) {
       const values = summarizeIssues(counts ?? {})
@@ -499,7 +500,7 @@ window.__ModuleLoader__.load({
     function StatusStrip({ status, repos, t, open, disabled }) {
       if (!status) return null
       // Sum only configured rows and known values from the same snapshot.
-      const totals = Object.fromEntries(phaseNames.map(phase =>
+      const totals = Object.fromEntries([...phaseNames, 'major', 'held'].map(phase =>
         [phase, issueSummary(repos.map(({ repo }) => status.repos[repo]?.counts?.[phase]))]))
       const tone = status.phase === 'running' ? 'ok' : status.phase === 'error' ? 'error' : status.phase === 'starting' ? 'warn' : 'idle'
       const label = status.phase === 'running' ? 'statusRunning' : status.phase === 'starting' ? 'statusStarting'
@@ -677,20 +678,20 @@ window.__ModuleLoader__.load({
         const canPreview = !!rec.sessionId && attemptRevision.test(row.revision)
         const disabled = controls.disabled || (!!selected && !draft)
         const remoteOnly = remote || r?.remoteCandidate === true
-        const reason = r?.reasons[0] || rec.reason, primaryReason = ['needs-decision', 'failed'].includes(row.phase) ? reason : ''
+        const reason = r?.reasons[0] || rec.reason, primaryReason = reason || ''
         const waiting = row.phase === 'queued' && rec.dispatchWait
         return h('li', { key: `${row.repo}#${row.number}:${row.revision}:${row.headSha ?? ''}`, className: 'dc-card dc-issue-card' },
           h('div', { className: 'dc-identity' }, h('span', null, `${row.repo} · #${row.number}`),
-            h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(waiting ? 'dispatchWaiting' : issuePhaseKey(row.phase, rec.solverWait)))),
+            h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(waiting ? 'dispatchWaiting' : issuePhaseKey(row.phase, rec.solverWait, rec.attentionKind)))),
           h('h2', null, rec.title || t('untitled')),
           waiting && h('p', { className: 'dc-caption' }, t(waiting === 'checking' ? 'dispatchChecking' : (waiting === 'git_read_unavailable' || modeReasons.has(waiting)) ? waiting : 'probe_failed')),
-          row.phase === 'needs-decision' ? h(DecisionReason, { reason: primaryReason, t }) : row.phase === 'failed' && primaryReason ? h('p', { className: 'dc-alert' }, primaryReason)
-            : !r && rec.reason && h('p', { className: 'dc-caption' }, rec.reason),
+          row.phase === 'needs-decision' && rec.attentionKind === 'major' ? h(DecisionReason, { reason: primaryReason, t })
+            : primaryReason && h('p', { className: 'dc-caption' }, primaryReason),
           !watcherHandover && (row.canRedispatch ? h('div', { className: 'dc-controls' },
             h(Button, { primary: true, disabled: disabled || controls.blocked, onClick: () => controls.redispatch(row),
               'aria-describedby': `chronos-redispatch-${row.revision}` }, t('redispatch')),
             h('small', { id: `chronos-redispatch-${row.revision}`, className: 'dc-caption' }, t('redispatchHint')))
-            : ['needs-decision', 'awaiting-approval', 'failed'].includes(row.phase) && !r?.canInstruct && h('p', { className: 'dc-caption' }, t('readOnlyDecision'))),
+            : rec.issueUrl && !r?.canInstruct && (row.phase === 'awaiting-approval' && rec.attentionKind !== 'blocked' || row.phase === 'needs-decision' && rec.attentionKind === 'major') && h('p', { className: 'dc-caption' }, t(row.phase === 'awaiting-approval' ? 'approvalRoute' : 'decisionRoute'))),
           !remoteOnly && r?.canDiff && h(DiffPreview, { row, t, repositories, disabled }),
           r?.canRemote && h(RemoteReview, { row, t, view: remote, disabled: disabled || controls.blocked,
             open: controls.openRemote, collapse: controls.collapse, returnLocal: controls.returnLocal }),
@@ -1036,7 +1037,7 @@ window.__ModuleLoader__.load({
       const test = status => t(status === 'failed' ? 'testFailed' : status)
       const merge = !!row.trigger
       const header = h('div', { className: 'dc-controls' }, h('h3', null, `${row.repo} #${row.number} · ${row.title}`),
-        h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(merge ? row.trigger : issuePhaseKey(row.phase, row.solverWait))))
+        h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(merge ? row.trigger : issuePhaseKey(row.phase, row.solverWait, row.attentionKind))))
       if (row.phase === 'queued' || row.phase === 'working') return h('li', { className: 'dc-card' }, header)
       return h('li', { className: 'dc-card' }, header,
         row.summary && h('p', null, row.summary), row.reasons?.length > 0 && h('ul', null, row.reasons.map((s, i) => h('li', { key: i }, s))),
@@ -1049,6 +1050,7 @@ window.__ModuleLoader__.load({
           merge && value('basis', row.trigger === 'auto' ? [t('trustedFix'), row.author].filter(Boolean).join(' · ') : `${t('approvedBy')} · ${row.source === 'gui' ? t('localOwner') : row.actor || t('unavailable')}`),
           merge && value('finalCommit', row.sha), merge && value('mergeTime', new Date(row.at).toLocaleString())),
         !merge && (row.phase === 'reconciling' || !row.hasCommits) && h('p', { className: 'dc-caption' }, t(row.phase === 'reconciling' ? 'mergeHeld' : 'noCommit')),
+        !merge && !row.canInstruct && !approvableCandidate(row) && ['major','policy'].includes(row.attentionKind) && row.issueUrl?.startsWith('https://') && h('p', null, t(row.phase === 'awaiting-approval' ? 'approvalRoute' : 'decisionRoute'), ' ', h('a', { className:'dc-link', href:row.issueUrl, target:'_blank', rel:'noopener noreferrer' }, t('viewIssue'), ' ↗')),
         !merge && approvableCandidate(row) && h('div', { className: 'dc-stack' }, h('p', null, t(row.approvalStage === 'publish' ? 'publishHint' : 'mergeHint')),
           h(Button, { disabled, primary: true, onClick: e => { if (!disabled && e?.nativeEvent?.isTrusted === true) approve() } }, t(row.approvalStage === 'publish' ? 'approvePublish' : 'approveMerge'))),
         !merge && row.canInstruct === true && !row.approvalStage && h(InstructionForm, { t, disabled, note, change, submit, discard: () => change('') }))
@@ -1090,8 +1092,8 @@ window.__ModuleLoader__.load({
       }, [busy, draft, blocked, run])
       const change = (row, note) => { if (!inflight.current && !blocked) { forget(row); setFeedback(''); setDraft(note ? { row, note } : null) } }
       const sameIssue = (a, b) => a && a.repo === b.repo && a.number === b.number
-      const group = key => h('section', { className: 'dc-stack' }, h('h2', null, `${t(key === 'active' ? 'phaseActive' : key)} · ${view[key].length}`),
-        view[key].length ? h('ul', { className: 'dc-list' }, view[key].map(row => h(ReviewCard, { key: `${row.repo}#${row.number}`, row, t,
+      const group = (key, rows = view[key]) => h(key === 'held' ? 'details' : 'section', { className: 'dc-stack' }, h(key === 'held' ? 'summary' : 'h2', null, `${t(key === 'active' ? 'phaseActive' : key === 'held' ? 'phaseHeld' : key)} · ${rows.length}`),
+        rows.length ? h('ul', { className: 'dc-list' }, rows.map(row => h(ReviewCard, { key: `${row.repo}#${row.number}`, row, t,
           note: sameIssue(draft?.row, row) ? draft.note : unsent[cardKey(row)] ?? '', change: note => change(row, note),
           approve: () => run({ row, approve: true }), submit: note => run({ row, note }), disabled: busy || blocked || (!!draft && !sameIssue(draft.row, row)) })))
           : h('p', { className: 'dc-caption' }, t(key === 'pending' ? 'noPending' : 'noMerged')))
@@ -1099,7 +1101,8 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dc-controls' }, h('h1', null, t('reviews')), h(Button, { disabled: busy || !!draft, onClick: () => run() }, t('refresh'))),
         h('p', { className: 'dc-caption' }, t('reviewIntro')), h('p', { role: blocked ? 'alert' : 'status' }, feedback ? t(feedback) : busy && !view ? t('loadingReviews') : ''),
         h(UnsentNotes, { t, notes: unsent, editable: new Set(view?.pending.filter(row => row.canInstruct).map(cardKey)) }),
-        !view ? null : !view.tracked ? h('p', null, t('untracked')) : h('div', { className: 'dc-stack' }, view.active.length > 0 && group('active'), group('pending'), group('merged'))))
+        !view ? null : !view.tracked ? h('p', null, t('untracked')) : h('div', { className: 'dc-stack' }, view.active.length > 0 && group('active'), group('pending', view.pending.filter(r => r.attentionKind === 'major')),
+          view.pending.some(r => r.attentionKind !== 'major') && group('held', view.pending.filter(r => r.attentionKind !== 'major')), group('merged'))))
     }
 
     function Panel({ t, repositories, openSession, sessionCatalog }) {

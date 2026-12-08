@@ -22,5 +22,6 @@ test('required CI binds GitHub App, check name and head; only definitive red is 
 test('policy-sensitive paths cannot be hidden by renames or nested directories',()=>{
   for(const path of ['.github/workflows/build.yml','src/auth/guard.ts','app/.env.local','infra/main.tf','scripts/release.js','foo/id_rsa','pkg/permissions.js'])assert.equal(sensitiveChange(path),true,path)
   for(const path of ['Jenkinsfile','.circleci/config.yml','azure-pipelines.yml','pipeline/custom']) assert.equal(sensitiveChange(path,['pipeline']),true,path)
+  for(const path of ['prisma/migrations/2026/schema.sql','db/migrate/001.rb','db/schema.rb','prisma/schema.prisma','contracts/widget.proto','api/openapi.yaml']) assert.equal(sensitiveChange(path),true,path)
   assert.equal(sensitiveChange('src/parser.js'),false)
 })

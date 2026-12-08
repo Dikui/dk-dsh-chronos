@@ -44,7 +44,7 @@ process.stdin.on('end', () => {
   mkdirSync(dirname(resultPath), { recursive: true })
   writeFileSync(resultPath, JSON.stringify({
     classification: 'bug', reproduced: true, reproduction: 'test x', fixed: true, testsPassed: true,
-    publicApiChanged: false, needsDecision: scenario === 'decide', decisionReason: scenario === 'decide' ? '方案 A 还是 B' : '',
+    publicApiChanged: scenario === 'decide', needsDecision: scenario === 'decide', decisionReason: scenario === 'decide' ? '方案 A 还是 B' : '',
     summary: `analysis for #${n}`,
   }))
   final()
