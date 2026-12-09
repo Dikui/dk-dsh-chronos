@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
         reviewSessionInUse: 'The original session already has a writer. Your instructions were not sent; your draft is kept. If DSH Desktop is holding it, copy your draft, quit and reopen DSH, then submit from this card without opening the interactive session.',
         sendInstructions: 'Send instructions', remoteClose: 'Hide remote changes', savedForCopy: 'Unsent feedback (copy it to the Chronos issue card)',
         remoteMergeUnknown: 'The merge outcome is unconfirmed. Check the issue before submitting anything else.', remoteEmpty: 'No remote changes are available to review.', remoteChanged: 'The review or the remote commits changed. View the current remote changes before deciding again.', remoteWorktree: 'The worktree conflicts with the remote commit. Resolve the local changes, then view the remote changes again.', remoteCheckFailed: 'Checks did not pass for this commit. No merge was approved. Review the remote changes to request a revision.', remoteReadFailed: 'Could not read the remote changes. Try viewing them again.',
-        decisionNote: 'Review instructions', lastReport: 'Previous run report', options: 'See the options', moreReasons: 'Other checks', partialReport: 'The report preview is truncated.', diffStale: 'The changes are no longer current. Refresh this issue.', diffFailed: 'Could not read the changes. Refresh the issue and try again.', viewDiff: 'View local changes', hideDiff: 'Hide changes', partialDiff: 'Showing the first 64 KiB.', noDiff: 'No changed lines.', waitingReason: 'Waiting reason',
+        decisionNote: 'Review instructions', lastReport: 'Previous run report', options: 'See the options', moreDetails: 'View details', moreReasons: 'Other checks', partialReport: 'The report preview is truncated.', diffStale: 'The changes are no longer current. Refresh this issue.', diffFailed: 'Could not read the changes. Refresh the issue and try again.', viewDiff: 'View local changes', hideDiff: 'Hide changes', partialDiff: 'Showing the first 64 KiB.', noDiff: 'No changed lines.', waitingReason: 'Waiting reason',
         discardNote: 'Leave this page and discard your unsent feedback?', noLocalDecision: 'No local decision is available for this record.',
         decisionStarting: 'The watcher is starting. Check again when it is ready.', decisionStopped: 'Monitoring is paused or stopped. Check the repository and watcher status.',
         decisionError: 'The watcher failed. Check its status before trying again.', decisionHandover: 'The previous watcher is finishing. Decisions will be checked again after handover.',
@@ -122,7 +122,7 @@ window.__ModuleLoader__.load({
         reviewSessionInUse: '原会话的写权正被占用，审批意见未发送，草稿已保留。如果是桌面端占用，先复制草稿，完全退出并重开 DSH，再直接从议题卡提交，不要先打开交互会话。',
         sendInstructions: '发送审批要求', remoteClose: '收起远端改动', savedForCopy: '未发送的意见（可复制到 Chronos 议题卡）',
         remoteMergeUnknown: '合入结果待核对。请先查看议题，不要重复提交要求。', remoteEmpty: '目前没有可审核的远端改动。', remoteChanged: '审核记录或远端提交已变化，请重新查看远端改动后再决定。', remoteWorktree: '本地工作树与远端提交冲突。请处理本地改动后重新查看远端改动。', remoteCheckFailed: '此提交未通过检查，未获准合入。可重新查看远端改动并要求继续修改。', remoteReadFailed: '未能读取远端改动，可重新查看。',
-        decisionNote: '审批要求', lastReport: '上一轮处理报告', options: '查看备选方案', moreReasons: '其他检查', partialReport: '这里只展示报告节选。', diffStale: '待审改动已变化，请刷新议题。', diffFailed: '未能读取待审改动，请刷新议题后重试。', viewDiff: '查看本地改动', hideDiff: '收起改动', partialDiff: '仅展示前 64 KiB。', noDiff: '没有更改的行。', waitingReason: '等待原因',
+        decisionNote: '审批要求', lastReport: '上一轮处理报告', options: '查看备选方案', moreDetails: '展开详情', moreReasons: '其他检查', partialReport: '这里只展示报告节选。', diffStale: '待审改动已变化，请刷新议题。', diffFailed: '未能读取待审改动，请刷新议题后重试。', viewDiff: '查看本地改动', hideDiff: '收起改动', partialDiff: '仅展示前 64 KiB。', noDiff: '没有更改的行。', waitingReason: '等待原因',
         discardNote: '离开此页并放弃尚未发送的意见？', noLocalDecision: '此记录当前没有可在本机执行的决定。',
         decisionStarting: '监听器正在启动，请在就绪后再查看。', decisionStopped: '仓库监听已暂停或停止，请检查仓库和监听器状态。',
         decisionError: '监听器运行出错，请先检查监听器状态。', decisionHandover: '正在等待上一轮监听器收尾；接手后会重新核对能否操作。',
@@ -656,13 +656,25 @@ window.__ModuleLoader__.load({
           fact('whyDecide', h(DecisionReason, { reason, t }))))
     }
 
-    // Fold explicit lettered alternatives, never invent options or rewrite the question.
+    function conciseText(value, max = 140) {
+      const normalized = String(value || '').replace(/\s+/gu, ' ').trim()
+      if (!normalized || normalized.length <= max) return normalized
+      const firstSentence = normalized.match(/^.*?(?:[。！？]|[.!?](?=\s|$))/u)?.[0]?.trim()
+      if (firstSentence && firstSentence.length >= 12 && firstSentence.length <= max) return firstSentence
+      return `${normalized.slice(0, Math.max(1, max - 1)).trimEnd()}…`
+    }
+
+    // Fold explicit lettered alternatives and long descriptions; always lead with a concise summary.
     function DecisionReason({ reason, t }) {
       const split = /(?:^|\s)(?=A[.、．]\s*)/.exec(reason)
       const choices = split && reason.slice(split.index).trim().split(/\s+(?=[B-Z][.、．]\s*)/)
       const hasChoices = choices?.length > 1 && split.index > 0
-      return h('div', null, h('p', null, hasChoices ? reason.slice(0, split.index).trim() : reason),
-        hasChoices && h('details', null, h('summary', null, t('options')), choices.map((s, i) => h('p', { key: i }, s))))
+      const stem = hasChoices ? reason.slice(0, split.index).trim() : reason
+      const summary = conciseText(stem, 140)
+      const clipped = summary !== stem || /[\r\n]/.test(stem)
+      return h('div', null, h('p', null, summary),
+        hasChoices ? h('details', null, h('summary', null, t('options')), clipped && h('p', { style: { whiteSpace: 'pre-wrap' } }, stem), choices.map((s, i) => h('p', { key: i }, s)))
+          : clipped && h('details', null, h('summary', null, t('moreDetails')), h('p', { style: { whiteSpace: 'pre-wrap' } }, reason)))
     }
 
     // A snapshot of this run, never a sequence of guessed past or future events.
@@ -847,7 +859,7 @@ window.__ModuleLoader__.load({
           ownerQueued && h('p', { className: 'dc-caption' }, t('ownerDispatchWait')),
           waiting && h('p', { className: 'dc-caption' }, t(waiting === 'checking' ? 'dispatchChecking' : (waiting === 'git_read_unavailable' || modeReasons.has(waiting)) ? waiting : 'probe_failed')),
           feature ? h(FunctionalChange, { row, kind: rec.attentionKind, waitingReason: primaryReason, t })
-            : !ownerQueued && primaryReason && h('p', { className: 'dc-caption' }, primaryReason),
+            : !ownerQueued && primaryReason && h('div', { className: 'dc-caption' }, h(DecisionReason, { reason: primaryReason, t })),
           !watcherHandover && (restart ? h('div', { className: 'dc-controls' },
             h(Button, { primary: true, disabled: disabled || (dispatch !== 'reset-rerun' && !!draft), onClick: () => controls.dispatch(row, dispatch),
               'aria-describedby': `chronos-${dispatch}-${row.revision}` }, t(restart.label)),
@@ -1297,10 +1309,10 @@ window.__ModuleLoader__.load({
         h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(merge ? row.trigger : issuePhaseKey(row.phase, row.solverWait, row.attentionKind))))
       const flow = h(WorkflowSummary, { summary: row.workflowSummary, readOnly: !!row.unavailableReason, t })
       if (row.phase === 'queued' || row.phase === 'working' || row.phase === 'done' && !merge) return h('li', { className: 'dc-card' }, header, flow,
-        row.phase === 'done' && row.summary && h('p', null, row.summary))
+        row.phase === 'done' && row.summary && h('p', null, conciseText(row.summary, 140)))
       const feature = !merge && isFeatureReview(row, row.attentionKind), decision = !merge && approvableCandidate(row), editable = !merge && editableNote(row)
       const reasons = Array.isArray(row.reasons) ? row.reasons.filter(recordedText) : []
-      const reasonList = reasons.length > 0 && h('ul', null, reasons.map((s, i) => h('li', { key: i }, s)))
+      const reasonList = reasons.length > 0 && h('ul', null, reasons.map((s, i) => h('li', { key: i }, conciseText(s, 140))))
       const facts = h('dl', null, value('target', row.branch ? `${row.branch} → ${row.target || '—'}` : row.target), value('agentTest', test(row.agentTest)),
           !row.workflowSummary && value('verification', [test(row.verification), row.testCommand, row.verification !== 'not-run' && row.verificationSha].filter(Boolean).join(' · ')),
           row.solverCiStatus === 'not-required' && value('remoteCi', t('ciNotRequired')),
@@ -1311,7 +1323,7 @@ window.__ModuleLoader__.load({
           merge && value('finalCommit', row.sha), merge && recordedTime(row.at) && value('mergeTime', new Date(row.at).toLocaleString()))
       return h('li', { className: 'dc-card' }, header, flow,
         feature && h(FunctionalChange, { row, kind: row.attentionKind, waitingReason: reasons[0], t }),
-        !feature && row.summary && h('p', null, row.summary), !feature && reasonList,
+        !feature && row.summary && h(DecisionReason, { reason: row.summary, t }), !feature && reasonList,
         !merge && (row.phase === 'reconciling' || !row.hasCommits) && h('p', { className: 'dc-caption' }, t(row.phase === 'reconciling' ? 'mergeHeld' : 'noCommit')),
         !merge && !editable && !decision && !canRetryFailed(row) && (feature || row.unavailableReason) && h(NoLocalDecision, { row, t }),
         !merge && canRetryFailed(row) && h('div', { className: 'dc-controls' },

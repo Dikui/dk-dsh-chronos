@@ -1293,3 +1293,12 @@ test('a broken or unsafe report falls back to plain text without losing the deci
     assert.equal(actual.summary,'plain report'); assert.deepEqual(actual.report,keep ? report : undefined)
   }
 })
+
+test('long multi-paragraph questions and reasons are summarized on the card and full details are folded', async () => {
+  const longReason = 'First concise sentence summarizing the decision. Second sentence adds extra background details that would clutter the card and goes well past one hundred forty characters so it should be folded away.'
+  const card = await issueCard({ ...solverReview, reasons: [longReason], functionalChange: { ...featureEvidence, reason: longReason } })
+  const visible = card.visible(), all = card.message()
+  assert.ok(visible.includes('First concise sentence summarizing the decision.'))
+  assert.ok(!visible.includes('clutter the card'))
+  assert.ok(all.includes('clutter the card'))
+})

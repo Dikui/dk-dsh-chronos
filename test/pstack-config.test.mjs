@@ -10,7 +10,8 @@ test('pstack has an explicit provider, bounded repair budget and app-bound requi
   assert.notEqual(config({}).solver, 'pstack')
   const repo = config(settings)
   assert.equal(repo.solver, 'pstack'); assert.equal(repo.solverMaxRepairs, 3); assert.deepEqual(repo.solverRequiredChecks, ['15368:unit'])
-  for (const patch of [{ solver:'fallback' }, {solverCommand:'issue-solver'}, {solverConfigFile:'lab.json'}, {solverMaxRepairs:4}, {solverMaxRepairs:-1}, {solverRequiredChecks:['unit']}, {solverRequiredChecks:['15368:unit','15368:unit']}, {solverChecks:[{id:'unit', argv:[' ']}]}]) assert.throws(() => config({...settings,...patch}))
+  assert.equal(config({...settings, solverMaxRepairs: 5}).solverMaxRepairs, 5)
+  for (const patch of [{ solver:'fallback' }, {solverCommand:'issue-solver'}, {solverConfigFile:'lab.json'}, {solverMaxRepairs:6}, {solverMaxRepairs:-1}, {solverRequiredChecks:['unit']}, {solverRequiredChecks:['15368:unit','15368:unit']}, {solverChecks:[{id:'unit', argv:[' ']}]}]) assert.throws(() => config({...settings,...patch}))
 })
 
 const benchmark = {id:'archive-open',argv:['/opt/bench/archive-open','fixture.json'],metrics:['cold_ms','sessions']}

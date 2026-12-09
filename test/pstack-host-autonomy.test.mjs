@@ -28,14 +28,14 @@ function fixture(t, respond, {workflowVersion='simple-v1', benchmarks, initial='
   const solverTask = {protocol:'issue-solver/v1',op:'start',runId:'fixture',task}
   const row = {solverTask}
   // Stand-in for one authenticated Host session; only the adapter can report reads/writes, not draft JSON.
-  const backend = createPstackHostBackend({async run({role,prompt,onSession,onExecution,onDraft,runCheck}) {
+  const backend = createPstackHostBackend({async run({role,prompt,onSession,onExecution,onDraft,runCheck,runTest}) {
     roles.push(role)
     const sessionRef = `session-00000000-0000-4000-8000-${String(roles.length).padStart(12,'0')}`
     onSession({role,sessionRef}); if (role==='writer') onExecution({sessionRef,confirmedModel:modelSelection})
     const paths = new Set(); let message = prompt
-    for(let turn=1;turn<=5;turn++) {
+    for(let turn=1;turn<=8;turn++) {
       const write = text => {writeFileSync(join(worktree,'result.txt'),text); paths.add('result.txt')}
-      const {value,inspected=true,readPaths=new Set(['result.txt'])} = await respond({role,turn,message,worktree,write,runCheck})
+      const {value,inspected=true,readPaths=new Set(['result.txt'])} = await respond({role,turn,message,worktree,write,runCheck,runTest})
       const answer = {sessionRef,text:typeof value==='string'?value:JSON.stringify(value),paths,inspected,readPaths}
       message = await onDraft?.(answer)
       if (!message) return answer
@@ -43,8 +43,8 @@ function fixture(t, respond, {workflowVersion='simple-v1', benchmarks, initial='
     }
     throw Error('unbounded feedback')
   }},Date.now)
-  return {row,roles,feedback,baseSha,worktree, async run() {
-    await backend.invoke(solverTask,{read:()=>row,write:patch=>Object.assign(row,patch),writable:true,workflowVersion,benchmarks})
+  return {row,roles,feedback,baseSha,worktree, async run(extra = {}) {
+    await backend.invoke(solverTask,{read:()=>row,write:patch=>Object.assign(row,patch),writable:true,workflowVersion,benchmarks,...extra})
     await backend.onIdle(); return row.solverHostSnapshot.result
   }}
 }
@@ -117,7 +117,7 @@ for (const [label, value, expected] of [
 ]) test(`an unresolved ${label} ends in a specific verification block, without redispatch`, async t => {
   const s=fixture(t,()=>({value})); const r=await s.run()
   assert.equal(r.code,'review_blocked'); assert.match(r.summary,expected); assert.equal(r.retryable,false)
-  assert.equal(s.feedback.length,2); assert.deepEqual(s.roles,['writer']); assert.equal(s.row.solverHostDecisionImpact,null)
+  assert.equal(s.feedback.length,5); assert.deepEqual(s.roles,['writer']); assert.equal(s.row.solverHostDecisionImpact,null)
   assert.equal(git(s.worktree,'rev-parse','HEAD'),s.baseSha)
 })
 
@@ -170,4 +170,36 @@ test('a native round without an execution deadline is not aborted by the timer',
   assert.equal(result.status,'no_change',JSON.stringify(result))
   assert.notEqual(result.code,'deadline')
   assert.deepEqual(s.roles,['writer'])
+})
+
+test('markdown-fenced JSON succeeds on the first turn without burning a correction attempt', async t => {
+  const s = fixture(t, ({write}) => {
+    write('fixed'); return {value: '```json\n' + JSON.stringify(candidate) + '\n```'}
+  })
+  const r = await s.run()
+  assert.equal(r.status, 'candidate_ready', JSON.stringify(r))
+  assert.deepEqual(s.feedback, [])
+})
+
+test('large diffs above 160 KiB still reach the reviewer instead of blocking prematurely', async t => {
+  const big = 'line '.repeat(40_000)
+  const s = fixture(t, ({role,write}) => {
+    if (role === 'reviewer') return {value: {status:'passed', detail:'Reviewed large diff.'}}
+    write(big); return {value: candidate}
+  }, {review:'solver'})
+  const r = await s.run()
+  assert.equal(r.status, 'candidate_ready', JSON.stringify(r))
+  assert.deepEqual(s.roles, ['writer', 'reviewer'])
+})
+
+test('simple-v1 provides runTest to run testCommand in an isolated temp copy without dirtying worktree', async t => {
+  const s = fixture(t, async ({write,runTest}) => {
+    assert.equal(typeof runTest, 'function')
+    assert.match(await runTest(), /^exit 1/)
+    write('pass')
+    assert.match(await runTest(), /^exit 0/)
+    return {value: candidate}
+  })
+  const r = await s.run({testCommand:'test "$(cat result.txt)" = pass'})
+  assert.equal(r.status, 'candidate_ready', JSON.stringify(r))
 })

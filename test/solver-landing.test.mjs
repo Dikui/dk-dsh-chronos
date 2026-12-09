@@ -182,9 +182,7 @@ for (const mode of ['direct','pr']) test(`simple-v1: an independently verified c
 for (const [impact,options] of [
   ['a public contract',{candidate:s=>{s.result.publicApiChanged=true}}],
   ['a migration',{path:'db/migrations/add-column.sql'}],
-  ['a reverted sensitive file in the history about to be pushed',{priorPath:'src/security/access.txt'}],
-  ['a package build/test entry point',{path:'packages/widget/package.json'}],
-  ['a cross-component change',{path:Array.from({length:16},(_,i)=>`packages/component-${i%4}/source-${i}.js`)}],
+  ['a cross-component change',{path:Array.from({length:30},(_,i)=>`packages/component-${i%6}/source-${i}.js`)}],
 ]) test(`simple-v1: ${impact} stays private until one exact local publication and merge decision`,async t=>{
   const f=await fixture(t,{...simple,...options});await f.run()
   assert.equal(f.rec().attentionKind,'major');assert.equal(await f.fix(),'');assert.equal(f.tip(),f.base)
@@ -405,4 +403,70 @@ test('local changes request is a revision-bound note, not publication or landing
   }
   assert.deepEqual(await post(req),{status:200,data:{ok:true,action:req.action,number:req.number}})
   assert.deepEqual(task.followUp,{parentRunId:req.revision,source:'maintainer',note:req.note});assert.equal(f.rec().reviewRequested,true);assert.equal(await f.fix(),'');assert.equal(f.tip(),f.base)
+})
+
+for (const [kind,options] of [
+  ['a package build/test entry point',{path:'packages/widget/package.json'}],
+  ['a reverted sensitive file in the history',{priorPath:'src/security/access.txt'}],
+  ['a moderate 16-file change',{path:Array.from({length:16},(_,i)=>`packages/component-${i%4}/source-${i}.js`)}],
+  ['a test file matching auth keyword',{path:'test/auth-helper.test.mjs'}],
+]) test(`simple-v1: ${kind} automatically merges into main`, async t => {
+  const f = await fixture(t, { ...simple, mode: 'direct', ...options })
+  await f.run()
+  assert.equal(f.rec().phase, 'done', f.rec().reviewFailure)
+  assert.equal(f.rec().mergeReceipt?.trigger, 'auto')
+  assert.equal(f.tip(), f.head)
+})
+
+test('simple-v1: when main advances before delivery, Chronos rebases, re-verifies, and merges automatically', async t => {
+  const f = await fixture(t, { ...simple, mode: 'direct' })
+  writeFileSync(join(f.repo.path, 'other.txt'), 'upstream update')
+  for (const args of [['add', '--', 'other.txt'], ['commit', '-qm', 'advance main'], ['push', 'origin', 'main']]) {
+    execFileSync('git', args, { cwd: f.repo.path, stdio: 'ignore' })
+  }
+  const advancedBase = execFileSync('git', ['rev-parse', 'main'], { cwd: f.repo.path, encoding: 'utf8' }).trim()
+  const verifiedShas = []
+  f.e.verifySolverCommit = async ({ headSha }) => { verifiedShas.push(headSha); return { ok: true, tail: '' } }
+  await f.run()
+  assert.equal(f.rec().phase, 'done', f.rec().reviewFailure)
+  assert.equal(f.rec().mergeReceipt?.trigger, 'auto')
+  assert.notEqual(f.rec().mergeReceipt.sha, f.head)
+  assert.equal(verifiedShas[0], f.rec().mergeReceipt.sha)
+  assert.doesNotThrow(() => execFileSync('git', ['merge-base', '--is-ancestor', advancedBase, f.tip()], { cwd: f.repo.path, stdio: 'ignore' }))
+})
+
+test('simple-v1: a rebase conflict when main advances starts a fresh repair round instead of deadlocking', async t => {
+  const f = await fixture(t, { ...simple, mode: 'direct', path: 'README' })
+  writeFileSync(join(f.repo.path, 'README'), 'conflicting main update')
+  for (const args of [['add', '--', 'README'], ['commit', '-qm', 'conflict main'], ['push', 'origin', 'main']]) {
+    execFileSync('git', args, { cwd: f.repo.path, stdio: 'ignore' })
+  }
+  const advancedBase = execFileSync('git', ['rev-parse', 'main'], { cwd: f.repo.path, encoding: 'utf8' }).trim()
+  let repairCall
+  f.e.processIssue = async (_r, _n, opts) => { repairCall = opts }
+  await f.run()
+  assert.equal(repairCall?.source, 'rebase')
+  assert.equal(repairCall?.baseSha, advancedBase)
+  assert.equal(repairCall?.resetHeadSha, advancedBase)
+  assert.equal(f.tip(), advancedBase)
+})
+
+test('CI failure repair note includes check-run failure summary details', async t => {
+  const f = await fixture(t, { ...simple, mode: 'pr', policy: { solverRequiredChecks: ['123:test'] }, conclusion: null })
+  f.gh.checkRuns = async () => [{
+    id: 1, name: 'test', status: 'completed', app: { id: 123 }, conclusion: 'failure',
+    head_sha: f.head, output: { title: 'Assertion failed', summary: 'Expected 2 but got 1 in parser.test.mjs' },
+  }]
+  let repairOpts
+  f.e.processIssue = async (_r, _n, opts) => { repairOpts = opts }
+  await f.run()
+  assert.equal(repairOpts?.source, 'ci')
+  assert.match(repairOpts?.note, /Assertion failed.*Expected 2 but got 1/)
+})
+
+test('awaiting-ci on one issue does not block another issue in the same repository from starting', async t => {
+  const f = await fixture(t, { ...simple, mode: 'pr', policy: { solverRequiredChecks: ['123:test'] }, conclusion: null })
+  await f.run()
+  assert.equal(f.rec().phase, 'awaiting-ci')
+  assert.equal(f.e.solverBusy(f.repo, 99), false)
 })

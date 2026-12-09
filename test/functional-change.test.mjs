@@ -91,5 +91,8 @@ test('review reasons describe platform holds and bound major questions, never Is
   delete rec.solverPublishHold; rec.review=null; rec.phase='needs-decision'; rec.attentionKind='major'; rec.solverHostDecisionImpact='public-contract'
   rec.solverSnapshot.result={status:'needs_input',question:'保留旧的日历格式吗？'}; rec.solverHostSnapshot=structuredClone(rec.solverSnapshot)
   assert.deepEqual(functionalChange(rec), {reason:'保留旧的日历格式吗？'})
+  const longQ = '是否需要保留旧版 CSV 与 JSON 导出格式的向后兼容字段？如果删除旧字段，现有第三方同步脚本和历史集成任务以及下游报表服务可能会直接解析失败并中断流水线；如果继续保留旧字段，则需要在每次批量导出和导入校验时维持双字段兼容输出，明显增加响应体积与维护成本。请问是否确认放弃旧字段？'
+  rec.solverSnapshot.result={status:'needs_input',question:longQ}; rec.solverHostSnapshot=structuredClone(rec.solverSnapshot)
+  assert.equal(functionalChange(rec).reason, '是否需要保留旧版 CSV 与 JSON 导出格式的向后兼容字段？')
   rec.solverHostDecisionImpact='unknown'; assert.deepEqual(functionalChange(rec), {})
 })

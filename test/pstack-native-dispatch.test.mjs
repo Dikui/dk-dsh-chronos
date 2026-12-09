@@ -799,3 +799,45 @@ test('a native round is dispatched without an execution deadline', async t => {
   assert.equal(task.deadlineMs,Number.MAX_SAFE_INTEGER)
   assert.notEqual(s.record().solverSnapshot?.result?.code,'deadline')
 })
+
+test('initial dispatch passes non-bot issue comments as task context and ignores bot markers', async t => {
+  const s = setup(t, async ({role,onSession,onExecution}) => {
+    await onSession({sessionRef,role}); await onExecution({sessionRef,confirmedModel:modelSelection})
+    return {sessionRef,text:JSON.stringify({status:'no_change',reason:'answered',summary:'Answered.',evidence:'Read comment context.'}),paths:new Set()}
+  })
+  s.github.userComment(1, 'reporter', 'Extra repro detail: happens when list is empty.')
+  s.github.addComment(repo, 1, `已收到议题\n\n${s.e.config.botMarker}`)
+  await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  const context = s.record().solverTask.task.issue.context
+  assert.match(context, /@reporter: Extra repro detail/)
+  assert.doesNotMatch(context, /已收到议题/)
+})
+
+test('a held candidate_ready or quarantined interrupted round can be reset-rerun without deadlocking', async t => {
+  const fresh = 'session-10000000-0000-4000-8000-000000000088'
+  let round = 0
+  const s = setup(t, async ({cwd,role,onSession,onExecution}) => {
+    const ref = role === 'reviewer' ? reviewerRef : ++round === 1 ? sessionRef : fresh
+    await onSession({sessionRef:ref, role})
+    if (role === 'reviewer') return {sessionRef:ref, text:'{"status":"passed","detail":"Reviewed"}'}
+    await onExecution({sessionRef:ref, confirmedModel:modelSelection})
+    if (round === 1) throw Error('interrupted')
+    writeFileSync(join(cwd,'source.txt'),'corrected')
+    return {sessionRef:ref, text:candidate, paths:new Set(['source.txt'])}
+  })
+  // Simulate an accepted run interrupted before finish, quarantined on restart.
+  s.e.pstackHostBackend.invoke = async (req, opts) => {
+    opts.write({solverHostSnapshot:{protocol:'issue-solver/v1',kind:'snapshot',runId:req.runId,revision:0,state:'accepted',baseSha:req.task.target.baseSha,startHeadSha:req.task.target.startHeadSha,execution:null}})
+    return opts.read().solverHostSnapshot
+  }
+  await s.cycle()
+  const quarantined = s.record()
+  s.state.putIssue(repo, 1, { phase: 'needs-decision', solverQuarantined: true })
+  const config = s.e.config, source = () => ({ config, watcher: { engine: s.e } })
+  const pageRow = buildIssuePage(source(), repo, 1, undefined, undefined, undefined, config).records[0]
+  assert.equal(pageRow.canResetRerun, true)
+  // Also verify held candidate_ready in needs-decision allows reset-rerun.
+  const snap = { protocol:'issue-solver/v1', kind:'snapshot', runId:quarantined.revision, revision:2, state:'finished', baseSha:quarantined.solverTask.task.target.baseSha, startHeadSha:quarantined.solverTask.task.target.startHeadSha, execution:{sessionRef,confirmedModel:modelSelection}, result:{status:'candidate_ready',summary:'Held',headSha:'a'.repeat(40),classification:'bug',reproduction:{status:'reproduced',detail:'x'},publicApiChanged:false,acceptanceEvidence:['ok'],checks:[],review:{status:'passed',reviewerRef,baseSha:quarantined.solverTask.task.target.baseSha,headSha:'a'.repeat(40),detail:'ok'}} }
+  s.state.putIssue(repo, 1, { solverQuarantined:false, solverSnapshot:snap, solverHostSnapshot:snap, solverHostFinishedAt:Date.now() })
+  assert.equal(buildIssuePage(source(), repo, 1, undefined, undefined, undefined, config).records[0].canResetRerun, true)
+})

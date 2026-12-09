@@ -98,7 +98,7 @@ test('native Helm Pstack writer starts in its standalone worktree and seals its 
   const fixture = await setup(t, async function* (request) {
     assert.equal(bound, true, 'never send the request before binding is persisted')
     assert.equal(request.reasoningEffort, 'low')
-    assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_list', 'chronos_patch', 'chronos_read', 'chronos_write'])
+    assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_delete', 'chronos_git', 'chronos_glob', 'chronos_grep', 'chronos_list', 'chronos_patch', 'chronos_read', 'chronos_write'])
     assert.match(JSON.stringify(request.messages), /Chronos task-session limits/)
     assert.match(JSON.stringify(request.messages), /No verified Pstack guide/)
     const calls = request.messages.filter(m => m.role === 'tool')
@@ -218,7 +218,7 @@ test('investigation cannot manufacture its own evidence by writing before readin
 test('authorized native Shell accepts typed edit paths and cannot run before evidence is read', {skip:!enabled}, async t=>{
   const calls=[]
   const {host,cwd,dangerous}=await setup(t,async function* (request) {
-    assert.deepEqual(request.tools.map(x=>x.name).sort(),['chronos_list','chronos_patch','chronos_read','chronos_shell','chronos_write'])
+    assert.deepEqual(request.tools.map(x=>x.name).sort(),['chronos_delete','chronos_git','chronos_glob','chronos_grep','chronos_list','chronos_patch','chronos_read','chronos_shell','chronos_write'])
     const steps=request.messages.filter(m=>m.role==='tool').length
     if (steps===0) yield toolCall('early','chronos_shell',{command:'too soon',editPaths:['main.txt']})
     else if (steps===1) yield toolCall('read','chronos_read',{path:'main.txt',startLine:1,lineCount:1})
@@ -250,7 +250,7 @@ test('native Pstack loads a trusted scoped guide from its declared resource base
     assert.match(messages, /Pick a fixture playbook/)
     assert.match(messages, /Running the fixture in DSH/)
     assert.match(messages, /Follow the installed Pstack workflow above within the Chronos task-session limits/)
-    assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_guide', 'chronos_list', 'chronos_read'])
+    assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_git', 'chronos_glob', 'chronos_grep', 'chronos_guide', 'chronos_list', 'chronos_read'])
     if (!request.messages.some(m => m.role === 'tool')) {
       yield toolCall('guide', 'chronos_guide', { path: 'lesson.md' })
       yield { type: 'finish', reason: { kind: 'tool-calls' } }
@@ -283,7 +283,7 @@ for (const [kind, prepare] of [
     const { host, cwd, repo } = await setup(t, async function* (request) {
       const messages = JSON.stringify(request.messages)
       assert.doesNotMatch(messages, /Pick a fixture playbook|Running the fixture in DSH|outside the guide/)
-      assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_list', 'chronos_read'])
+      assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_git', 'chronos_glob', 'chronos_grep', 'chronos_list', 'chronos_read'])
       yield { type: 'text-delta', index: 0, text: 'Review complete without guidance' }
       yield finish
     }, prepare)
@@ -297,7 +297,7 @@ for (const role of ['reviewer', 'writer']) {
   // Medium spec: constrained native task roles cannot execute a forged write grant.
   test(`native Pstack ${role} without write permission cannot change the worktree`, { skip: !enabled }, async t => {
     const { host, cwd } = await setup(t, async function* (request) {
-      assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_list', 'chronos_read'])
+      assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_git', 'chronos_glob', 'chronos_grep', 'chronos_list', 'chronos_read'])
       if (!request.messages.some(m => m.role === 'tool')) {
         yield toolCall('forged-write', 'chronos_write', { path: 'main.txt', text: 'unwanted' })
         yield { type: 'finish', reason: { kind: 'tool-calls' } }
@@ -374,7 +374,7 @@ test('a registered non-Pstack preset is mounted, persisted and receives only Chr
   let requests = 0
   const { ctx, host, cwd, repo, dangerous } = await setup(t, async function* (request) {
     requests++
-    assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_list', 'chronos_patch', 'chronos_read', 'chronos_write'])
+    assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_delete', 'chronos_git', 'chronos_glob', 'chronos_grep', 'chronos_list', 'chronos_patch', 'chronos_read', 'chronos_write'])
     assert.doesNotMatch(JSON.stringify(request.messages), /Running pstack in DSH/)
     yield { type: 'text-delta', index: 0, text: 'Custom task completed' }
     yield finish
