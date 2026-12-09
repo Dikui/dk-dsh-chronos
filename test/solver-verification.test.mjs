@@ -50,6 +50,25 @@ test('uses the specified commit rather than export rules, index or work files', 
   assert.equal(result.ok, true, result.tail)
 })
 
+const container={socket:process.env.CHRONOS_TEST_DOCKER_SOCKET,image:process.env.CHRONOS_TEST_DOCKER_IMAGE}
+test('container verification runs the frozen commit and keeps scratch edits private', {
+  skip: !(container.socket && container.image) && 'set CHRONOS_TEST_DOCKER_SOCKET and CHRONOS_TEST_DOCKER_IMAGE',
+}, async t => {
+  const {checkout,git,run}=await fixture(t)
+  await writeFile(join(checkout,'.gitattributes'),'check.txt export-ignore\n')
+  git('add','.gitattributes');git('commit','-qm','track attributes')
+  const headSha=git('rev-parse','HEAD')
+  await writeFile(join(checkout,'check.txt'),'indexed\n');git('add','check.txt')
+  await writeFile(join(checkout,'check.txt'),'working tree\n');await writeFile(join(checkout,'private.txt'),'untracked\n')
+  const options={headSha,container,timeoutMs:15000}
+  const command='test "$(/bin/cat check.txt)" = committed && test ! -e .git && test ! -e private.txt && ' +
+    'test -n "$DSH_HOME" && printf private > "$DSH_HOME/chronos-test" && printf changed > check.txt'
+  assert.deepEqual(await run(command,options),{ok:true,tail:''})
+  assert.equal(await readFile(join(checkout,'check.txt'),'utf8'),'working tree\n')
+  assert.equal((await run('exit 7',options)).code,'check_failed')
+  assert.equal((await run('chronos-command-does-not-exist',options)).code,undefined)
+})
+
 test('can execute a committed Node check without host package caches', { skip: !isolated }, async t => {
   const { checkout, git, run } = await fixture(t)
   await writeFile(join(checkout, 'verify.cjs'), "const fs = require('node:fs'); process.exitCode = fs.readFileSync('check.txt', 'utf8') === 'committed\\n' ? 0 : 1")

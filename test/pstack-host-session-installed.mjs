@@ -98,7 +98,7 @@ test('native Helm Pstack writer starts in its standalone worktree and seals its 
   const fixture = await setup(t, async function* (request) {
     assert.equal(bound, true, 'never send the request before binding is persisted')
     assert.equal(request.reasoningEffort, 'low')
-    assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_list', 'chronos_read', 'chronos_write'])
+    assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_list', 'chronos_patch', 'chronos_read', 'chronos_write'])
     assert.match(JSON.stringify(request.messages), /Chronos task-session limits/)
     assert.match(JSON.stringify(request.messages), /No verified Pstack guide/)
     const calls = request.messages.filter(m => m.role === 'tool')
@@ -213,6 +213,33 @@ test('investigation cannot manufacture its own evidence by writing before readin
   })
   const result=await host.run({cwd,modelSelection:model,role:'writer',prompt:'Inspect before changing anything',onSession(){},onExecution(){},onDraft(){}})
   assert.equal(result.inspected,true); assert.equal(result.paths.size,0); assert.equal(readFileSync(join(cwd,'main.txt'),'utf8'),'original')
+})
+
+test('authorized native Shell accepts typed edit paths and cannot run before evidence is read', {skip:!enabled}, async t=>{
+  const calls=[]
+  const {host,cwd,dangerous}=await setup(t,async function* (request) {
+    assert.deepEqual(request.tools.map(x=>x.name).sort(),['chronos_list','chronos_patch','chronos_read','chronos_shell','chronos_write'])
+    const steps=request.messages.filter(m=>m.role==='tool').length
+    if (steps===0) yield toolCall('early','chronos_shell',{command:'too soon',editPaths:['main.txt']})
+    else if (steps===1) yield toolCall('read','chronos_read',{path:'main.txt',startLine:1,lineCount:1})
+    else if (steps===2) {
+      assert.match(JSON.stringify(request.messages),/1: original/)
+      yield toolCall('edit','chronos_shell',{command:'fixture',editPaths:['main.txt']})
+    } else {
+      assert.match(JSON.stringify(request.messages),/verified fixture output/)
+      yield {type:'text-delta',index:0,text:'Checked source'}; yield finish; return
+    }
+    yield {type:'finish',reason:{kind:'tool-calls'}}
+  })
+  const output=await host.run({cwd,modelSelection:model,role:'writer',prompt:'Investigate the display',onSession(){},onExecution(){},onDraft(){},
+    runShell(command,paths,signal,observed) {
+      calls.push(command)
+      assert.deepEqual(paths,['main.txt']); assert.ok(!signal.aborted); assert.equal(observed.size,0)
+      return {text:'exit 0\nverified fixture output',paths}
+    },
+  })
+  assert.deepEqual(calls,['fixture']); assert.deepEqual(dangerous,[])
+  assert.deepEqual(output.paths,new Set(['main.txt']))
 })
 
 // Medium spec: a scoped bundled guide augments, but does not replace, the Chronos grant.
@@ -347,7 +374,7 @@ test('a registered non-Pstack preset is mounted, persisted and receives only Chr
   let requests = 0
   const { ctx, host, cwd, repo, dangerous } = await setup(t, async function* (request) {
     requests++
-    assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_list', 'chronos_read', 'chronos_write'])
+    assert.deepEqual(request.tools.map(tool => tool.name).sort(), ['chronos_list', 'chronos_patch', 'chronos_read', 'chronos_write'])
     assert.doesNotMatch(JSON.stringify(request.messages), /Running pstack in DSH/)
     yield { type: 'text-delta', index: 0, text: 'Custom task completed' }
     yield finish

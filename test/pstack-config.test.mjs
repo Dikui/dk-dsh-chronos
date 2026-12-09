@@ -35,6 +35,23 @@ test('benchmark grants pin only the new native workflow, not external or histori
   assert.equal(routePolicyPin(before,'host','simple-v1'),routePolicyPin(config({solverBenchmarks:[]}),'host','simple-v1'))
 })
 
+test('isolated execution is opt-in, local-only and pinned to the new native workflow', () => {
+  const runtime = {socket:'/run/chronos/docker.sock',image:`sha256:${'a'.repeat(64)}`}
+  const before = config({}), after = config({solverContainer:runtime})
+  assert.equal(before.solverContainer,undefined)
+  assert.deepEqual(after.solverContainer,runtime)
+  assert.notEqual(after.solverContainer,runtime)
+  for (const route of ['host','managed','repository']) assert.equal(routePolicyPin(before,route),routePolicyPin(after,route))
+  assert.notEqual(routePolicyPin(before,'host','simple-v1'),routePolicyPin(after,'host','simple-v1'))
+  const withCommand = config({solverContainer:{...runtime,testCommand:'npm test'}})
+  assert.equal(withCommand.solverContainer.testCommand,'npm test')
+  assert.notEqual(routePolicyPin(after,'host','simple-v1'),routePolicyPin(withCommand,'host','simple-v1'))
+  assert.equal(routePolicyPin(after,'host'),routePolicyPin(withCommand,'host'))
+  for (const patch of [{socket:'tcp://example.org:2375'},{socket:'/run/../tmp/docker.sock'},{image:'node:22'},{image:null},{mounts:['/']},{testCommand:''},{testCommand:null},{testCommand:'\0'},{testCommand:'x'.repeat(65537)}]) {
+    assert.throws(() => config({solverContainer:{...runtime,...patch}}),/solverContainer/)
+  }
+})
+
 // Per-repository CI [small/spec]: only a repository's explicit PR policy may waive remote checks.
 const localPR = {mergeMode:'pr', solverCiMode:'local-only'}
 test('local-only is opt-in per repository, with required CI everywhere else', () => {

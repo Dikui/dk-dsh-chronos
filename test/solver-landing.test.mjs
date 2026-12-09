@@ -192,6 +192,19 @@ for (const [impact,options] of [
   assert.equal(f.rec().mergeReceipt?.trigger,'manual');assert.equal(f.rec().mergeReceipt?.source,'gui');await assert.rejects(approve())
 })
 
+test('simple-v1: a container command is the receipt and decision gate, without falling back to the host command',async t=>{
+  const solverContainer={socket:'/run/chronos/docker.sock',image:`sha256:${'0'.repeat(64)}`,testCommand:'npm test'}
+  const f=await fixture(t,{...simple,path:'src/auth/session.js',policy:{...simple.policy,solverContainer,testCommand:''}})
+  const attempts=[]
+  f.e.verifySolverCommit=async args=>{attempts.push(args);return {ok:true,tail:''}}
+  await f.run()
+  assert.equal(solverApprovalStage(f.repo,f.rec(),f.e,f.rec().phase),'publish-merge');assert.equal(await f.fix(),'')
+  await f.approve({stage:'publish-merge'})
+  assert.equal(f.tip(),f.head,f.rec().reviewFailure);assert.equal(f.rec().mergeReceipt.verification.command,'npm test')
+  assert.deepEqual(attempts.map(({headSha,command,container})=>[headSha,command,container]),
+    [[f.head,'npm test',solverContainer],[f.head,'npm test',solverContainer]])
+})
+
 test('simple-v1: a failed independent check can only start a pinned fresh repair, not release this commit',async t=>{
   const f=await fixture(t,simple), attempts=[]
   f.e.verifySolverCommit=async()=>({ok:false,code:'check_failed',tail:'private log'})

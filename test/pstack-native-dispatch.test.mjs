@@ -149,6 +149,52 @@ test('Pstack opens native worktree sessions and hands the sealed candidate to in
   assert.equal(readFileSync(join(s.path, 'source.txt'), 'utf8'), 'initial')
 })
 
+test('owner can retry a sealed unpublished failure when only the new container setting changed',async t=>{
+  const configured={socket:'/var/run/docker-fixture.sock',image:`sha256:${'1'.repeat(64)}`,testCommand:'npm test'}
+  const freshSession='session-10000000-0000-4000-8000-000000000007'
+  let retried=false, verified
+  const s=setup(t,async ({role,cwd,prompt,runShell,onSession,onExecution})=>{
+    const ref=role==='reviewer'?reviewerRef:retried?freshSession:sessionRef
+    await onSession({role,sessionRef:ref})
+    if(role==='reviewer') {
+      assert.equal(runShell,undefined); assert.match(prompt,/\+corrected/)
+      return {sessionRef:ref,text:'{"status":"passed","detail":"Reviewed the new candidate"}'}
+    }
+    await onExecution({sessionRef:ref,confirmedModel:modelSelection})
+    if(!retried) {
+      assert.equal(runShell,undefined)
+      writeFileSync(join(cwd,'partial.txt'),'preserve these failed edits')
+      return {sessionRef:ref,text:'{"status":"blocked","summary":"Cannot complete on the old toolchain."}',paths:new Set(['partial.txt'])}
+    }
+    assert.equal(typeof runShell,'function'); assert.match(prompt,/Use chronos_shell/)
+    writeFileSync(join(cwd,'source.txt'),'corrected')
+    return {sessionRef:ref,text:candidate,paths:new Set(['source.txt'])}
+  },{mergeMode:'direct'})
+  s.e.verifySolverCommit=async args=>{ verified=args;return {ok:true,tail:''} }
+  await s.cycle();await s.e.pstackHostBackend.onIdle();await s.cycle()
+  const old=s.record(), repoCfg=s.e.config.repos[0], oldPolicy=old.solverPolicyPin
+  assert.equal(old.phase,'failed');assert.equal(old.solverSnapshot.result.code,'review_blocked')
+  repoCfg.solverContainer=configured
+  const saved=()=>structuredClone(s.e.config)
+  const action=createRepositoryIssueAction(()=>({config:s.e.config,watcher:{engine:s.e}}))
+  const request={action:'request-changes',repo,number:1,revision:old.revision,note:'Use the offline test environment'}
+  const changedToo=()=>{const copy=saved();copy.repos[0].testCommand='false';return copy}
+  await assert.rejects(action(request,changedToo),{status:409})
+  await assert.rejects(s.e.reviewAction(repoCfg,{action:'retry',number:1,revision:old.revision},'local'),{status:409})
+  retried=true
+  await action(request,saved)
+  await s.e.pstackHostBackend.onIdle();await s.cycle()
+  const row=s.record()
+  assert.deepEqual(s.calls,['writer','writer','reviewer'])
+  assert.equal(row.sessionId,freshSession);assert.equal(row.phase,'awaiting-approval');assert.ok(row.reviewRequested)
+  assert.deepEqual(row.solverHistory[0].snapshot,old.solverSnapshot)
+  assert.equal(row.solverHistory[0].policyPin,oldPolicy);assert.ok(row.solverHistory[0].stash?.sha)
+  assert.notEqual(row.solverPolicyPin,oldPolicy);assert.equal(row.solverPolicyPin,routePolicyPin(repoCfg,'host','simple-v1'))
+  assert.deepEqual(verified.container,configured);assert.equal(verified.headSha,row.solverSnapshot.result.headSha)
+  assert.equal(verified.command,'npm test');assert.equal(row.review.verification.command,'npm test')
+  assert.equal(git(s.remote,'rev-parse','main'),old.solverSnapshot.baseSha)
+})
+
 // Passive intake [medium/spec]: only newly bound native tasks override the obsolete downstream-review shortcut.
 test('new native work requests solver review without changing a historical task policy', async t => {
   for (const fresh of [true,false]) {
