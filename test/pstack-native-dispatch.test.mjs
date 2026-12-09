@@ -788,3 +788,14 @@ test('waiting issues recover after restart without rediscovery or launching a cl
   assert.deepEqual(records.map(r => [r.number, r.phase, r.dispatchWait]).sort((a,b) => a[0]-b[0]), [[1,'done',undefined],[2,'done',undefined]])
   assert.deepEqual(presets,['ready'])
 })
+
+test('a native round is dispatched without an execution deadline', async t => {
+  const s = setup(t, async ({role,onSession,onExecution}) => {
+    await onSession({sessionRef,role}); await onExecution({sessionRef,confirmedModel:modelSelection})
+    return {sessionRef,text:JSON.stringify({status:'no_change',reason:'answered',summary:'Existing behaviour matches.',evidence:'source.txt already satisfies the acceptance criterion.'}),paths:new Set()}
+  })
+  await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  const task = s.record().solverTask.task
+  assert.equal(task.deadlineMs,Number.MAX_SAFE_INTEGER)
+  assert.notEqual(s.record().solverSnapshot?.result?.code,'deadline')
+})

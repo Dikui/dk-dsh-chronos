@@ -160,3 +160,14 @@ test('a writer corrects an acceptance-count mismatch on its original worktree be
   assert.equal(result.status,'candidate_ready',JSON.stringify(result)); assert.deepEqual(result.acceptanceEvidence,candidate.acceptanceEvidence)
   assert.deepEqual(s.roles,['writer']); assert.match(s.feedback[0],/acceptanceEvidence.*2.*1/)
 })
+
+test('a native round without an execution deadline is not aborted by the timer', async t => {
+  // The wire deadline is the integer maximum, which overflows setTimeout. The
+  // backend must skip arming a timer instead of aborting the round at once.
+  const s = fixture(t, () => ({value:{status:'no_change',reason:'already_satisfied',summary:'Already correct',evidence:'Existing fixture expects the stored value.'}}),
+    {deadlineMs:Number.MAX_SAFE_INTEGER})
+  const result = await s.run()
+  assert.equal(result.status,'no_change',JSON.stringify(result))
+  assert.notEqual(result.code,'deadline')
+  assert.deepEqual(s.roles,['writer'])
+})
