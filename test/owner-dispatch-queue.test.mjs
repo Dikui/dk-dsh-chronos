@@ -38,7 +38,7 @@ async function setup(t, action, permissionMode = 'workspace-write') {
     calls.push({sessionRef, number, role})
     await onSession({sessionRef,role}); await onExecution({sessionRef,confirmedModel:modelSelection})
     if (number === 2) { entered.resolve(); await blocker.promise }
-    if (action === 'reset-rerun' && calls.length === 1) {
+    if (action !== 'redispatch' && calls.length === 1) {
       writeFileSync(join(cwd,'source.txt'),'unfinished changes')
       throw Error('fixture writer stopped after editing')
     }
@@ -54,7 +54,7 @@ async function setup(t, action, permissionMode = 'workspace-write') {
   const cycle = async () => { await e.pollAll(); await e.queue.onIdle() }
   const drain = async () => { await cycle(); await e.pstackHostBackend.onIdle(); await cycle() }
   const state = () => e.state.getIssue(repo,1), current = () => ({config:e.config,watcher:{engine:e},isSessionWorking:e.isSessionWorking})
-  if (action === 'reset-rerun') {
+  if (action !== 'redispatch') {
     await drain()
     assert.equal(state().phase,'failed')
   } else {
@@ -81,6 +81,8 @@ async function setup(t, action, permissionMode = 'workspace-write') {
 
 for (const action of ['redispatch','reset-rerun']) test(`${action} is acknowledged durably while a Host writer owns the repo, then executes once after restart`, { timeout:8000 }, async t => {
   const s = await setup(t,action)
+  // The reset is authorized under the first container policy, not a global upgrade of the old run.
+  if (action === 'reset-rerun') s.config.repos[0].solverContainer = firstContainer
   assert.equal(s.row()[action === 'redispatch' ? 'canRedispatch' : 'canResetRerun'],true)
   await s.busy()
   // Prove the request finishes without releasing the occupying Host writer.
@@ -103,13 +105,15 @@ for (const action of ['redispatch','reset-rerun']) test(`${action} is acknowledg
   assert.equal(run.phase,'done')
   assert.equal(run.solverTask.task.target.baseSha,latest)
   assert.equal(run.solverTask.task.target.startHeadSha,latest)
-  assert.equal(run.reviewRequested,true)
+  assert.equal(run.reviewRequested,action === 'redispatch')
   assert.equal(run.mergeIntent ?? null,null); assert.equal(run.solverDeliveryGrant ?? null,null)
   assert.equal(git(s.worktree,'ls-remote','--heads','origin','fix/issue-1'),'')
   if (action === 'reset-rerun') {
     assert.equal(run.solverTask.task.followUp.parentRunId,s.prior.revision)
     const [old] = run.solverHistory
     assert.equal(old.sessionId,s.prior.sessionId); assert.notEqual(run.sessionId,old.sessionId)
+    assert.deepEqual(old.task,s.prior.solverTask); assert.deepEqual(old.snapshot,s.prior.solverSnapshot)
+    assert.equal(old.policyPin,s.prior.solverPolicyPin); assert.notEqual(run.solverPolicyPin,old.policyPin)
     assert.equal(git(s.worktree,'show',`${old.stash.sha}:source.txt`),'unfinished changes')
   } else {
     assert.equal(run.attempt,1); assert.equal(run.solverTask.task.followUp,undefined)
@@ -166,6 +170,34 @@ for (const [action,scenario] of [
     assert.equal(s.state().solverStash ?? null,null)
     assert.equal(s.state().sessionId,s.prior.sessionId)
   } else assert.equal(existsSync(s.worktree),false)
+})
+
+const firstContainer = {socket:'/run/docker-fixture.sock',image:`sha256:${'1'.repeat(64)}`}
+
+for (const action of ['retry-failed','reset-rerun']) test(`${action} refuses a changed container after the operator request and before preserving or moving files`, async t => {
+  const s = await setup(t,action), cfg=s.config.repos[0]
+  cfg.solverContainer=firstContainer
+  if (action==='reset-rerun') git(s.worktree,'commit','-am','failed commit')
+  const tip=git(s.worktree,'rev-parse','HEAD')
+  writeFileSync(join(s.worktree,'pending.txt'),'not yet stashed')
+  await s.busy(); assert.equal((await s.submit()).queued,true)
+  assert.equal(s.row().queuedDispatchAction,action)
+  // During execution, both the watcher's live repo AND the saved repo switch image.
+  // Checking current settings against one another is not sufficient authorization.
+  const adapter=s.engine().git
+  const boundary=action==='retry-failed' ? 'stash' : 'remoteBase', operation=adapter[boundary].bind(adapter)
+  let changed=false
+  adapter[boundary]=async (dir,...args)=>{
+    if (dir===s.worktree) { changed=true; cfg.solverContainer={...firstContainer,image:`sha256:${'2'.repeat(64)}`} }
+    return operation(dir,...args)
+  }
+  s.release(); await s.drain(); await s.drain()
+  assert.equal(changed,true); assert.equal(s.state().revision,s.prior.revision)
+  assert.equal(s.state().queuedOwnerDispatch,null); assert.equal(s.state().solverStash??null,null)
+  assert.equal(git(s.worktree,'rev-parse','HEAD'),tip)
+  assert.equal(git(s.worktree,'for-each-ref','refs/chronos/preserved'), '')
+  assert.equal(readFileSync(join(s.worktree,'pending.txt'),'utf8'),'not yet stashed')
+  assert.equal(s.calls.filter(r=>r.number===1).length,1)
 })
 
 test('redispatch rechecks a hot change after a blocked fetch and before Git worktree add', async t => {

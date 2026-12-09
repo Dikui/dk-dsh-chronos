@@ -413,6 +413,17 @@ test('a blocked native run offers one revision-pinned reset without approval', a
   assert.match(card.message('status'),/Reset accepted/)
 })
 
+// Manual recovery: re-running a failed version is not a request to modify or approve a candidate.
+test('a manual retry sends only the failed revision even when a reset is also available', async () => {
+  const review = {phase:'failed',canRetryFailed:true,canRequestChanges:true,canInstruct:false,canRemote:false,canDiff:false,hasCommits:false,headSha:''}
+  const card = await issueCard(review, req => accepted(req), {}, (rec,page) => ({json:{repo:entry.repo,page,pageCount:1,records:[{...rec,canResetRerun:true}]}}))
+  assert.ok(card.button(card.t('resetRerun')))
+  await card.click(card.t('rerunFailed'))
+  assert.deepEqual(card.requests.slice(2), [{action:'retry-failed',...card.scope},{action:'issues',repo:entry.repo,page:1}])
+  const blocked = await issueCard({...review,canRetryFailed:undefined})
+  assert.equal(blocked.button(blocked.t('rerunFailed')),undefined)
+})
+
 test('an unconfirmed redispatch is not resent until the owner refreshes', async () => {
   const card = await issueCard({}, ({number}) => ({json:{ok:true,action:'instruction',number}}), {},
     (record,page) => redispatchPage(record,page,true))
@@ -870,7 +881,7 @@ test('the session review sends sealed feedback through its local scoped action, 
 test('a failed round offers an explicit rerun that stashes its leftovers first', async () => {
   const page = (record, n) => ({ json: { repo: entry.repo, page: n, pageCount: 1,
     records: [{ ...record, solverStash: { ref: 'stash@{0}', sha: 'a'.repeat(40) } }] } })
-  const card = await issueCard({ phase: 'failed', canRequestChanges: true, canInstruct: false, canRemote: false, canDiff: false, hasCommits: false, headSha: '' }, accepted, {}, page)
+  const card = await issueCard({ phase: 'failed', canRetryFailed: true, canRequestChanges: true, canInstruct: false, canRemote: false, canDiff: false, hasCommits: false, headSha: '' }, accepted, {}, page)
   const visible = card.visible()
   assert.match(visible, /Run this issue again/)
   assert.match(visible, /a{40}/)
@@ -878,8 +889,7 @@ test('a failed round offers an explicit rerun that stashes its leftovers first',
   const button = card.button(card.t('rerunFailed')); assert.ok(button && !button.disabled)
   button.onClick({ nativeEvent: { isTrusted: true } })
   const sent = card.requests.at(-1)
-  assert.equal(sent.action, 'request-changes'); assert.equal(sent.note, card.t('rerunFailedNote'))
-  assert.equal(sent.number, 3); assert.equal(sent.revision, card.scope.revision)
+  assert.deepEqual(sent, {action:'retry-failed', ...card.scope})
 })
 
 test('read-only waiting cards name pending CI and the backend input still needed', async () => {
@@ -890,6 +900,17 @@ test('read-only waiting cards name pending CI and the backend input still needed
   const nodes = await ui.render(m.components.get(slot), { reviews,t }), text = nodes.flatMap(n => n.props.children.flat(Infinity))
   for (const label of ['Waiting for CI', 'Backend needs input', 'Which format?']) assert.ok(text.includes(label), label)
   assert.deepEqual(m.requests.map(r => r.action), ['list']); assert.ok(!nodes.some(n => n.type === 'textarea'))
+})
+
+test('the workspace retry button sends a pinned retry without review instructions', async () => {
+  const ui = componentHost(), sessionId = 'workspace-one', scope = {repo:entry.repo,number:8,revision:'11111111-1111-4111-8111-111111111111'}
+  const row = {...scope,phase:'failed',attentionKind:'blocked',canRetryFailed:true,canInstruct:false,agentTest:'unknown',verification:'not-run',target:'main',title:'Failed run'}
+  const m = mount(p => p.action === 'list' ? {json:{tracked:true,active:[],pending:[row],merged:[]}} : accepted(p),true,ui.react)
+  const slot = 'sidebar.right.pane.tab', {reviews} = m.slots.get(slot).inject(sessionId), t = k => m.messages.en[k]
+  const render = () => ui.render(m.components.get(slot), {reviews,t}); const nodes = await render()
+  const button = nodes.find(n=>n.type==='button' && n.props.children.flat(Infinity).includes(t('rerunFailed')))
+  assert.ok(button && !button.props.disabled);button.props.onClick({});button.props.onClick({});await render()
+  assert.deepEqual(m.requests,[{action:'list',sessionId},{action:'retry-failed',...scope,sessionId},{action:'list',sessionId}])
 })
 
 test('the workspace review form keeps an unconfirmed draft, then shows only acceptance when explicitly resubmitted', async () => {
@@ -1145,15 +1166,15 @@ async function modePanel(respond, lang = 'en') {
 }
 
 // small/spec — only an unsaved Add form defaults to checked automatic delivery to main.
-test('new repositories default to direct delivery without changing saved branch or PR policies', async () => {
-  for (const [action,saved,initial] of [['Add repository','branch','direct'],['Edit settings','branch','branch'],['Edit settings','pr','pr']]) {
+test('new repositories propose an automatic PR to main without changing saved delivery policies', async () => {
+  for (const [action,saved,initial] of [['Add repository','branch','pr'],['Edit settings','branch','branch'],['Edit settings','direct','direct'],['Edit settings','pr','pr']]) {
     const panel = await modePanel(p => ({json:p.action === 'models' ? {routes:[],partial:false} : {...snapshot,repos:[{...entry,enabled:false,mergeMode:saved}]}}))
     await panel.click(action)
     const mode = panel.nodes().find(n => n.type === 'select' && ['branch','pr','direct'].includes(n.props.value))
     assert.equal(mode?.props.value,initial); assert.ok(panel.option('branch') && panel.option('pr') && panel.option('direct'))
     if (action === 'Add repository') {
       assert.ok(panel.nodes().some(n=>n.type==='input' && n.props.value==='main'))
-      assert.match(panel.text(),/starts paused/); assert.match(panel.text(),/local verification.*required checks/)
+      assert.match(panel.text(),/starts paused/); assert.match(panel.text(),/automatically opens and merges a pull request/i)
     }
     assert.ok(!panel.requests.some(r=>['add','edit','toggle'].includes(r.action)))
   }

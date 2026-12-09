@@ -37,20 +37,19 @@ window.__ModuleLoader__.load({
         redispatch: 'Dispatch again', redispatchHint: 'Starts work on this issue. If the repository is busy, the request queues. This does not approve a merge.',
         redispatching: 'Waiting for dispatch confirmation…', redispatchAccepted: 'Dispatch accepted. Check the issue status for progress.', redispatchQueued: 'Dispatch queued.',
         redispatchRefused: 'No new run was confirmed. Refresh to check the issue and its waiting reason before trying again.',
-        resetRerun: 'Reset and rerun', resetRerunHint: 'Start a new run from the latest target branch once this repository is free. If it is busy, the request queues. Previous session and edits are kept; nothing is approved or published.',
+        resetRerun: 'Reset and rerun', resetRerunHint: 'Start a new run from the latest target branch once this repository is free. If it is busy, the request queues. The previous session and edits are kept, and a local commit is preserved under refs/chronos/preserved/…; the new candidate follows the repository’s normal delivery rules.',
         resetRerunning: 'Waiting for reset confirmation…', resetRerunAccepted: 'Reset accepted. Check the issue status for progress.', resetRerunQueued: 'Reset and rerun queued.',
         ownerDispatchWait: 'Waiting for this repository to become free. Chronos will recheck this issue before starting.',
         queuedNotRefreshed: 'The list could not be refreshed. Refresh to check progress; do not submit again.', queuedOffList: 'See “In progress” for the latest status.',
-        baseAdvanced: 'The target branch has moved. Refresh and use Reset and rerun.',
+        baseAdvanced: 'The target branch has moved. Open the issue in the Chronos repository page and choose Reset and rerun.',
         retryBaseAdvanced: 'The target branch has moved. This run is bound to its original version; no worktree changes were made.',
         resetWorktreeChanged: 'The worktree cannot safely move to the latest target. Existing work was preserved. Check the local branch and remote fix branch before retrying.',
         retryGitUnavailable: 'Could not read the latest target branch. Check Git connectivity and then refresh.',
         resetRepoBusy: 'This repository is still processing another issue. Try again after it finishes.',
         instructionsSubmitting: 'Sending instructions…', changesSubmitting: 'Requesting a new run…', approvalSubmitting: 'Submitting approval…',
         leavePending: 'Leave while actions are pending? They may still take effect. Check the issue status before trying again.',
-        rerunFailed: 'Run this issue again', rerunFailedHint: 'Uncommitted work from the failed run is stashed first, so the next run starts clean.',
+        rerunFailed: 'Run this issue again', rerunFailedHint: 'Retry on the original base and keep unfinished edits in Git stash. The new candidate still follows repository review and delivery rules.',
         rerunFailedConfirm: 'Run this issue again? Uncommitted changes left by the failed run will be saved to git stash (recover them with "git stash list"), then a new run starts.',
-        rerunFailedNote: 'Fix the problems reported by the previous run, then submit a new candidate.',
         stashKept: 'Work left by the failed run is kept as {ref} (see git stash list).',
         title: 'Chronos', repositories: 'Repositories', intro: 'Routine fixes run automatically within repository policy. Only major decisions appear in the review queue.',
         add: 'Add repository', edit: 'Edit settings', pause: 'Pause', enable: 'Enable', remove: 'Remove', refresh: 'Refresh', cancel: 'Cancel', backToRepos: 'Back to repositories', save: 'Save changes',
@@ -81,10 +80,10 @@ window.__ModuleLoader__.load({
         loadingModels: 'Reading the Web model catalog…', noModels: 'No selectable models in the Web catalog.', modelsFailed: 'Could not read the Web model catalog.', partialModels: 'Some providers could not be listed.',
         staleModel: 'This selection is no longer in the Web catalog. Edit the model or effort before saving or enabling.', refreshModels: 'Refresh model catalog',
         branch: 'Branch · approval required', direct: 'Direct push', pr: 'Pull request',
-        branchHint: 'Push the fix branch and wait for approval before merging.', directHint: 'Routine changes to main are pushed after independent local verification and all required checks. Major changes need local approval.', prHint: 'Routine changes to main can merge through a pull request after verification, subject to branch rules.',
+        branchHint: 'Push the fix branch and wait for approval before merging.', directHint: 'Routine changes to main are pushed after independent local verification and all required checks. Major changes need local approval.', prHint: 'For routine changes, Chronos automatically opens and merges a pull request after independent verification and required checks. GitHub branch rules still apply.',
         addHint: 'A new repository starts paused.', editTitle: 'Edit {repo}', editHint: 'Wait for outstanding tasks to finish before changing these settings.',
         pauseTitle: 'Pause {repo}?', pauseHint: 'Stop picking up new work for this repository. Work already in progress may finish.',
-        enableTitle: 'Enable {repo}?', enableHint: 'Every new issue starts a local investigation. Configure the repository’s testCommand in plugin settings so Chronos can verify changes before delivery.',
+        enableTitle: 'Enable {repo}?', enableHint: 'Every new issue starts a local investigation. Set up independent verification first. For npm tests, run chronos-prepare-npm-container <repo> and save its solverContainer settings.',
         removeTitle: 'Remove {repo}?', removeHint: 'Remove this entry from the configuration, not the local checkout or GitHub repository. Work already in progress may finish.',
         failed: 'Could not load the repository list.', rejected: 'Could not save these settings.', localOnly: 'Use the local owner’s DSH window with remote access disabled to manage repositories.',
         stale: 'Settings changed elsewhere. Reload the list and review the latest version before trying again. Reloading discards this draft.',
@@ -134,20 +133,19 @@ window.__ModuleLoader__.load({
         redispatch: '重新派工', redispatchHint: '启动这个议题的处理；本仓库忙时，请求会排队。此操作不批准合入。',
         redispatching: '正在等待派工确认…', redispatchAccepted: '重新派工已受理，请查看议题状态。', redispatchQueued: '重新派工已排队。',
         redispatchRefused: '未能确认新一轮派工。请刷新并查看议题状态和等待原因，再决定是否重试。',
-        resetRerun: '重置并重跑', resetRerunHint: '本仓库忙时，请求会排队；执行时从最新目标分支开始新一轮，保留旧会话和改动，不会批准或发布任何内容。',
+        resetRerun: '重置并重跑', resetRerunHint: '本仓库忙时，请求会排队；执行时从最新目标分支开始新一轮，保留旧会话和改动（已有提交存入 refs/chronos/preserved/…）。新候选仍按仓库原有审核和交付规则处理。',
         resetRerunning: '正在等待重置确认…', resetRerunAccepted: '重置已受理，请查看议题进展。', resetRerunQueued: '重置重跑已排队。',
         ownerDispatchWait: '等待本仓库空闲。开始前 Chronos 会重新核对议题。',
         queuedNotRefreshed: '列表未能更新。请刷新查看进度，不要重复提交。', queuedOffList: '请在「进行中」查看最新状态。',
-        baseAdvanced: '目标分支已更新。请刷新后选择「重置并重跑」。',
+        baseAdvanced: '目标分支已更新。请在 Chronos 仓库页打开该议题，选择「重置并重跑」。',
         retryBaseAdvanced: '目标分支已更新。本轮仍绑定旧版本，未修改工作树。',
         resetWorktreeChanged: '工作树无法安全更新到最新目标，原有工作已保留。请核对本地工作树和远端修复分支。',
         retryGitUnavailable: '未能读取最新目标分支。请检查 Git 连接后刷新。',
         resetRepoBusy: '此仓库还有议题在执行，等它结束后再重跑。',
         instructionsSubmitting: '正在发送意见…', changesSubmitting: '正在请求新一轮处理…', approvalSubmitting: '正在提交批准…',
         leavePending: '仍有操作未返回。离开后操作仍可能生效，请先核对议题状态再决定是否重试。确定离开吗？',
-        rerunFailed: '重新执行此议题', rerunFailedHint: '会先暂存失败轮留下的未提交改动，再在干净的工作树上开始新一轮。',
+        rerunFailed: '重新执行此议题', rerunFailedHint: '在原基线上重试，未提交改动会先暂存。新候选仍按仓库原有审核和交付规则处理。',
         rerunFailedConfirm: '重新执行此议题？失败轮留下的未提交改动会先保存到 git stash（可用 "git stash list" 找回），然后开始新一轮。',
-        rerunFailedNote: '修复上一轮报告的问题后，重新提交候选。',
         stashKept: '失败轮留下的工作已暂存为 {ref}（见 git stash list）。',
         title: 'Chronos 议题自愈', repositories: '仓库', intro: '普通修复按仓库策略自动处理。只有需要你决定的重大改动才列入待审核。',
         add: '添加仓库', edit: '编辑配置', pause: '暂停', enable: '启用', remove: '移除', refresh: '刷新', cancel: '取消', backToRepos: '返回仓库列表', save: '保存更改',
@@ -178,10 +176,10 @@ window.__ModuleLoader__.load({
         loadingModels: '正在读取 Web 模型目录…', noModels: 'Web 目录中没有可选模型。', modelsFailed: '无法读取 Web 模型目录。', partialModels: '部分提供商的目录读取失败。',
         staleModel: '此选择已不在 Web 目录中。请在保存或启用前编辑模型或推理强度。', refreshModels: '刷新模型目录',
         branch: '推送分支 · 需审批', direct: '直接推送', pr: '拉取请求',
-        branchHint: '推送修复分支，等待审批后再合入。', directHint: '普通改动通过独立复验和仓库要求的检查后自动推送到 main；重大改动先在本机审核。', prHint: '普通改动通过验证后可通过 PR 自动合入 main；仍须满足分支保护规则。',
+        branchHint: '推送修复分支，等待审批后再合入。', directHint: '普通改动通过独立复验和仓库要求的检查后自动推送到 main；重大改动先在本机审核。', prHint: '普通改动由 Chronos 自动开 PR，独立复验和必需检查通过后自动合入，无需提报人点击同意。仍遵守 GitHub 分支保护规则。',
         addHint: '新仓库默认暂停。', editTitle: '编辑 {repo}', editHint: '请等尚未结束的任务完成后，再修改这些设置。',
         pauseTitle: '暂停 {repo}？', pauseHint: '停止接收此仓库的新任务。已开始的任务仍可能继续执行至完成。',
-        enableTitle: '启用 {repo}？', enableHint: '每个新议题都会启动本地调查。请在插件设置中为此仓库配置一次独立复验命令 testCommand，否则只调查、不交付。',
+        enableTitle: '启用 {repo}？', enableHint: '每个新议题都会启动本地调查。先配置独立复验。npm 项目请运行 chronos-prepare-npm-container <仓库路径>，把验证通过后输出的 solverContainer 保存到本仓库设置。',
         removeTitle: '移除 {repo}？', removeHint: '仅从配置中移除该条目，不会删除本地检出目录或 GitHub 仓库。已开始的任务仍可能继续执行至完成。',
         failed: '无法读取仓库列表。', rejected: '无法保存这些设置。', localOnly: '请在禁用远程访问后，通过本机所有者的 DSH 界面管理仓库。',
         stale: '仓库配置已在别处更改。请重新加载列表，核对最新配置后再操作。重新加载将放弃本次草稿。',
@@ -421,7 +419,7 @@ window.__ModuleLoader__.load({
 
     function httpError(action, status, data) {
       const err = Object.assign(new Error(typeof data?.error === 'string' ? data.error : ''), { status })
-      if ([409, 503].includes(status) && ['request-changes', 'reset-rerun'].includes(action)) {
+      if ([409, 503].includes(status) && ['request-changes', 'retry-failed', 'reset-rerun'].includes(action)) {
         const keys = status === 409
           ? { CHRONOS_BASE_ADVANCED: 'baseAdvanced', CHRONOS_RETRY_BASE_ADVANCED: 'retryBaseAdvanced', CHRONOS_RESET_WORKTREE_CHANGED: 'resetWorktreeChanged',
             CHRONOS_RESET_REPO_BUSY: 'resetRepoBusy', ...(action === 'reset-rerun' && { REMOTE_FIX_CONFLICT: 'resetWorktreeChanged' }) }
@@ -453,7 +451,7 @@ window.__ModuleLoader__.load({
         if (!acceptedInstruction(data, payload.number)) throw new Error('Invalid review response')
         return data
       }
-      if (['redispatch', 'reset-rerun'].includes(payload.action)) {
+      if (['redispatch', 'reset-rerun', 'retry-failed'].includes(payload.action)) {
         if (data?.ok !== true || data.action !== payload.action || data.number !== payload.number ||
             (data.queued !== undefined && typeof data.queued !== 'boolean')) throw new Error('Invalid dispatch response')
         return data
@@ -709,10 +707,11 @@ window.__ModuleLoader__.load({
       canResetRerun: rec.canResetRerun === true && ['needs-decision', 'failed'].includes(rec.phase) && !rec.review?.hasCommits && !rec.review?.approvalStage && attemptRevision.test(rec.revision) })
     const dispatchActions = {
       redispatch: { field: 'canRedispatch', label: 'redispatch', hint: 'redispatchHint', pending: 'redispatching', accepted: 'redispatchAccepted', queued: 'redispatchQueued' },
+      'retry-failed': { field: 'canRetryFailed', pending: 'changesSubmitting', accepted: 'changesSent', queued: 'changesQueued' },
       'reset-rerun': { field: 'canResetRerun', label: 'resetRerun', hint: 'resetRerunHint', pending: 'resetRerunning', accepted: 'resetRerunAccepted', queued: 'resetRerunQueued' },
     }
     const ownerDispatchQueued = rec => rec.phase === 'queued' &&
-      (rec.queuedDispatchAction === 'redispatch' || rec.queuedDispatchAction === 'reset-rerun')
+      Object.hasOwn(dispatchActions, rec.queuedDispatchAction)
     function reconcileRemote(current, records, repo) {
       if (!current) return null
       const rec = records.find(r => (r.repo ?? repo) === current.row.repo && r.number === current.row.number)
@@ -853,9 +852,9 @@ window.__ModuleLoader__.load({
             h(Button, { primary: true, disabled: disabled || (dispatch !== 'reset-rerun' && !!draft), onClick: () => controls.dispatch(row, dispatch),
               'aria-describedby': `chronos-${dispatch}-${row.revision}` }, t(restart.label)),
             h('small', { id: `chronos-${dispatch}-${row.revision}`, className: 'dc-caption' }, t(restart.hint)))
-            : !decision && !changesOnly && !r?.canInstruct && (feature || row.unavailableReason) && h(NoLocalDecision, { row, t })),
-          !watcherHandover && !row.canResetRerun && row.phase === 'failed' && changesOnly && h('div', { className: 'dc-controls' },
-            h(Button, { disabled: disabled || !!draft, onClick: () => controls.rerun(row),
+            : !decision && !changesOnly && !canRetryFailed(row) && !r?.canInstruct && (feature || row.unavailableReason) && h(NoLocalDecision, { row, t })),
+          !watcherHandover && canRetryFailed(row) && h('div', { className: 'dc-controls' },
+            h(Button, { disabled: disabled || !!draft, onClick: () => controls.dispatch(row, 'retry-failed'),
               'aria-describedby': `chronos-rerun-${row.revision}` }, t('rerunFailed')),
             h('small', { id: `chronos-rerun-${row.revision}`, className: 'dc-caption' }, t('rerunFailedHint'))),
           rec.solverStash && h('p', { className: 'dc-caption' }, t('stashKept', { ref: rec.solverStash.sha || rec.solverStash.ref })),
@@ -1071,7 +1070,7 @@ window.__ModuleLoader__.load({
             if (note !== undefined && !draftState.current[issueDraftKey(row)]) editDraft(row, note)
             if (row.canRemote && err.feedbackKey !== 'reviewSessionInUse' && (view || ['remoteFeedbackConflict', 'remoteChanged'].includes(err.feedbackKey))) remoteReview.invalidate(row)
             feedback(err.feedbackKey ?? (err.status === 403 ? 'localOnly' : err.status === 404 ? 'repoGone' : err.status === 409
-              ? ['redispatching', 'resetRerunning'].includes(action) ? 'redispatchRefused' : 'reviewStale' : 'reviewUncertain'), { alert: true, needsRefresh: true })
+              ? dispatch ? 'redispatchRefused' : 'reviewStale' : 'reviewUncertain'), { alert: true, needsRefresh: true })
           }
           return
         } finally {
@@ -1088,13 +1087,10 @@ window.__ModuleLoader__.load({
         void run(current, changesOnly ? 'changesSubmitting' : 'instructionsSubmitting', signal => changesOnly
           ? repositories.requestChanges(current, note, signal) : repositories.instruct(current, note, signal, view?.preview), changesOnly ? 'changesSent' : 'submitted', { note, view })
       }
-      const rerun = row => {
-        if (locked(cardKey(row)) || draftState.current[issueDraftKey(row)] || !window.confirm(t('rerunFailedConfirm'))) return
-        submit(row, t('rerunFailedNote'))
-      }
       const dispatch = (row, action) => {
         const current = currentDecision(row), restart = dispatchActions[action]
         if (!current?.[restart.field] || locked(cardKey(row)) || (action !== 'reset-rerun' && draftState.current[issueDraftKey(row)])) return
+        if (action === 'retry-failed' && (!canRetryFailed(current) || !window.confirm(t('rerunFailedConfirm')))) return
         void run(current, restart.pending, signal => repositories.dispatch(action, current, signal), restart.accepted, { dispatch: action })
       }
       const approve = row => {
@@ -1112,7 +1108,7 @@ window.__ModuleLoader__.load({
         data?.watcherWaitingForPrevious === true && h('p', { className: 'dc-status', role: 'status' }, t('watcherHandover')),
         data && h(IssueRecords, { records: data.records, repo, repositories, t, openSession: openSession && openOriginalSession,
           sessionOpening, sessionError, history, toggleHistory, watcherHandover: data.watcherWaitingForPrevious === true, filtered: !!group,
-          drafts, actions, discard: row => change(row, ''), submit, rerun, dispatch, approve, change, disabled: busy || !!error,
+          drafts, actions, discard: row => change(row, ''), submit, dispatch, approve, change, disabled: busy || !!error,
           remote, openRemote: remoteReview.open, collapse: remoteReview.collapse, returnLocal: remoteReview.returnLocal }),
         h(UnsentNotes, { t, notes: Object.fromEntries(Object.entries(drafts).map(([key, draft]) => [key, draft.note])),
           editable: new Set(data?.watcherWaitingForPrevious ? [] : rows.filter(row => !row.canResetRerun && editableNote(row)).map(issueDraftKey)),
@@ -1199,7 +1195,7 @@ window.__ModuleLoader__.load({
     function Editor({ view, t, busy, blocked, submit, cancel, feedback, repositories }) {
       const { action, row } = view
       const form = action === 'add' || action === 'edit'
-      const [fields, setFields] = useState(row ?? { repo: '', path: '', baseBranch: 'main', mergeMode: 'direct' })
+      const [fields, setFields] = useState(row ?? { repo: '', path: '', baseBranch: 'main', mergeMode: 'pr' })
       const needsModel = form || action === 'enable'
       const { catalog, failed, refresh } = useModelCatalog(repositories.models, needsModel)
       const selection = fields.modelSelection
@@ -1253,7 +1249,8 @@ window.__ModuleLoader__.load({
         && typeof row.target === 'string' && !!row.target.trim() && row.branch !== row.target
     }
     const boundIssue = row => typeof row?.repo === 'string' && !!row.repo && Number.isSafeInteger(row.number) && row.number > 0 && attemptRevision.test(row.revision)
-    const localReviewOnly = row => row.approvalStage != null || row.canRequestChanges === true
+    const localReviewOnly = row => row.approvalStage != null || row.canRequestChanges === true || row.canRetryFailed === true
+    const canRetryFailed = row => row?.canRetryFailed === true && boundIssue(row) && row.phase === 'failed' && row.canInstruct === false && !row.remoteCandidate && !row.approvalStage
     const pageApprovable = row => row.canDiff === true && approvableCandidate(row)
     const canRequestChanges = row => row.canRequestChanges === true && boundIssue(row) && row.canInstruct === false && !row.remoteCandidate
       && ['awaiting-approval', 'needs-decision', 'failed'].includes(row.phase)
@@ -1288,10 +1285,11 @@ window.__ModuleLoader__.load({
         return data
       }
       return { list: signal => post({ action: 'list' }, signal), instruct: (row, note, signal) => post(instruction(row, note), signal),
+        retryFailed: (row, signal) => post({action:'retry-failed', repo:row.repo, number:row.number, revision:row.revision}, signal),
         approve: async (row, signal) => post(approval(row), signal), requestChanges: async (row, note, signal) => post(changeRequest(row, note), signal) }
     }
 
-    function ReviewCard({ row, t, disabled, note, change, submit, approve }) {
+    function ReviewCard({ row, t, disabled, note, change, submit, approve, retry }) {
       const value = (label, text) => h('div', null, h('dt', null, t(label)), h('dd', null, text || t('unavailable')))
       const test = status => t(status === 'failed' ? 'testFailed' : status)
       const merge = !!row.trigger
@@ -1315,7 +1313,10 @@ window.__ModuleLoader__.load({
         feature && h(FunctionalChange, { row, kind: row.attentionKind, waitingReason: reasons[0], t }),
         !feature && row.summary && h('p', null, row.summary), !feature && reasonList,
         !merge && (row.phase === 'reconciling' || !row.hasCommits) && h('p', { className: 'dc-caption' }, t(row.phase === 'reconciling' ? 'mergeHeld' : 'noCommit')),
-        !merge && !editable && !decision && (feature || row.unavailableReason) && h(NoLocalDecision, { row, t }),
+        !merge && !editable && !decision && !canRetryFailed(row) && (feature || row.unavailableReason) && h(NoLocalDecision, { row, t }),
+        !merge && canRetryFailed(row) && h('div', { className: 'dc-controls' },
+          h(Button, { disabled: disabled || !!note, onClick: () => { if (!disabled && !note && window.confirm(t('rerunFailedConfirm'))) retry() } }, t('rerunFailed')),
+          h('small', { className: 'dc-caption' }, t('rerunFailedHint'))),
         decision && h(ApprovalDecision, { row, t, disabled: disabled || !!note, approve }),
         editable && h(InstructionForm, { t, disabled, changesOnly: canRequestChanges(row), needsAnswer: row.solverWait === 'needs-input', note, change, submit, discard: () => change('') }),
         merge && !row.workflowSummary ? facts : h('details', null, h('summary', null, t('technicalDetails')), facts,
@@ -1337,6 +1338,7 @@ window.__ModuleLoader__.load({
         try {
           if (intent) {
             if (intent.approve) await reviews.approve(intent.row, ctl.signal)
+            else if (intent.retry) queued = (await reviews.retryFailed(intent.row, ctl.signal))?.queued === true
             else if (canRequestChanges(intent.row)) queued = (await reviews.requestChanges(intent.row, intent.note, ctl.signal))?.queued === true
             else await reviews.instruct(intent.row, intent.note, ctl.signal)
             if (ctl.signal.aborted) return
@@ -1345,12 +1347,12 @@ window.__ModuleLoader__.load({
           const snapshot = await reviews.list(ctl.signal)
           if (!ctl.signal.aborted) {
             latest.current = snapshot; setView(snapshot); setBlocked(false)
-            if (intent) setFeedback(intent.approve ? 'approvalSent' : queued ? 'changesQueued' : canRequestChanges(intent.row) ? 'changesSent' : 'submitted'); else if (!silent) setFeedback('')
+            if (intent) setFeedback(intent.approve ? 'approvalSent' : queued ? 'changesQueued' : (intent.retry || canRequestChanges(intent.row)) ? 'changesSent' : 'submitted'); else if (!silent) setFeedback('')
           }
         } catch (err) {
           if (!ctl.signal.aborted) {
             latest.current = null
-            if (!accepted && intent && !intent.approve) { setUnsent(prev => ({ ...prev, [noteKey(intent.row)]: intent.note })); setDraft(null) }
+            if (!accepted && intent?.note !== undefined) { setUnsent(prev => ({ ...prev, [noteKey(intent.row)]: intent.note })); setDraft(null) }
             setBlocked(true)
             setFeedback(accepted ? 'acceptedNotRefreshed' : err.feedbackKey ?? (err.status === 403 ? 'localOnly' : err.status === 409 ? 'reviewStale' : intent ? 'reviewUncertain' : err.status === 503 ? 'reviewPaused' : 'reviewFailed'))
           }
@@ -1371,7 +1373,7 @@ window.__ModuleLoader__.load({
         h(key === 'held' ? 'summary' : 'h2', null, `${t(key === 'active' ? 'phaseActive' : key === 'held' ? 'phaseHeld' : key === 'completed' ? 'noChange' : key)} · ${rows.length}`),
         rows.length ? h('ul', { className: 'dc-list' }, rows.map(row => h(ReviewCard, { key: localBinding(row), row, t,
           note: sameIssue(draft?.row, row) ? draft.note : unsent[noteKey(row)] ?? '', change: note => change(row, note),
-          approve: () => run({ row, approve: true }), submit: note => run({ row, note }), disabled: busy || blocked || (!!draft && !sameIssue(draft.row, row)) })))
+          retry: () => run({ row, retry: true }), approve: () => run({ row, approve: true }), submit: note => run({ row, note }), disabled: busy || blocked || (!!draft && !sameIssue(draft.row, row)) })))
           : h('p', { className: 'dc-caption' }, t(key === 'pending' ? 'noPending' : 'noMerged')))
       return h('section', { className: 'dk-chronos', 'aria-label': t('reviews') }, h('style', null, css), h('div', { className: 'dc-stack', style: { padding: '1rem' } },
         h('div', { className: 'dc-controls' }, h('h1', null, t('reviews')), h(Button, { disabled: busy || !!draft, onClick: () => run() }, t('refresh'))),

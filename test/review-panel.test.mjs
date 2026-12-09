@@ -6,7 +6,7 @@ import { Readable } from 'node:stream'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { routePolicyPin } from '../lib/pstack-dispatch.js'
+import { newIssueBinding, routePolicyPin } from '../lib/pstack-dispatch.js'
 import { normalizeConfig } from '../lib/config.js'
 import { buildIssuePage } from '../lib/status.js'
 import { registerReviews } from '../lib/reviews.js'
@@ -173,6 +173,24 @@ test('a sealed solver question can be answered in the plugin without a candidate
   update({phase:'failed',solverSnapshot:{...snapshot,result:{status:'failed',retryable:false,code:'review_blocked'}}})
   assert.equal((await list()).canRequestChanges,undefined);assert.equal((await f.post(request)).status,409)
   update({solverQuarantined:true});assert.equal((await f.post(request)).status,409);assert.equal(f.calls.length,2)
+})
+
+// The workspace route, not just the client, must distinguish a retry from a review instruction.
+test('a workspace can retry only its own sealed failed revision, without a note or approval pins', async t => {
+  const f = fixture(t, { mergeMode:'pr', testCommand:'npm test' }), { engine } = f
+  engine.supportsPinnedSolverApproval = true; engine.pstackHostBackend = { hasActive:() => false }; engine.pstackHostSession = { status:async () => ({available:true}) }
+  const binding = await newIssueBinding(engine, f.repo), record = candidate(f, 'publish')
+  const snapshot = { ...record.solverSnapshot, result:{status:'failed',code:'session_unavailable',summary:'Session ended',retryable:false} }
+  f.add(1, {...record,...binding,phase:'failed',solverBinding:binding.solverEndpointPin,solverSnapshot:snapshot,solverHostSnapshot:snapshot,solverHostFinishedAt:1,solverPublishHold:null})
+  engine.state.putIssue(f.repo.repo,1,{review:null})
+  const req = {sessionId:'ordinary',action:'retry-failed',repo:f.repo.repo,number:1,revision}
+  assert.equal((await f.post({action:'list',sessionId:'ordinary'})).data.pending[0].canRetryFailed,true)
+  for (const [patch,status] of [[{sessionId:'other'},404],[{revision:'21111111-1111-4111-8111-111111111111'},409],[{note:'approve'},400],[{headSha,baseSha},400]]) {
+    assert.equal((await f.post({...req,...patch})).status,status)
+  }
+  assert.equal((await f.post(req, {origin:'http://foreign.invalid'})).status,403)
+  assert.equal((await f.post(req)).status,200)
+  assert.deepEqual(f.calls,[[f.repo.repo,{action:'retry-failed',number:1,revision},'local']])
 })
 
 test('a stale or uncertain Pstack decision cannot acquire merge, chat, or remote authority', async t => {

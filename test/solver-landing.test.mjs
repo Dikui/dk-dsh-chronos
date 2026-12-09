@@ -53,7 +53,10 @@ test('a verified ordinary direct fix automatically reaches main without an owner
   assert.deepEqual([f.tip(),f.rec().phase,f.rec().mergeReceipt?.trigger,f.rec().mergeReceipt?.method,f.gh.pulls.length],[f.head,'done','auto','direct',0])
 })
 test('a compatible fix touching an explicitly protected file explains why the owner is needed',async t=>{
-  const path='lib/preferences.js', f=await fixture(t,{path,policy:{solverSensitivePaths:[path]}});await f.run()
+  const path='lib/preferences.js', f=await fixture(t,{path,policy:{solverSensitivePaths:['lib']}});await f.run()
+  const page=buildIssuePage({config:f.e.config,watcher:{engine:f.e}},f.repo.repo,1)
+  assert.match(page.records[0].review.functionalChange.reason,/lib\/preferences\.js.*solverSensitivePaths.*「lib」/)
+  assert.ok(f.gh.botComments(42).length > 0 && f.gh.botComments(42).every(({body})=>!body.includes(path)), 'private candidate paths stay out of GitHub comments')
   assert.equal(f.tip(),f.base);assert.equal(await f.fix(),'');assert.equal(f.rec().review.guard,'repository-policy')
   assert.match(f.rec().reviewFailure,/仓库.*审核/);assert.doesNotMatch(f.rec().reviewFailure,/差异|代码/)
 })

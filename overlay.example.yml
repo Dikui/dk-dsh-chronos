@@ -12,12 +12,15 @@
       - repo: your-name/your-repo
         path: /Users/you/Project/your-repo
         baseBranch: main
-        mergeMode: direct        # direct | pr | branch
+        mergeMode: pr            # Chronos opens and merges the PR; never bypasses branch rules.
+        enabled: false           # Enable only after baseline verification succeeds.
         # Example only: choose IDs from the current DSH catalog.
         modelSelection:
           provider: qoder-local
           model: deepseek-v4-flash
           # reasoningEffort: max   # optional; only if listed for this route
-        # Configure once: a trusted check that can run offline in the read-only verification sandbox.
+        # For npm projects: run chronos-prepare-npm-container <repo> and paste the
+        # resulting solverContainer mapping here. Do not use another machine's socket or image ID.
+        # Without a container, configure a check compatible with the read-only sandbox.
         # Example for a project with a standalone Node verification entry point; replace it with your project's check.
         testCommand: node scripts/verify.mjs

@@ -170,6 +170,16 @@ test('the list carries watcher summaries while settings mutations return setting
   assert.equal('status' in editor, false, 'a settings mutation returns settings only')
 })
 
+test('a manual retry admits only the displayed revision and reads the saved repository policy', async () => {
+  const key = {action:'retry-failed',repo:addValue.repo,number:7,revision:'11111111-1111-4111-8111-111111111111'}
+  const calls = [], host = fixture({repos:[addValue]}, {apply:ctx=>registerManagement(ctx,null,null,(input,readSaved)=>{
+    assert.equal(readSaved().repos[0].repo,addValue.repo); calls.push(input); return {ok:true,number:7,action:input.action}
+  })})
+  assert.equal((await host.post(key)).status,200)
+  for (const extra of [{note:'change'}, {headSha:'a'.repeat(40)}, {approve:true}]) assert.equal((await host.post({...key,...extra})).status,400)
+  assert.deepEqual(calls,[key])
+})
+
 test('owner instructions preserve freeform text and optional preview pins', async () => {
   const calls = [], host = fixture({ repos: [addValue] }, { apply: ctx => registerManagement(ctx, () => null, null, (body, currentRepo) => {
     assert.equal(currentRepo().baseBranch, settings.baseBranch); calls.push(body)

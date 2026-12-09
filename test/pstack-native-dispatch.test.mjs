@@ -195,6 +195,85 @@ test('owner can retry a sealed unpublished failure when only the new container s
   assert.equal(git(s.remote,'rev-parse','main'),old.solverSnapshot.baseSha)
 })
 
+// Medium/regression: retry authorizes only a writer. A normal PR still needs a fresh
+// independent review, verification, and the forge's positive merge and remote receipts.
+test('a pure failed retry can deliver an ordinary PR under the saved policy',async t=>{
+  const fresh='session-10000000-0000-4000-8000-000000000009'
+  const s=setup(t,async ({role,cwd,onSession,onExecution,runShell})=>{
+    const ref=role==='reviewer' ? reviewerRef : s.calls.length===1 ? sessionRef : fresh
+    await onSession({role,sessionRef:ref})
+    if(role==='reviewer') return {sessionRef:ref,text:'{"status":"passed","detail":"Reviewed the candidate"}'}
+    await onExecution({sessionRef:ref,confirmedModel:modelSelection})
+    if(ref===sessionRef) throw Error('the first session stopped')
+    assert.equal(typeof runShell,'function')
+    writeFileSync(join(cwd,'source.txt'),'corrected')
+    return {sessionRef:ref,text:candidate,paths:new Set(['source.txt'])}
+  },{mergeMode:'pr',solverRequiredChecks:['42:unit']})
+  await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  const failed=s.record(), config=s.e.config, cfg=config.repos[0], saved=()=>structuredClone(config)
+  cfg.solverContainer={socket:'/run/fixture.sock',image:`sha256:${'1'.repeat(64)}`}
+  const source=()=>({config,watcher:{engine:s.e}}), act=createRepositoryIssueAction(source)
+  const row=()=>buildIssuePage(source(),repo,1,undefined,undefined,undefined,saved()).records[0]
+  const retry={action:'retry-failed',repo,number:1,revision:failed.revision}
+  assert.equal(row().review.canRetryFailed,true)
+  await assert.rejects(act(retry,saved,join(s.path,'other')),{status:409})
+  let green=false
+  s.e.verifySolverCommit=async({command,container})=>({ok:command===cfg.testCommand && container===cfg.solverContainer,tail:''})
+  s.github.checkRuns=async()=>green ? [{app:{id:42},name:'unit',head_sha:s.record().review.headSha,status:'completed',conclusion:'success'}] : []
+  // The synthetic forge performs a real two-parent merge in the temporary remote.
+  s.github.getPull=async(_,number)=>{
+    const p=s.github.pulls.find(p=>p.number===number), {headSha,baseSha}=s.record().review
+    return {...p,merged:!!p.mergedSha,merge_commit_sha:p.mergedSha,mergeable_state:'clean',mergeable:true,draft:false,
+      head:{ref:'fix/issue-1',sha:headSha,repo:{full_name:repo}},base:{ref:'main',sha:baseSha,repo:{full_name:repo}}}
+  }
+  s.github.mergePull=async(_,number,head)=>{
+    git(s.path,'fetch','origin','fix/issue-1'); git(s.path,'merge','--no-ff','--no-edit',head); git(s.path,'push','origin','main')
+    const sha=git(s.remote,'rev-parse','main'); s.github.pulls.find(p=>p.number===number).mergedSha=sha
+    return {merged:true,sha}
+  }
+  assert.deepEqual(await act(retry,saved,s.path),{ok:true,action:'retry-failed',number:1})
+  await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  const pending=s.record()
+  assert.notEqual(pending.revision,failed.revision); assert.equal(pending.sessionId,fresh)
+  assert.equal(pending.reviewRequested,false); assert.equal(pending.solverDeliveryGrant,null)
+  assert.equal(pending.phase,'awaiting-ci',pending.reviewFailure); assert.equal(s.github.pulls.length,1)
+  assert.equal(git(s.remote,'rev-parse','main'),failed.solverSnapshot.baseSha)
+  green=true; await s.cycle()
+  const receipt=s.record().mergeReceipt
+  assert.equal(receipt?.trigger,'auto',s.record().reviewFailure); assert.equal(receipt.method,'pr')
+  assert.equal(receipt.sha,git(s.remote,'rev-parse','main')); assert.deepEqual(s.calls,['writer','writer','reviewer'])
+})
+
+// Medium/spec: a saved container is the only permitted policy migration. Neither
+// status nor a forged POST may promote a different policy, active run, or old grant.
+test('failed dispatch rejects policy drift and unsealed or published rounds before writing',async t=>{
+  const s=setup(t,async()=>{throw Error('session stopped')},{mergeMode:'pr'})
+  await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  const old=s.record(), config=s.e.config, cfg=config.repos[0], saved=()=>structuredClone(config)
+  const container={socket:'/run/fixture.sock',image:`sha256:${'1'.repeat(64)}`}
+  cfg.solverContainer=container
+  const source=()=>({config,watcher:{engine:s.e}}), act=createRepositoryIssueAction(source)
+  async function denied(label,readSaved=saved) {
+    const row=buildIssuePage(source(),repo,1,undefined,undefined,undefined,readSaved()).records[0]
+    assert.ok(!row.canResetRerun && !row.review?.canRetryFailed,label)
+    for (const action of ['reset-rerun','retry-failed']) await assert.rejects(act({action,repo,number:1,revision:old.revision},readSaved),{status:409},label)
+    assert.equal(s.record().revision,old.revision); assert.equal(s.record().solverStash,null)
+  }
+  for (const patch of [{testCommand:'true'},{solverRequiredChecks:['1:other']},{permissionMode:'read-only'},
+    {solverBenchmarks:[{id:'another',argv:['/bin/pwd'],metrics:['items']}]},{mergeMode:'direct'}]) {
+    const previous={...cfg}; Object.assign(cfg,patch); await denied(Object.keys(patch)[0]); Object.assign(cfg,previous)
+  }
+  for (const patch of [{publishedSha:old.solverSnapshot.baseSha},{solverHostFinishedAt:null},{solverHostSnapshot:null},
+    {solverQuarantined:true},{solverPublishing:true},{solverDeliveryGrant:{stage:'publish-merge'}},
+    {solverPolicyPin:routePolicyPin({...cfg,solverContainer:{...container,image:`sha256:${'2'.repeat(64)}`}},'host','simple-v1')}]) {
+    s.state.putIssue(repo,1,patch); await denied(Object.keys(patch)[0]);
+    s.state.putIssue(repo,1,Object.fromEntries(Object.keys(patch).map(k=>[k,old[k]])))
+  }
+  await denied('saved image differs',()=>({...config,repos:[{...cfg,solverContainer:{...container,image:`sha256:${'3'.repeat(64)}`}}]}))
+  s.e.isOwnerDispatchSessionWorking=()=>true; await denied('live desktop writer')
+  await s.cycle(); assert.deepEqual(s.calls,['writer']); assert.equal(git(s.path,'for-each-ref','refs/chronos/preserved'),'')
+})
+
 // Passive intake [medium/spec]: only newly bound native tasks override the obsolete downstream-review shortcut.
 test('new native work requests solver review without changing a historical task policy', async t => {
   for (const fresh of [true,false]) {
@@ -373,7 +452,7 @@ test('the repository page can redispatch a pinned issue with no previous solver 
   await assert.rejects(act({...request,revision:s.record().revision},saved),{status:409})
 })
 
-// Regression: retry sees an advanced base after a sealed failed native session.
+// Medium/regression: installer #3/#4 shape — retry sees an advanced base after a sealed failed native session.
 test('an owner can reset a sealed failed run from the latest base without replaying its session, stash or approval', async t => {
   const freshSession = 'session-10000000-0000-4000-8000-000000000003'
   const s = setup(t, async ({cwd,role,onSession,onExecution,prompt}) => {
@@ -457,6 +536,62 @@ test('an owner can reset a sealed failed run from the latest base without replay
   assert.equal(git(worktree,'show',`${stash.sha}:source.txt`),'unfinished')
   assert.equal(restarted.reviewRequested,true)
   assert.equal(git(s.remote,'rev-parse','main'),latest)
+  assert.deepEqual(s.calls,['writer','writer','reviewer'])
+})
+
+// Regression: a failed round that already committed can still be rerun. Its own
+// tip is preserved under a private ref, so the explicit reset never discards work.
+test('a committed failed round reruns and keeps its tip under a private ref', async t => {
+  const freshSession = 'session-10000000-0000-4000-8000-000000000004'
+  const s = setup(t, async ({cwd,role,onSession,onExecution}) => {
+    const first = s.calls.length === 1, ref = first ? sessionRef : role === 'reviewer' ? reviewerRef : freshSession
+    await onSession({role,sessionRef:ref})
+    if (role === 'reviewer') return {sessionRef:ref,text:'{"status":"passed","detail":"Reviewed the change"}'}
+    await onExecution({sessionRef:ref,confirmedModel:modelSelection})
+    if (first) {
+      writeFileSync(join(cwd,'source.txt'),'unfinished')
+      throw Error('fixture: model session failed after editing')
+    }
+    assert.equal(readFileSync(join(cwd,'source.txt'),'utf8'),'new base')
+    writeFileSync(join(cwd,'source.txt'),'corrected')
+    return {sessionRef:ref,text:candidate,paths:new Set(['source.txt'])}
+  }, {mergeMode:'direct',solverRequiredChecks:['42:unit']})
+  s.e.verifySolverCommit = async () => ({ok:true,tail:''})
+  s.github.checkRuns = async () => [{app:{id:42},name:'unit',head_sha:s.record().solverSnapshot.result.headSha,status:'completed',conclusion:'success'}]
+  const config = s.e.config, cfg = config.repos[0], source = () => ({config,watcher:{engine:s.e}})
+  const act = createRepositoryIssueAction(source), saved = () => config, row = () => buildIssuePage(source(),repo,1,undefined,undefined,undefined,config).records[0]
+  await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  const failed = s.record(), {revision,worktree} = failed
+  assert.equal(failed.solverSnapshot.result.code,'session_unavailable')
+  git(worktree,'commit','-am','failed candidate')
+  const tip = git(worktree,'rev-parse','HEAD')
+  assert.notEqual(tip,failed.solverTask.task.target.startHeadSha)
+  writeFileSync(join(s.path,'source.txt'),'new base'); git(s.path,'commit','-am','advance main'); git(s.path,'push','origin','main')
+  const latest = git(s.remote,'rev-parse','main'), reset = {action:'reset-rerun',repo,number:1,revision}
+  cfg.solverContainer={socket:'/run/fixture.sock',image:`sha256:${'1'.repeat(64)}`}
+  assert.equal(row().canResetRerun,true)
+  writeFileSync(join(worktree,'scratch.txt'),'uncommitted follow-up')
+  // Simulate a crash after journaling/stashing but before the non-fast-forward checkout move.
+  const rewrite = s.e.git.rewriteIssueCheckout.bind(s.e.git)
+  s.e.git.rewriteIssueCheckout = async () => { throw Error('interrupted reset') }
+  await assert.rejects(act(reset,saved),{status:409})
+  s.e.git.rewriteIssueCheckout = rewrite
+  assert.equal(s.record().revision,revision); assert.equal(git(worktree,'rev-parse','HEAD'),tip)
+  assert.equal(row().canResetRerun,true)
+  assert.deepEqual(await act(reset,saved),{ok:true,action:'reset-rerun',number:1})
+  await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  const restarted = s.record()
+  assert.notEqual(restarted.revision,revision)
+  assert.equal(git(s.path,'rev-parse',`refs/chronos/preserved/fix/issue-1/${tip}`),tip)
+  const archive=restarted.solverHistory.at(-1)
+  assert.equal(archive.from,tip); assert.equal(archive.policyPin,failed.solverPolicyPin)
+  assert.deepEqual(archive.task,failed.solverTask); assert.deepEqual(archive.snapshot,failed.solverSnapshot)
+  assert.equal(git(s.path,'show',`${archive.stash.sha}^3:scratch.txt`),'uncommitted follow-up')
+  assert.equal(restarted.solverTask.task.target.startHeadSha,latest)
+  assert.equal(restarted.solverTask.task.target.baseSha,latest)
+  assert.equal(restarted.reviewRequested,false)
+  assert.equal(restarted.mergeReceipt?.trigger,'auto',restarted.reviewFailure)
+  assert.equal(git(s.remote,'rev-parse','main'),restarted.solverSnapshot.result.headSha)
   assert.deepEqual(s.calls,['writer','writer','reviewer'])
 })
 

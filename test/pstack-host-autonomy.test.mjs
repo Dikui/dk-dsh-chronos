@@ -55,6 +55,17 @@ test('a clarification on an empty issue leads to investigation on the same write
   assert.equal((await s.run()).status,'no_change'); assert.deepEqual(s.roles,['writer']); assert.match(s.feedback[0],/chronos_read/)
 })
 
+test('a failed full-file read leads to paged reads or a technical blocker, not a reporter question', async t => {
+  const s = fixture(t, ({turn,message}) => {
+    if (turn === 1) return {inspected:false,value:{status:'needs_input',summary:'Large source file',question:'Can you paste the rest?'}}
+    assert.match(message,/chronos_read.*startLine.*lineCount/)
+    return {value:{status:'blocked',detail:'Inspected the remaining lines. The referenced module is absent.'}}
+  })
+  const result = await s.run()
+  assert.equal(result.code,'review_blocked');assert.match(result.summary,/referenced module is absent/)
+  assert.deepEqual(s.roles,['writer']);assert.equal(s.row.solverHostDecisionImpact,null)
+})
+
 test('a failed frozen check can be repaired by the original writer; receipts bind only the corrected HEAD', {skip:process.platform!=='darwin'}, async t => {
   const s = fixture(t, ({turn,write,worktree}) => {
     if (turn===2) assert.equal(readFileSync(join(worktree,'result.txt'),'utf8'),'still wrong')

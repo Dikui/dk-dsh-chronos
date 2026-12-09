@@ -1,10 +1,13 @@
 {
   "name": "dk-dsh-chronos",
-  "version": "0.0.41",
+  "version": "0.0.42",
   "description": "DeepSeek Harness plugin: watch GitHub issues, reproduce and fix them in the local checkout, push verified fixes or wait for approval.",
   "license": "MIT",
   "type": "module",
   "main": "./lib/index.js",
+  "bin": {
+    "chronos-prepare-npm-container": "./bin/prepare-npm-container.mjs"
+  },
   "exports": {
     ".": "./lib/index.js",
     "./client": "./client.js",
