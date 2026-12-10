@@ -223,6 +223,20 @@ test('simple-v1: a maintainer-initiated public contract stays frozen after the m
   assert.equal(f.rec().mergeReceipt?.trigger,'auto');assert.equal(f.tip(),f.head)
 })
 
+for (const [impact,options] of [
+  ['a public contract',{candidate:s=>{s.result.publicApiChanged=true}}],
+  ['a cross-component change',{path:Array.from({length:30},(_,i)=>`packages/component-${i%6}/source-${i}.js`)}],
+]) test(`simple-v1: a pre-upgrade round without a frozen marker keeps ${impact} behind approval`,async t=>{
+  const f=await fixture(t,{...simple,author:'me',...options})
+  f.set({solverInitiatorMaintainer:undefined});f.repo.maintainers=['me']
+  assert.equal(f.rec().solverInitiatorMaintainer,undefined)
+  assert.equal(f.e.isMaintainer(f.repo,'me'),true,'a live list must not be enough')
+  await f.run()
+  assert.equal(f.rec().attentionKind,'major');assert.equal(await f.fix(),'');assert.equal(f.tip(),f.base)
+  await f.approve({stage:'publish-merge'});assert.equal(f.tip(),f.head,f.rec().reviewFailure)
+  assert.equal(f.rec().mergeReceipt?.trigger,'manual')
+})
+
 test('simple-v1: a container command is the receipt and decision gate, without falling back to the host command',async t=>{
   const solverContainer={socket:'/run/chronos/docker.sock',image:`sha256:${'0'.repeat(64)}`,testCommand:'npm test'}
   const f=await fixture(t,{...simple,path:'src/auth/session.js',policy:{...simple.policy,solverContainer,testCommand:''}})
