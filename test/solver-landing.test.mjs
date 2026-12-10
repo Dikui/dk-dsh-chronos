@@ -514,3 +514,48 @@ test('awaiting-ci on one issue does not block another issue in the same reposito
   assert.equal(f.rec().phase, 'awaiting-ci')
   assert.equal(f.e.solverBusy(f.repo, 99), false)
 })
+
+test('simple-v1: read-only network error during local approval preserves awaiting-approval for retry', async t => {
+  const f = await fixture(t, { ...simple, mode: 'pr', path: 'src/auth/session.js', policy: { solverRequiredChecks: ['123:test'] }, conclusion: null })
+  await f.run()
+  assert.equal(f.rec().phase, 'awaiting-approval')
+  assert.equal(f.rec().attentionKind, 'major')
+
+  const getIssue = f.gh.getIssue.bind(f.gh)
+  f.gh.getIssue = async () => { throw Object.assign(new Error('connect ETIMEDOUT'), { code: 'CHRONOS_GITHUB_NETWORK_UNAVAILABLE' }) }
+  await assert.rejects(f.approve({ stage: 'publish-merge' }), { status: 503, code: 'CHRONOS_DELIVERY_NETWORK_UNAVAILABLE' })
+  assert.equal(f.rec().phase, 'awaiting-approval')
+  assert.equal(f.rec().attentionKind, 'major')
+  assert.equal(f.rec().solverPublishing, null)
+
+  f.gh.getIssue = getIssue
+  await f.approve({ stage: 'publish-merge' })
+  assert.equal(f.rec().phase, 'awaiting-ci')
+  assert.equal(await f.fix(), f.head)
+  f.ci('success'); await f.poll()
+  assert.equal(f.rec().phase, 'done')
+  assert.equal(f.rec().mergeReceipt?.trigger, 'manual')
+})
+
+test('simple-v1: network failure during publishFix still prevents duplicate publication and explains network cause', async t => {
+  const f = await fixture(t, { ...simple, mode: 'pr', path: 'src/auth/session.js' })
+  let attempts = 0
+  f.e.publishFix = async () => { attempts++; throw Object.assign(new Error('ECONNRESET'), { code: 'ECONNRESET' }) }
+  await f.run()
+  await assert.rejects(f.approve({ stage: 'publish-merge' }), { status: 503, code: 'CHRONOS_DELIVERY_NETWORK_UNAVAILABLE' })
+  assert.equal(attempts, 1)
+  assert.equal(f.rec().phase, 'needs-decision')
+  assert.equal(f.rec().attentionKind, 'blocked')
+  assert.match(f.rec().reviewFailure, /连接 GitHub 或远端仓库失败（网络或代理异常）/)
+  await assert.rejects(f.approve({ stage: 'publish-merge' }))
+  assert.equal(attempts, 1)
+})
+
+test('simple-v1: automatic delivery network failure reports a network-specific blocked message', async t => {
+  const f = await fixture(t, { ...simple, mode: 'pr' })
+  f.e.git.remoteRefs = async () => { throw Object.assign(new Error('offline'), { code: 'CHRONOS_GIT_READ_UNAVAILABLE' }) }
+  await f.run()
+  assert.equal(f.rec().phase, 'needs-decision')
+  assert.equal(f.rec().attentionKind, 'blocked')
+  assert.match(f.rec().reviewFailure, /连接 GitHub 或远端仓库失败（网络或代理异常）/)
+})

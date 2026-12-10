@@ -1302,3 +1302,14 @@ test('long multi-paragraph questions and reasons are summarized on the card and 
   assert.ok(!visible.includes('clutter the card'))
   assert.ok(all.includes('clutter the card'))
 })
+
+test('approval failure due to 503 network error shows a retryable network message instead of generic uncertainty', async () => {
+  const card = await issueCard({
+    ...solverReview,
+    approvalStage: 'publish-merge',
+  }, () => ({ status: 503, json: { error: 'Network or proxy error.', code: 'CHRONOS_DELIVERY_NETWORK_UNAVAILABLE' } }))
+  const button = card.button(card.t('approvePublishMerge'))
+  assert.ok(button && !button.disabled)
+  button.onClick(trustedClick); await card.tick()
+  assert.match(card.message('alert'), /Could not reach GitHub or the Git remote due to a network or proxy error/)
+})

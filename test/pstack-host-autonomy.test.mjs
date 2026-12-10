@@ -203,3 +203,21 @@ test('simple-v1 provides runTest to run testCommand in an isolated temp copy wit
   const r = await s.run({testCommand:'test "$(cat result.txt)" = pass'})
   assert.equal(r.status, 'candidate_ready', JSON.stringify(r))
 })
+
+test('upstream network and DSH blocked failures seal safe stage diagnostics without altering wire failure code', async t => {
+  const reviewerNet = fixture(t, ({role, write}) => {
+    if (role === 'reviewer') throw Object.assign(new Error('502 acp-proxy <internal>'), { code: 'CHRONOS_HOST_UPSTREAM_NETWORK' })
+    write('fixed'); return {value: candidate}
+  }, {review: 'solver'})
+  const r1 = await reviewerNet.run()
+  assert.equal(r1.code, 'session_unavailable')
+  assert.deepEqual(reviewerNet.row.solverHostFailureDetail, { kind: 'upstream_network', stage: 'reviewer' })
+  assert.doesNotMatch(r1.summary, /internal|502/)
+
+  const writerBlocked = fixture(t, () => {
+    throw Object.assign(new Error('repeat-tool-reminder'), { code: 'CHRONOS_HOST_SESSION_BLOCKED' })
+  })
+  const r2 = await writerBlocked.run()
+  assert.equal(r2.code, 'session_unavailable')
+  assert.deepEqual(writerBlocked.row.solverHostFailureDetail, { kind: 'session_blocked', stage: 'writer' })
+})

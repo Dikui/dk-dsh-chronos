@@ -132,8 +132,23 @@ test('authentication, host-key and repository errors are not transient or eviden
   for (net.httpsError of ['fatal: Authentication failed', 'fatal: repository not found', 'fatal: bad pack data']) {
     await assert.rejects(probe, { code: 128 })
   }
-  net.httpsError = "fatal: unable to access 'https://github.com/sample/project.git/': Recv failure: Connection reset by peer"
-  await assert.rejects(probe, { code: 'CHRONOS_GIT_READ_UNAVAILABLE' })
+  for (net.httpsError of [
+    "fatal: unable to access 'https://github.com/sample/project.git/': Recv failure: Connection reset by peer",
+    "fatal: unable to access 'https://github.com/sample/project.git/': Proxy CONNECT aborted",
+    "fatal: unable to access 'https://github.com/sample/project.git/': OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to github.com:443",
+  ]) {
+    await assert.rejects(probe, { code: 'CHRONOS_GIT_READ_UNAVAILABLE' })
+  }
+})
+
+test('remoteRefs reads multiple refs over the verified HTTPS fallback and classifies disconnects', async t => {
+  const { repo, client, net, head } = await fixture(t)
+  await client.remoteIdentity(repo, 'origin', urls)
+  const out = await client.remoteRefs(repo, 'origin', ['refs/heads/fix/issue-1', 'refs/heads/main'])
+  assert.match(out, new RegExp(`${head}\\trefs/heads/fix/issue-1`))
+  assert.match(out, new RegExp(`${head}\\trefs/heads/main`))
+  net.httpsError = "fatal: unable to access 'https://github.com/sample/project.git/': Proxy CONNECT aborted"
+  await assert.rejects(client.remoteRefs(repo, 'origin', ['refs/heads/main']), { code: 'CHRONOS_GIT_READ_UNAVAILABLE' })
 })
 
 test('neither a push nor a missing fetch source uses an alternate write or stale base', async t => {

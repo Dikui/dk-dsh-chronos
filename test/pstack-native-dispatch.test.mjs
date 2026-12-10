@@ -844,6 +844,39 @@ test('initial dispatch passes non-bot issue comments as task context and ignores
   assert.doesNotMatch(context, /已收到议题/)
 })
 
+test('upstream network and blocked session diagnostics reach reviewFailure and GitHub comments safely', async t => {
+  const reviewerNet = setup(t, async ({cwd, role, onSession, onExecution}) => {
+    const ref = role === 'reviewer' ? reviewerRef : sessionRef
+    await onSession({sessionRef: ref, role})
+    if (role === 'reviewer') throw Object.assign(new Error('503 proxy <secret-host>'), {code: 'CHRONOS_HOST_UPSTREAM_NETWORK'})
+    await onExecution({sessionRef: ref, confirmedModel: modelSelection})
+    writeFileSync(join(cwd, 'source.txt'), 'fixed')
+    return {sessionRef: ref, text: candidate, paths: new Set(['source.txt'])}
+  })
+  await reviewerNet.cycle(); await reviewerNet.e.pstackHostBackend.onIdle(); await reviewerNet.cycle()
+  const rec1 = reviewerNet.record()
+  assert.equal(rec1.phase, 'failed')
+  assert.equal(rec1.solverSnapshot.result.code, 'session_unavailable')
+  assert.deepEqual(rec1.solverHostFailureDetail, {kind: 'upstream_network', stage: 'reviewer'})
+  assert.match(rec1.reviewFailure, /独立审查阶段遇到上游模型服务或代理网络异常/)
+  assert.doesNotMatch(rec1.reviewFailure, /secret-host/)
+  const comment1 = reviewerNet.github.botComments(1).at(-1).body
+  assert.match(comment1, /独立审查阶段遇到上游模型服务或代理网络异常/)
+  assert.doesNotMatch(comment1, /secret-host/)
+
+  const writerBlocked = setup(t, async ({role, onSession, onExecution}) => {
+    await onSession({sessionRef, role})
+    await onExecution({sessionRef, confirmedModel: modelSelection})
+    throw Object.assign(new Error('blocked by repeat reminder'), {code: 'CHRONOS_HOST_SESSION_BLOCKED'})
+  })
+  await writerBlocked.cycle(); await writerBlocked.e.pstackHostBackend.onIdle(); await writerBlocked.cycle()
+  const rec2 = writerBlocked.record()
+  assert.equal(rec2.phase, 'failed')
+  assert.deepEqual(rec2.solverHostFailureDetail, {kind: 'session_blocked', stage: 'writer'})
+  assert.match(rec2.reviewFailure, /任务执行阶段因会话受阻中止/)
+  assert.match(writerBlocked.github.botComments(1).at(-1).body, /任务执行阶段因会话受阻中止/)
+})
+
 test('a held candidate_ready or quarantined interrupted round can be reset-rerun without deadlocking', async t => {
   const fresh = 'session-10000000-0000-4000-8000-000000000088'
   let round = 0

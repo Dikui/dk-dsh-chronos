@@ -45,6 +45,7 @@ window.__ModuleLoader__.load({
         retryBaseAdvanced: 'The target branch has moved. This run is bound to its original version; no worktree changes were made.',
         resetWorktreeChanged: 'The worktree cannot safely move to the latest target. Existing work was preserved. Check the local branch and remote fix branch before retrying.',
         retryGitUnavailable: 'Could not read the latest target branch. Check Git connectivity and then refresh.',
+        deliveryNetworkUnavailable: 'Could not reach GitHub or the Git remote due to a network or proxy error. Try again shortly.',
         resetRepoBusy: 'This repository is still processing another issue. Try again after it finishes.',
         instructionsSubmitting: 'Sending instructions…', changesSubmitting: 'Requesting a new run…', approvalSubmitting: 'Submitting approval…',
         leavePending: 'Leave while actions are pending? They may still take effect. Check the issue status before trying again.',
@@ -141,6 +142,7 @@ window.__ModuleLoader__.load({
         retryBaseAdvanced: '目标分支已更新。本轮仍绑定旧版本，未修改工作树。',
         resetWorktreeChanged: '工作树无法安全更新到最新目标，原有工作已保留。请核对本地工作树和远端修复分支。',
         retryGitUnavailable: '未能读取最新目标分支。请检查 Git 连接后刷新。',
+        deliveryNetworkUnavailable: '连接 GitHub 或远端仓库失败（网络或代理异常），请稍后重试。',
         resetRepoBusy: '此仓库还有议题在执行，等它结束后再重跑。',
         instructionsSubmitting: '正在发送意见…', changesSubmitting: '正在请求新一轮处理…', approvalSubmitting: '正在提交批准…',
         leavePending: '仍有操作未返回。离开后操作仍可能生效，请先核对议题状态再决定是否重试。确定离开吗？',
@@ -425,6 +427,9 @@ window.__ModuleLoader__.load({
             CHRONOS_RESET_REPO_BUSY: 'resetRepoBusy', ...(action === 'reset-rerun' && { REMOTE_FIX_CONFLICT: 'resetWorktreeChanged' }) }
           : { CHRONOS_GIT_READ_UNAVAILABLE: 'retryGitUnavailable' }
         if (Object.hasOwn(keys, data?.code)) err.feedbackKey = keys[data.code]
+      }
+      if (status === 503 && ['approve-publish', 'approve-merge', 'approve-publish-merge'].includes(action) && data?.code === 'CHRONOS_DELIVERY_NETWORK_UNAVAILABLE') {
+        err.feedbackKey = 'deliveryNetworkUnavailable'
       }
       if (status === 409 && action === 'instruction' && data?.code === 'CHRONOS_SESSION_IN_USE') err.feedbackKey = 'reviewSessionInUse'
       if (status === 409 && ['remote-diff', 'instruction'].includes(action)) {

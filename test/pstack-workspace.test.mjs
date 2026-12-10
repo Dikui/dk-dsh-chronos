@@ -82,3 +82,30 @@ test('workspace supports glob, grep, git read-only, nested write, delete, safe d
   await assert.rejects(call('read', { path: 'nested/dir/file.txt' }), /not found/)
   assert.deepEqual(writes, ['nested/dir/file.txt', 'nested/dir/file.txt'])
 })
+
+test('workspace tools coerce string-encoded integer and boolean arguments and clarify invalid types', async t => {
+  const { execFileSync } = await import('node:child_process')
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'chronos-coerce-')))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  execFileSync('git', ['init', '-b', 'main'], { cwd, stdio: 'ignore' })
+  writeFileSync(join(cwd, 'sample.txt'), 'line 1\na.b literal\naxb regex-only\nALPHA\n')
+  writeFileSync(join(cwd, 'extra.txt'), 'two\n')
+  execFileSync('git', ['add', 'sample.txt', 'extra.txt'], { cwd, stdio: 'ignore' })
+  execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=fixture-noreply@users.noreply.github.com', 'commit', '-m', 'seed'], { cwd, stdio: 'ignore' })
+  const tools = new Map()
+  registerPstackWorkspaceTools({ tools: { register: tool => tools.set(tool.name, tool) } }, { cwd, role: 'writer' })
+  const call = (name, args) => tools.get(`chronos_${name}`).execute(args, { signal: new AbortController().signal })
+
+  assert.equal(await call('read', { path: 'sample.txt', startLine: '2', lineCount: '1' }), '2: a.b literal\nNext line: 3.')
+  await assert.rejects(call('read', { path: 'sample.txt', startLine: 'abc', lineCount: '1' }), /must be integers/)
+  await assert.rejects(call('read', { path: 'sample.txt', startLine: '1', lineCount: '1.5' }), /must be integers/)
+
+  const literal = await call('grep', { pattern: 'a.b', regex: 'false', caseSensitive: 'false', maxResults: '10' })
+  assert.match(literal, /sample\.txt:2: a\.b literal/)
+  assert.doesNotMatch(literal, /axb regex-only/)
+  assert.match(await call('grep', { pattern: 'alpha', regex: 'false', caseSensitive: 'false' }), /sample\.txt:4: ALPHA/)
+  await assert.rejects(call('grep', { pattern: 'a', regex: 'maybe' }), /must be booleans/)
+
+  assert.match(await call('glob', { pattern: '*.txt', maxResults: '1' }), /1 more matches omitted/)
+  assert.match(await call('git', { op: 'log', maxCount: '1' }), /seed/)
+})
