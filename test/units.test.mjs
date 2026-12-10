@@ -36,6 +36,14 @@ test('only a repository’s explicit model makes it eligible for dispatch', () =
   for (const repo of config.repos.slice(1)) { assert.equal(repo.enabled, false); assert.equal(repo.modelSelection, null) }
 })
 
+test('management access defaults to local and rejects unknown values', () => {
+  assert.equal(normalizeConfig({}).managementAccess, 'local')
+  assert.equal(normalizeConfig({ managementAccess: 'network' }).managementAccess, 'network')
+  for (const managementAccess of [null, false, 1, 'remote', 'Network', ' network']) {
+    assert.throws(() => normalizeConfig({ managementAccess }), /managementAccess/, String(managementAccess))
+  }
+})
+
 test('config: rejects bad repo entries', () => {
   assert.throws(() => normalizeConfig({ repos: [{ repo: 'nope', path: '/p' }] }), /owner\/name/)
   assert.throws(() => normalizeConfig({ repos: [{ repo: 'a/b' }] }), /path is required/)

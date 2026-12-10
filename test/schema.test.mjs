@@ -13,6 +13,15 @@ test('a repository without solverContainer validates and keeps the block absent'
   assert.deepEqual(repos.map(r => r.solverContainer), [undefined, undefined])
 })
 
+test('managementAccess defaults to local and accepts only the two documented values', () => {
+  assert.equal(Config({}).managementAccess, 'local')
+  assert.equal(Config({ managementAccess: 'local' }).managementAccess, 'local')
+  assert.equal(Config({ managementAccess: 'network' }).managementAccess, 'network')
+  for (const managementAccess of ['remote', 'Network', null, true]) {
+    assert.throws(() => Config({ managementAccess }), undefined, String(managementAccess))
+  }
+})
+
 test('solverContainer is validated only when it is present', () => {
   const container = { socket: '/run/chronos/docker.sock', image, testCommand: 'npm test' }
   assert.deepEqual(Repo({ ...base, solverContainer: container }).solverContainer, container)
