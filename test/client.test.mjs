@@ -1050,7 +1050,7 @@ test('An explicit repository change sends only its editable fields and displayed
   const revision = snapshot.revision
   for (const action of ['add', 'edit', 'enable', 'pause', 'remove']) assert.deepEqual(await api.save(action, original, revision), snapshot)
   assert.deepEqual(requests, [
-    { action: 'add', value: entry, revision }, { action: 'edit', repo, value: settings, revision },
+    { action: 'add', value: { ...entry, maintainers: [] }, revision }, { action: 'edit', repo, value: { ...settings, maintainers: [] }, revision },
     { action: 'toggle', repo, enabled: true, revision }, { action: 'toggle', repo, enabled: false, revision }, { action: 'remove', repo, revision },
   ])
 })

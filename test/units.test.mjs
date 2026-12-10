@@ -19,6 +19,7 @@ test('config: defaults and per-repo overrides', () => {
   assert.equal(c.worktreeRoot, '/s/worktrees')
   assert.equal(c.repos[0].mergeMode, 'direct')
   assert.equal(c.repos[0].baseBranch, 'main')
+  assert.deepEqual(c.repos[0].maintainers, [])
   assert.equal(c.repos[0].sessionProfile, 'headless')
   assert.equal(c.repos[1].sessionProfile, 'x')
   assert.equal(c.labels.needsDecision, 'chronos:needs-decision')

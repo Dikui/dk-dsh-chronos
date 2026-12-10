@@ -46,7 +46,7 @@
 
 冻结提交的独立复验明确失败时，在尚未发布、未批准且预算允许的情况下，Chronos 会基于失败版本开一轮修复。沙盒不可用、测试命令缺失、回执不明确或超出预算时停止，不会把再次批准当作验证。
 
-普通、已验证的改动自动合入，无需 Issue 作者进入信任名单。大型或敏感改动先留在本地；本机卡片「同意发布并合入」只对显示的候选和基线有效，所有检查仍须通过。Chronos 在 Issue 下回报状态，不接受命令。发布或合入的结果不确定时只核对远端，不重放写入。旧任务的批准不会自动扩大；升级也不重派已阻塞任务。会话失败由本机维护者选择是否重跑；如果 GitHub 上的问题实际已合入或关闭，历史失败记录本身不是重开或再次派工的理由。
+普通、已验证的改动自动合入，无需 Issue 作者进入信任名单。敏感改动先留在本地；外部提报人改公开契约或横跨多个组件时也先留在本地，仓库所有者（个人仓库）及 `maintainers` 名单中的发起人则不需要为这两类单独确认。本机卡片「同意发布并合入」只对显示的候选和基线有效，所有检查仍须通过。Chronos 在 Issue 下回报状态，不接受命令。发布或合入的结果不确定时只核对远端，不重放写入。旧任务的批准不会自动扩大；升级也不重派已阻塞任务。会话失败由本机维护者选择是否重跑；如果 GitHub 上的问题实际已合入或关闭，历史失败记录本身不是重开或再次派工的理由。
 
 没有给出延迟目标，不算转人工的理由。性能议题先测当前版本，默认保留现有行为，并用相同数据规模和缓存条件复测。确实绕不开公开契约、数据迁移或安全边界的决定时，写者和审查者都必须给出本会话实际读过的来源、观察结果、已尝试的兼容方案、失败原因及不可避免的影响。证据不足先在原会话返工，最多两次；仍无法验证则显示技术阻塞，不要求维护者猜一个指标。真实的取舍及调查报告仅在本机查看。
 
@@ -88,7 +88,7 @@ solverBenchmarks:
 
 ## Chronos 仓库配置（外部执行器及旧交付策略）
 
-示意为 PR 交付配置。首次试用建议把 `mergeMode` 设为 `branch`；验证完整后才显式选择 `pr` 或 `direct`。字段是管理员配置，不来自 Issue，也不通过普通仓库编辑表单修改。
+示意为 PR 交付配置。首次试用建议把 `mergeMode` 设为 `branch`；验证完整后才显式选择 `pr` 或 `direct`。字段是管理员配置，不来自 Issue；除仓库级 `maintainers` 名单可在管理页编辑外，其余字段不通过普通仓库编辑表单修改。
 
 ```yaml
 worktreeRoot: /srv/chronos-trees
@@ -106,6 +106,7 @@ repos:
     # 独立复验命令，在冻结提交的隔离快照中运行，不在持有 GitHub 凭据的宿主 shell 中执行。
     testCommand: '/usr/bin/grep -qx revised main.txt'
     mergeMode: pr
+    maintainers: ['co-maintainer'] # 个人仓库所有者自动包含；组织仓库必须显式列出
     solverRequiredChecks: ['15368:unit']
     solverMaxRepairs: 3
     solverSensitivePaths: ['scripts/custom-release', 'platform/iam'] # 额外保护的文件或目录前缀
@@ -113,9 +114,9 @@ repos:
 
 示例检查只演示最小 fixture，实际使用必须换成项目的验收测试。`solverCiMode` 默认为 `required`：必需 CI 每项是 `GitHub App 的数值 ID:精确 check-run 名称`，不是 PR 名或任意同名 commit status。`direct` 模式在独立复验和必需检查都通过、且未命中审核规则时，自动把候选提交推到目标分支（默认 `main`），不要求手动批准。必需检查列表为空并不等于检查通过：此时不会自动推主线，PR 即使有人工批准也不会合入。GitHub token 由 Chronos 管理，需要 Issue/PR/Contents 权限；查询检查还需读取 Checks 的权限。不要给执行器这枚 token，也不要授予绕过分支规则的权限。
 
-**不要求远端 CI 的仓库**可显式设 `mergeMode: pr`、`solverCiMode: local-only`、`solverRequiredChecks: []`。这只免除 Chronos 对 GitHub check-run 的要求，不会关闭 GitHub 工作流、改动分支保护，或将本地验证上报为 GitHub CI 通过。Chronos 仍对冻结提交独立执行 `testCommand`；自动合入仍需通过独立审查、可信作者、已复现且不改变公开契约，并且不涉及敏感变更。策略台账单独记录 `not-required`、`local-only` 和本轮 run/head/base。敏感路径仍先批准发布，再批准合入。GitHub 未算出可合入性时轮询同一 PR；明确阻止、草稿或冲突均不写入。GitHub 对 PR 的拒绝不会降级为直接推基线。API 只原子绑定 head，因此仍在合入前后核对实际 base、head 和合并内容。
+**不要求远端 CI 的仓库**可显式设 `mergeMode: pr`、`solverCiMode: local-only`、`solverRequiredChecks: []`。这只免除 Chronos 对 GitHub check-run 的要求，不会关闭 GitHub 工作流、改动分支保护，或将本地验证上报为 GitHub CI 通过。Chronos 仍对冻结提交独立执行 `testCommand`；自动合入仍需通过独立审查、已复现且不涉及敏感变更。公开契约和跨组件改动是否需人工确认，取决于议题入队时冻结的发起人身份：个人仓库所有者或 `maintainers` 名单中的发起人可直接自动走完，外部提报人仍需确认。策略台账单独记录 `not-required`、`local-only` 和本轮 run/head/base。敏感路径仍先批准发布，再批准合入。GitHub 未算出可合入性时轮询同一 PR；明确阻止、草稿或冲突均不写入。GitHub 对 PR 的拒绝不会降级为直接推基线。API 只原子绑定 head，因此仍在合入前后核对实际 base、head 和合并内容。
 
-配置按仓库封存：不配置或显式 `required` 保持旧行为及原策略指纹；切换模式不会放宽在途候选或历史无指纹记录。建议先完成旧任务再切换；若旧轮被策略不匹配拦住，请恢复原设置核对，勿手改账本。
+配置按仓库封存：不配置或显式 `required` 保持旧行为及原策略指纹；切换模式不会放宽在途候选或历史无指纹记录。升级前已入队或已封存、但没有发起人身份快照的轮次，按外部提报人处理：公开契约和跨组件改动仍需一次人工确认，不会回查当前维护者名单或仓库所有者。建议先完成旧任务再切换；若旧轮被策略不匹配拦住，请恢复原设置核对，勿手改账本。
 
 原生模式和独立 solver 都不要求 Issue 套用模板。优先读取显式的「验收标准 / Acceptance」，其次用仓库的 `solverAcceptance`，再读取「期望结果 / Expected behavior」等普通标题。可以用 Markdown、纯文本标题或 `期望结果：……` 写法。一行一个可检查结果；「计划 / Plan」和仓库 `solverPlan` 都可选。
 
