@@ -905,3 +905,63 @@ test('a held candidate_ready or quarantined interrupted round can be reset-rerun
   s.state.putIssue(repo, 1, { solverQuarantined:false, solverSnapshot:snap, solverHostSnapshot:snap, solverHostFinishedAt:Date.now() })
   assert.equal(buildIssuePage(source(), repo, 1, undefined, undefined, undefined, config).records[0].canResetRerun, true)
 })
+
+test('unpublished blocked candidate_ready round with review and solverPublishHold allows reset-rerun without bypassing published/granted guards', async t => {
+  const secondSession = 'session-10000000-0000-4000-8000-000000000089'
+  const secondReviewer = 'session-10000000-0000-4000-8000-000000000090'
+  let writerRound = 0, reviewerRound = 0
+  const s = setup(t, async ({cwd, role, onSession, onExecution}) => {
+    const ref = role === 'reviewer'
+      ? (++reviewerRound === 1 ? reviewerRef : secondReviewer)
+      : (++writerRound === 1 ? sessionRef : secondSession)
+    await onSession({sessionRef: ref, role})
+    if (role === 'reviewer') return {sessionRef: ref, text: '{"status":"passed","detail":"Reviewed"}'}
+    await onExecution({sessionRef: ref, confirmedModel: modelSelection})
+    writeFileSync(join(cwd, 'source.txt'), writerRound === 1 ? 'first' : 'second')
+    return {sessionRef: ref, text: candidate, paths: new Set(['source.txt'])}
+  }, {mergeMode: 'pr', solverSensitivePaths: ['source.txt']})
+  s.e.verifySolverCommit = async () => ({ok: true, tail: ''})
+  const config = s.e.config, source = () => ({config, watcher: {engine: s.e}}), saved = () => config
+  const act = createRepositoryIssueAction(source)
+  const row = () => buildIssuePage(source(), repo, 1, undefined, undefined, undefined, config).records[0]
+
+  await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  const held = s.record()
+  assert.equal(held.phase, 'awaiting-approval')
+  assert.equal(held.solverPublishHold, held.revision)
+  const oldHead = held.review.headSha
+
+  // Simulate delivery downgrade into needs-decision (blocked) while still unpublished.
+  s.state.putIssue(repo, 1, {phase: 'needs-decision', attentionKind: 'blocked', reviewFailure: '无法确认候选或交付状态', reasons: ['无法确认候选或交付状态']})
+  const blocked = s.record()
+  writeFileSync(join(s.path, 'other.txt'), 'upstream'); git(s.path, 'add', 'other.txt'); git(s.path, 'commit', '-m', 'advance main'); git(s.path, 'push', 'origin', 'main')
+  const latest = git(s.remote, 'rev-parse', 'main')
+
+  assert.equal(row().canResetRerun, true)
+  await assert.rejects(act({action: 'request-changes', repo, number: 1, revision: blocked.revision, note: 'Update'}, saved), {status: 409, code: 'CHRONOS_BASE_ADVANCED'})
+
+  const reset = {action: 'reset-rerun', repo, number: 1, revision: blocked.revision}
+  for (const patch of [
+    {review: {...blocked.review, publishedSha: oldHead}},
+    {review: {...blocked.review, prNumber: 9}},
+    {review: {...blocked.review, remoteCandidate: true}},
+    {solverPublishGrant: blocked.revision},
+    {solverDeliveryGrant: {stage: 'publish-merge'}},
+    {phase: 'awaiting-approval'},
+  ]) {
+    s.state.putIssue(repo, 1, patch)
+    assert.ok(!row().canResetRerun, JSON.stringify(Object.keys(patch)))
+    await assert.rejects(act(reset, saved), {status: 409})
+    s.state.putIssue(repo, 1, Object.fromEntries(Object.keys(patch).map(k => [k, blocked[k]])))
+  }
+
+  assert.deepEqual(await act(reset, saved), {ok: true, action: 'reset-rerun', number: 1})
+  await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  const restarted = s.record()
+  assert.notEqual(restarted.revision, blocked.revision)
+  assert.equal(restarted.solverTask.task.target.baseSha, latest)
+  assert.equal(restarted.solverHistory.at(-1).review.headSha, oldHead)
+  assert.equal(git(s.path, 'rev-parse', `refs/chronos/preserved/fix/issue-1/${oldHead}`), oldHead)
+  assert.equal(restarted.phase, 'awaiting-approval')
+  assert.equal(restarted.solverPublishHold, restarted.revision)
+})

@@ -721,7 +721,7 @@ window.__ModuleLoader__.load({
     const cardKey = row => `${row.repo}#${row.number}`
     const issueRow = (rec, repo) => ({ ...rec.review, workflowSummary: rec.workflowSummary, unavailableReason: rec.review?.unavailableReason ?? rec.unavailableReason, solverWait: rec.solverWait, solverCiStatus: rec.solverCiStatus, repo: rec.repo ?? repo, number: rec.number, revision: rec.revision, phase: rec.review?.phase ?? rec.phase,
       canRedispatch: rec.canRedispatch === true && rec.phase === 'needs-decision' && !rec.review && !rec.sessionId && attemptRevision.test(rec.revision),
-      canResetRerun: rec.canResetRerun === true && ['needs-decision', 'failed'].includes(rec.phase) && !rec.review?.hasCommits && !rec.review?.approvalStage && attemptRevision.test(rec.revision) })
+      canResetRerun: rec.canResetRerun === true && ['needs-decision', 'failed'].includes(rec.phase) && !rec.review?.remoteCandidate && !rec.review?.approvalStage && attemptRevision.test(rec.revision) })
     const dispatchActions = {
       redispatch: { field: 'canRedispatch', label: 'redispatch', hint: 'redispatchHint', pending: 'redispatching', accepted: 'redispatchAccepted', queued: 'redispatchQueued' },
       'retry-failed': { field: 'canRetryFailed', pending: 'changesSubmitting', accepted: 'changesSent', queued: 'changesQueued' },

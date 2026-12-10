@@ -1313,3 +1313,28 @@ test('approval failure due to 503 network error shows a retryable network messag
   button.onClick(trustedClick); await card.tick()
   assert.match(card.message('alert'), /Could not reach GitHub or the Git remote due to a network or proxy error/)
 })
+
+test('a blocked candidate with an unpublished local commit shows Reset and rerun instead of deadlocking on Request changes', async () => {
+  let started = false
+  const card = await issueCard({
+    phase: 'needs-decision', hasCommits: true, headSha: pins.headSha, baseSha: pins.baseSha,
+    canRequestChanges: true, canInstruct: false, canRemote: true, canDiff: true,
+  }, request => { started = true; return accepted(request) }, {}, (record, page) => ({
+    json: { repo: entry.repo, page, pageCount: 1, records: started ? [] : [{ ...record, attentionKind: 'blocked', canResetRerun: true }] },
+  }))
+  const button = card.button(card.t('resetRerun'))
+  assert.ok(button && !button.disabled)
+  assert.equal(card.field(), undefined)
+  button.onClick({}); await card.render()
+  assert.deepEqual(card.requests.slice(2), [{ action: 'reset-rerun', ...card.scope }, { action: 'issues', repo: entry.repo, page: 1 }])
+  assert.match(card.message('status'), /Reset accepted/)
+
+  for (const blockedBy of [{ remoteCandidate: true }, { approvalStage: 'publish-merge' }]) {
+    const denied = await issueCard({
+      ...solverReview, phase: 'needs-decision', hasCommits: true, approvalStage: undefined, ...blockedBy,
+    }, undefined, {}, (record, page) => ({
+      json: { repo: entry.repo, page, pageCount: 1, records: [{ ...record, canResetRerun: true }] },
+    }))
+    assert.equal(denied.button(denied.t('resetRerun')), undefined)
+  }
+})
