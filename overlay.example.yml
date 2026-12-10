@@ -13,6 +13,8 @@
         path: /Users/you/Project/your-repo
         baseBranch: main
         mergeMode: pr            # Chronos opens and merges the PR; never bypasses branch rules.
+        maintainers: []          # Extra GitHub logins for public-contract/cross-component auto-delivery.
+                                 # A user-owned repository's owner is included automatically; an organization must be listed.
         enabled: false           # Enable only after baseline verification succeeds.
         # Example only: choose IDs from the current DSH catalog.
         modelSelection:

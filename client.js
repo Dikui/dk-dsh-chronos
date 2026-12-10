@@ -71,7 +71,7 @@ window.__ModuleLoader__.load({
         modeInherited: 'No global mode saved; Standard applies to new issues until you save one.', dispatchWaiting: 'Waiting to start', dispatchChecking: 'Checking whether the execution mode is ready…',
         loading: 'Loading repositories…', saving: 'Saving changes…', saved: 'Repository settings saved.', retry: 'Reload list',
         empty: 'No repositories configured', emptyHint: 'Add a repository that already has a local checkout. It will stay paused until you enable it.',
-        enabled: 'Enabled', paused: 'Paused', repo: 'GitHub repository (owner/name)', path: 'Local checkout path', baseBranch: 'Base branch', mergeMode: 'Merge mode',
+        enabled: 'Enabled', paused: 'Paused', repo: 'GitHub repository (owner/name)', path: 'Local checkout path', baseBranch: 'Base branch', maintainers: 'Maintainers', maintainersHint: 'Comma-separated GitHub logins. A user-owned repository’s owner is included automatically. This list only decides whether public-contract and cross-component changes may complete automatically; sensitive paths, review and required checks still apply.', mergeMode: 'Merge mode',
         pathHint: 'Absolute path to the matching checkout on the DSH host.',
         modelRoute: 'Model route (provider → model)', effort: 'Reasoning effort', noEffort: 'Not specified (model default)', chooseModel: 'Select a model…', chooseEffort: 'Choose an effort or leave it unspecified…',
         nextModel: 'Model requested for the next issue run', missingModel: 'No model set · cannot start work', requestedModel: 'Requested model', confirmedModel: 'Model confirmed by backend', unconfirmed: 'Not confirmed',
@@ -167,7 +167,7 @@ window.__ModuleLoader__.load({
         modeInherited: '尚未保存全局模式；新议题默认使用「标准」，可在此保存其他模式。', dispatchWaiting: '等待派工', dispatchChecking: '正在检查执行模式是否就绪…',
         loading: '正在读取仓库…', saving: '正在保存更改…', saved: '仓库配置已保存。', retry: '重新加载列表',
         empty: '尚未配置仓库', emptyHint: '添加一个已检出到本地的仓库。新仓库默认暂停，需手动启用。',
-        enabled: '已启用', paused: '已暂停', repo: 'GitHub 仓库（owner/name）', path: '本地检出路径', baseBranch: '基线分支', mergeMode: '合入方式',
+        enabled: '已启用', paused: '已暂停', repo: 'GitHub 仓库（owner/name）', path: '本地检出路径', baseBranch: '基线分支', maintainers: '维护者名单', maintainersHint: '输入逗号分隔的 GitHub 登录名。个人仓库的所有者自动包含。此名单只决定公开契约和跨组件改动能否自动走完；敏感路径、审查和必需检查仍然生效。', mergeMode: '合入方式',
         pathHint: '填写 DSH 主机上此仓库检出目录的绝对路径。',
         modelRoute: '模型路由（提供商 → 模型）', effort: '推理强度', noEffort: '不指定（模型默认）', chooseModel: '请选择模型…', chooseEffort: '请选择推理强度或明确选择不指定…',
         nextModel: '下次处理议题时请求的模型', missingModel: '未指定模型，无法启动任务', requestedModel: '请求模型', confirmedModel: '后台确认的模型', unconfirmed: '未确认',
@@ -529,11 +529,11 @@ window.__ModuleLoader__.load({
       },
       save(action, fields, revision, signal) {
         if (action === 'set-mode') return request({ action, revision, mode: fields.mode }, signal)
-        const { repo, path, baseBranch, mergeMode } = fields
+        const { repo, path, baseBranch, mergeMode, maintainers } = fields
         if (action === 'add' || action === 'edit') {
           const { provider, model, reasoningEffort } = fields.modelSelection
           const modelSelection = { provider, model, ...(reasoningEffort !== undefined && { reasoningEffort }) }
-          const value = { path, baseBranch, mergeMode, modelSelection }
+          const value = { path, baseBranch, mergeMode, modelSelection, maintainers: maintainers ?? [] }
           return request(action === 'add' ? { action, value: { repo, ...value }, revision } : { action, repo, value, revision }, signal)
         }
         if (action === 'remove') return request({ action, repo, revision }, signal)
@@ -1207,7 +1207,8 @@ window.__ModuleLoader__.load({
     function Editor({ view, t, busy, blocked, submit, cancel, feedback, repositories }) {
       const { action, row } = view
       const form = action === 'add' || action === 'edit'
-      const [fields, setFields] = useState(row ?? { repo: '', path: '', baseBranch: 'main', mergeMode: 'pr' })
+      const [fields, setFields] = useState(row ? { ...row, maintainers: row.maintainers ?? [] }
+        : { repo: '', path: '', baseBranch: 'main', mergeMode: 'pr', maintainers: [] })
       const needsModel = form || action === 'enable'
       const { catalog, failed, refresh } = useModelCatalog(repositories.models, needsModel)
       const selection = fields.modelSelection
@@ -1235,6 +1236,10 @@ window.__ModuleLoader__.load({
       form && h('div', { className: 'dc-stack' },
         action === 'add' && field('repo', { ref: first, placeholder: 'owner/name', pattern: '[a-zA-Z0-9_.\\-]{1,100}/[a-zA-Z0-9_.\\-]{1,100}' }),
         field('path', { ref: action === 'edit' ? first : undefined }, 'pathHint'), field('baseBranch'),
+        h('label', null, t('maintainers'), h('input', {
+          type: 'text', value: (fields.maintainers ?? []).join(', '), disabled: busy || blocked, spellCheck: false, autoCapitalize: 'none',
+          onChange: e => setFields({ ...fields, maintainers: e.target.value.split(',').map(login => login.trim()).filter(Boolean) }),
+        }), h('small', null, t('maintainersHint'))),
         h('label', null, t('mergeMode'), h('select', { value: fields.mergeMode, onChange: change('mergeMode'), disabled: busy || blocked },
           ...modes.map(mode => h('option', { key: mode, value: mode }, t(mode)))), h('small', null, t(`${fields.mergeMode}Hint`)))),
       needsModel && h('div', { className: 'dc-stack' },

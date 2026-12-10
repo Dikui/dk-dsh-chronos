@@ -66,6 +66,14 @@ test('invalid local-only combinations cannot downgrade a repository CI policy', 
   }
 })
 
+test('author and maintainer lists never invalidate an already frozen native policy', () => {
+  const before = config({ trustedAuthors:['alice'], maintainers:['alice'] })
+  const after = config({ trustedAuthors:['bob'], maintainers:['bob'] })
+  for (const [route, workflowVersion] of [['host','simple-v1'], ['host',undefined], ['repository',undefined], ['managed',undefined]]) {
+    assert.equal(routePolicyPin(before,route,workflowVersion), routePolicyPin(after,route,workflowVersion), `${route}/${workflowVersion}`)
+  }
+})
+
 // Chronos 0.0.24 (7324896): captured from newIssueBinding for this exact normalized native repository.
 const historicalHostBinding = {
   solver:'pstack', solverRoute:'host', agentPreset:'standard',

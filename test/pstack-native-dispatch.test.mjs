@@ -664,6 +664,37 @@ test('only a local retry starts from the exact commit left by a native reviewer 
   assert.equal(s.record().solverSnapshot.result.status,'no_change')
 })
 
+test('native intake freezes maintainer identity before delivery and later list or owner changes do not reclassify the round', async t => {
+  const entered = Promise.withResolvers(), release = Promise.withResolvers()
+  const s = setup(t, async ({ cwd, role, onSession, onExecution }) => {
+    const ref = role === 'reviewer' ? reviewerRef : sessionRef
+    await onSession({ sessionRef:ref, role })
+    if (role === 'reviewer') return { sessionRef:ref, text:'{"status":"passed","detail":"Reviewed the change"}' }
+    await onExecution({ sessionRef:ref, confirmedModel:modelSelection })
+    entered.resolve(); await release.promise
+    writeFileSync(join(cwd,'source.txt'),'corrected')
+    return { sessionRef:ref, paths:new Set(['source.txt']), text:JSON.stringify({ status:'candidate_ready', summary:'Corrected the result',
+      classification:'bug', publicApiChanged:true, reproduction:{status:'reproduced',detail:'Wrong result'}, acceptanceEvidence:['Result fixed'] }) }
+  }, { mergeMode:'direct', solverRequiredChecks:[] })
+  s.e.verifySolverCommit = async () => ({ ok:true, tail:'' })
+  const cycle = s.cycle()
+  await entered.promise
+  const round = s.record(), pin = round.solverPolicyPin
+  assert.equal(round.solverInitiatorMaintainer, true)
+  // The frozen marker, not today's owner or list, decides the category gate.
+  s.e.config.repos[0].maintainers = []
+  s.github.owner = { login:'org', type:'Organization' }
+  await s.e.setupRepo(s.e.config.repos[0])
+  assert.equal(s.e.isMaintainer(s.e.config.repos[0], 'me'), false)
+  assert.equal(routePolicyPin(s.e.config.repos[0], 'host', 'simple-v1'), pin)
+  release.resolve()
+  await cycle; await s.e.pstackHostBackend.onIdle(); await s.cycle()
+  const row = s.record()
+  assert.equal(row.phase, 'done', row.reviewFailure)
+  assert.equal(row.mergeReceipt?.trigger, 'auto')
+  assert.equal(git(s.remote, 'rev-parse', 'main'), row.solverSnapshot.result.headSha)
+})
+
 test('an accepted native run without its live owner is quarantined rather than replayed', async t => {
   const s = setup(t, async ({cwd}) => {
     if (cwd.endsWith('/issue-1')) throw Object.assign(Error('stop unconfirmed'),{stopUnconfirmed:true})

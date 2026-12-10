@@ -18,7 +18,7 @@ import {JobQueue} from '../lib/queue.js'
 import {FakeGitHub} from './fixtures/fake-github.mjs'
 const vectors=JSON.parse(readFileSync(new URL('../docs/issue-solver/v1/vectors.json',import.meta.url))).cases
 const localOnly = {mode:'pr', policy:{solverCiMode:'local-only', solverRequiredChecks:[]}, conclusion:null}
-async function fixture(t,{path='parser.txt',mode='direct',conclusion='success',policy={},author='me',candidate=()=>{},host=false,workflowVersion,taskReview,priorPath}={}){
+async function fixture(t,{path='parser.txt',mode='direct',conclusion='success',policy={},author='me',maintainer,candidate=()=>{},host=false,workflowVersion,taskReview,priorPath}={}){
  const root=mkdtempSync(join(realpathSync(tmpdir()),'solver-landing-')), checkout=join(root,'repo'),remote=join(root,'remote.git'),name='me/widget',n=42
  t.after(()=>{assert.ok(realpathSync(root)===root && dirname(root)===realpathSync(tmpdir()));rmSync(root,{recursive:true,force:true})})
  const git=(cwd,...args)=>execFileSync('git',args,{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim()
@@ -28,6 +28,7 @@ async function fixture(t,{path='parser.txt',mode='direct',conclusion='success',p
  const req=structuredClone(vectors.find(c=>c.name==='01-start').message),snap=structuredClone(vectors.find(c=>c.name==='05-candidate').message)
  const config=normalizeConfig({storageDir:join(root,'state'),...(host && {executionMode:'preset:standard'}),repos:[{repo:name,path:checkout,mergeMode:mode,modelSelection:req.task.modelSelection,testCommand:'true',solver:'pstack',solverCommand:process.execPath,solverConfigFile,solverRequiredChecks:['123:test'],solverChecks:req.task.checks,solverAcceptance:req.task.acceptance,...policy}]}),repo=config.repos[0]
  const gh=new FakeGitHub();gh.getRepo=async()=>({owner:gh.owner,clone_url:remote});gh.openIssue(n,{title:'parser',author})
+ const maintainerInitiated=maintainer ?? (gh.owner.type==='User' && gh.owner.login.toLowerCase()===author.toLowerCase())
  const state=new StateStore(config.storageDir),e=new Chronos({config,github:gh,git:new Git(),state,queue:new JobQueue(),...(host && {pstackHostSession:{status:async()=>({available:true})}}),logger:{info(){},warn(){},error(){}}});await e.setupRepo(repo)
  const w=await e.git.prepareWorktree(repo,n,config.worktreeRoot,{}),target=await e.target(repo,n)
  if(priorPath){
@@ -39,7 +40,7 @@ async function fixture(t,{path='parser.txt',mode='direct',conclusion='success',p
  const binding=await newIssueBinding(e,repo);assert.equal(binding.solverRoute,host?'host':'repository');assert.ok(binding.solverPolicyPin)
  req.runId=snap.runId='11111111-1111-4111-8111-111111111111';req.task.issue.repo=name;req.task.review=taskReview??repo.solverReview
  Object.assign(req.task.target,{checkout,worktree:w.dir,branch:w.branch,baseSha:base,startHeadSha:base});Object.assign(snap,{baseSha:base,startHeadSha:base});snap.result.headSha=head;snap.result.checks[0].headSha=head;Object.assign(snap.result.review,{baseSha:base,headSha:head});candidate(snap)
- state.putIssue(name,n,{title:'parser',author,workspacePath:checkout,branch:w.branch,worktree:w.dir,commonDir:w.commonDir,reviewTarget:target,phase:'working',revision:req.runId,...binding,solverPolicyPin:routePolicyPin(repo,binding.solverRoute,workflowVersion),solverBinding:binding.solverEndpointPin,sessionBackend:'pstack',solverTask:req,solverSnapshot:snap,workflowVersion,...(host && {sessionId:snap.execution.sessionRef,solverHostSnapshot:snap,solverHostLocalHead:head,solverHostReviewer:snap.result.review.reviewerRef})});e.verifySolverCommit=async()=>({ok:true,tail:''})
+ state.putIssue(name,n,{title:'parser',author,solverInitiatorMaintainer:maintainerInitiated,workspacePath:checkout,branch:w.branch,worktree:w.dir,commonDir:w.commonDir,reviewTarget:target,phase:'working',revision:req.runId,...binding,solverPolicyPin:routePolicyPin(repo,binding.solverRoute,workflowVersion),solverBinding:binding.solverEndpointPin,sessionBackend:'pstack',solverTask:req,solverSnapshot:snap,workflowVersion,...(host && {sessionId:snap.execution.sessionRef,solverHostSnapshot:snap,solverHostLocalHead:head,solverHostReviewer:snap.result.review.reviewerRef})});e.verifySolverCommit=async()=>({ok:true,tail:''})
  const checks=()=>conclusion?[{id:1,name:'test',status:'completed',app:{id:123},conclusion,head_sha:head}]:[];gh.checkRuns=async()=>checks()
  gh.getPull=async(_,num)=>{const p=gh.pulls.find(p=>p.number===num);return {draft:false,mergeable:true,mergeable_state:'clean',...p,merged:!!p.mergedSha,merge_commit_sha:p.mergedSha,head:{ref:w.branch,sha:head,repo:{full_name:name}},base:{ref:'main',sha:base,repo:{full_name:name}}}}
  gh.mergePull=async(_,num,sha)=>{assert.equal(sha,head);git(checkout,'fetch','origin',w.branch);git(checkout,'merge','--no-ff','--no-edit',head);const s=git(checkout,'rev-parse','HEAD');git(checkout,'push','origin','main');gh.pulls.find(p=>p.number===num).mergedSha=s;return {merged:true,sha:s}}
@@ -180,9 +181,9 @@ for (const mode of ['direct','pr']) test(`simple-v1: an independently verified c
 })
 
 for (const [impact,options] of [
-  ['a public contract',{candidate:s=>{s.result.publicApiChanged=true}}],
+  ['a public contract',{author:'visitor',candidate:s=>{s.result.publicApiChanged=true}}],
   ['a migration',{path:'db/migrations/add-column.sql'}],
-  ['a cross-component change',{path:Array.from({length:30},(_,i)=>`packages/component-${i%6}/source-${i}.js`)}],
+  ['a cross-component change',{author:'visitor',path:Array.from({length:30},(_,i)=>`packages/component-${i%6}/source-${i}.js`)}],
 ]) test(`simple-v1: ${impact} stays private until one exact local publication and merge decision`,async t=>{
   const f=await fixture(t,{...simple,...options});await f.run()
   assert.equal(f.rec().attentionKind,'major');assert.equal(await f.fix(),'');assert.equal(f.tip(),f.base)
@@ -191,6 +192,35 @@ for (const [impact,options] of [
   for(const bad of [{stage:'publish'},{stage:'merge'},{actor:'visitor'},{source:'github'},{baseSha:f.head},{headSha:f.base}])await assert.rejects(approve(bad))
   assert.equal(await f.fix(),'');await approve();assert.equal(f.tip(),f.head,f.rec().reviewFailure)
   assert.equal(f.rec().mergeReceipt?.trigger,'manual');assert.equal(f.rec().mergeReceipt?.source,'gui');await assert.rejects(approve())
+})
+
+for (const [impact,options] of [
+  ['a public contract',{author:'me',candidate:s=>{s.result.publicApiChanged=true}}],
+  ['a cross-component change',{author:'me',path:Array.from({length:30},(_,i)=>`packages/component-${i%6}/source-${i}.js`)}],
+]) test(`simple-v1: a maintainer-initiated ${impact} still lands automatically`,async t=>{
+  const f=await fixture(t,{...simple,...options});await f.run()
+  assert.equal(f.rec().phase,'done',f.rec().reviewFailure)
+  assert.equal(f.rec().solverInitiatorMaintainer,true)
+  assert.equal(f.rec().mergeReceipt?.trigger,'auto');assert.equal(f.tip(),f.head)
+  assert.equal(f.rec().reviewFailure,'')
+})
+
+test('simple-v1: a maintainer-initiated sensitive path still waits for one exact approval',async t=>{
+  const f=await fixture(t,{...simple,author:'me',path:'src/auth/session.js'});await f.run()
+  assert.equal(f.rec().solverInitiatorMaintainer,true)
+  assert.equal(f.rec().attentionKind,'major');assert.equal(await f.fix(),'');assert.equal(f.tip(),f.base)
+  await f.approve({stage:'publish-merge'});assert.equal(f.tip(),f.head,f.rec().reviewFailure)
+  assert.equal(f.rec().mergeReceipt?.trigger,'manual')
+})
+
+test('simple-v1: a maintainer-initiated public contract stays frozen after the maintainer list changes',async t=>{
+  const f=await fixture(t,{...simple,author:'me',candidate:s=>{s.result.publicApiChanged=true}})
+  f.repo.maintainers=[];f.gh.owner={login:'org',type:'Organization'}
+  await f.e.setupRepo(f.repo)
+  assert.equal(f.e.isMaintainer(f.repo,'me'),false,'the live identity is no longer a maintainer')
+  await f.run()
+  assert.equal(f.rec().phase,'done',f.rec().reviewFailure)
+  assert.equal(f.rec().mergeReceipt?.trigger,'auto');assert.equal(f.tip(),f.head)
 })
 
 test('simple-v1: a container command is the receipt and decision gate, without falling back to the host command',async t=>{

@@ -170,6 +170,21 @@ test('the list carries watcher summaries while settings mutations return setting
   assert.equal('status' in editor, false, 'a settings mutation returns settings only')
 })
 
+test('the repository editor stores and clears the maintainer list without leaking other settings', async () => {
+  const raw = { repos:[{ repo:'team/app', ...settings }] }
+  const host = fixture(raw), first = await ok(host,{ action:'list' })
+  const value = { ...settings, maintainers:['alice','bob'] }
+  const edited = await ok(host,{ action:'edit', repo:addValue.repo, value, revision:first.revision })
+  assert.deepEqual(edited.repos[0].maintainers,['alice','bob'])
+  assert.deepEqual(host.entry.options.config.repos[0].maintainers,['alice','bob'])
+  for (const maintainers of [['alice','alice'],['alice','Alice'],['-bad'],['bad name'],['a'.repeat(40)],[42],{}]) {
+    assert.equal((await host.post({ action:'edit', repo:addValue.repo, value:{ ...value, maintainers }, revision:edited.revision })).status,400,JSON.stringify(maintainers))
+  }
+  const cleared = await ok(host,{ action:'edit', repo:addValue.repo, value:{ ...value, maintainers:[] }, revision:edited.revision })
+  assert.equal(Object.hasOwn(cleared.repos[0],'maintainers'),false)
+  assert.deepEqual(host.entry.options.config.repos[0].maintainers,[])
+})
+
 test('a manual retry admits only the displayed revision and reads the saved repository policy', async () => {
   const key = {action:'retry-failed',repo:addValue.repo,number:7,revision:'11111111-1111-4111-8111-111111111111'}
   const calls = [], host = fixture({repos:[addValue]}, {apply:ctx=>registerManagement(ctx,null,null,(input,readSaved)=>{
