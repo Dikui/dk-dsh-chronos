@@ -219,7 +219,7 @@ test('owner instructions preserve freeform text and optional preview pins', asyn
   assert.deepEqual(calls, valid)
 })
 
-test('only a local owner can redispatch; the request carries no instructions or approval pins', async () => {
+test('only an owner can redispatch; default local access still requires loopback', async () => {
   const calls = [], raw = { repos:[{...addValue,testCommand:'fixture checks'}] }
   const host = fixture(raw, { apply:ctx => registerManagement(ctx, null, null, (body, currentConfig) => {
     assert.equal(currentConfig().repos[0].testCommand,'fixture checks')
@@ -443,7 +443,7 @@ test('expression-backed managed settings are never evaluated, leaked or overwrit
   }
 })
 
-test('only the authenticated local browser can read or mutate repository settings', async () => {
+test('by default only the authenticated local browser can read or mutate repository settings', async () => {
   const raw = { repos: [addValue] }
   const { revision } = await ok(fixture(raw), { action: 'list' })
   const denied = [
@@ -473,6 +473,58 @@ test('only the authenticated local browser can read or mutate repository setting
     }
     assert.deepEqual(host.entry.options.config, raw, name)
   }
+})
+
+test('managementAccess network trusts a remote owner session but never weakens admission or CSRF checks', async () => {
+  const raw = { managementAccess: 'network', repos: [addValue] }
+  const host = fixture(raw)
+  host.webServer.host = '192.0.2.1'
+  const remote = { address: '192.0.2.10', headers: { host: 'chronos.internal:4000', origin: 'http://chronos.internal:4000' } }
+  const list = await ok(host, { action: 'list' }, remote)
+  assert.deepEqual(list.repos.map(r => r.repo), [addValue.repo])
+  const paused = await ok(host, { action: 'toggle', repo: addValue.repo, enabled: false, revision: list.revision }, remote)
+  assert.equal(paused.repos[0].enabled, false)
+  const denied = [
+    ['trusted remote authorities', h => { h.connection.allowsRemoteAuthorities = true }],
+    ['not admitted', h => { h.connection.admit = () => ({ rejection: 401 }) }],
+    ['separate owner API peer', h => { h.connection.admit = () => ({ peer: { principal: { kind: 'owner' } } }) }],
+    ['shared peer', h => { h.connection.browserPeer.principal.kind = 'viewer' }],
+  ]
+  for (const [name, setup] of denied) {
+    const other = fixture(raw)
+    other.webServer.host = '192.0.2.1'
+    setup(other)
+    for (const action of [{ action: 'list' }, { action: 'models' }, { action: 'remove', repo: addValue.repo, revision: list.revision }]) {
+      assert.equal((await other.post(action, remote)).status, 403, name)
+    }
+    assert.deepEqual(other.entry.options.config, raw, name)
+  }
+  for (const headers of [
+    { forwarded: 'for=127.0.0.1' }, { via: '1.1 proxy' }, { 'x-real-ip': '192.0.2.10' }, { 'x-forwarded-host': 'chronos.internal' },
+    { origin: 'http://other.invalid:4000' }, { origin: 'https://chronos.internal:4000' }, { origin: 'null' },
+    { 'sec-fetch-site': 'cross-site' }, { 'x-dk-chronos': undefined },
+    { host: 'chronos.internal:4001', origin: 'http://chronos.internal:4001' }, { host: 'chronos.internal', origin: 'http://chronos.internal' },
+    { host: 'chronos.internal/path', origin: 'http://chronos.internal:4000' },
+  ]) {
+    const { status } = await host.post({ action: 'list' }, { ...remote, headers: { ...remote.headers, ...headers } })
+    assert.equal(status, 403, JSON.stringify(headers))
+  }
+})
+
+test('the management access switch is read per request and fails closed', async () => {
+  const host = fixture({ repos: [addValue] })
+  host.webServer.host = '192.0.2.1'
+  const remote = { address: '192.0.2.10', headers: { host: 'chronos.internal:4000', origin: 'http://chronos.internal:4000' } }
+  for (const value of [undefined, 'local', 'NETWORK', 'Network ', null]) {
+    if (value === undefined) delete host.entry.options.config.managementAccess
+    else host.entry.options.config.managementAccess = value
+    assert.equal((await host.post({ action: 'list' }, remote)).status, 403, String(value))
+  }
+  host.entry.options.config.managementAccess = 'network'
+  const list = await ok(host, { action: 'list' }, remote)
+  assert.deepEqual(list.repos.map(r => r.repo), [addValue.repo])
+  host.entry.options.config.managementAccess = 'local'
+  assert.equal((await host.post({ action: 'list' }, remote)).status, 403)
 })
 
 test('Desktop-forwarded owner requests still need the non-simple header', async () => {
@@ -505,7 +557,7 @@ async function loadHost() {
   return import('../lib/index.js')
 }
 
-test('chat approval route is local owner only and cannot invent a binding from user text', async () => {
+test('chat approval route is owner-only and cannot invent a binding from user text', async () => {
   const host = fixture({}, { apply: (await loadHost()).apply }), url = '/api/dk-dsh-chronos/chat-approval'
   const id = 'session-11111111-2222-3333-4444-555555555555', probe = { action: 'context', sessionId: id }
   const grant = { action: 'instruction', sessionId: id, repo: addValue.repo, number: 1, revision: 'old', text: '批准' }

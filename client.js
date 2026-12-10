@@ -86,7 +86,7 @@ window.__ModuleLoader__.load({
         pauseTitle: 'Pause {repo}?', pauseHint: 'Stop picking up new work for this repository. Work already in progress may finish.',
         enableTitle: 'Enable {repo}?', enableHint: 'Every new issue starts a local investigation. Set up independent verification first. For npm tests, run chronos-prepare-npm-container <repo> and save its solverContainer settings.',
         removeTitle: 'Remove {repo}?', removeHint: 'Remove this entry from the configuration, not the local checkout or GitHub repository. Work already in progress may finish.',
-        failed: 'Could not load the repository list.', rejected: 'Could not save these settings.', localOnly: 'Use the local owner’s DSH window with remote access disabled to manage repositories.',
+        failed: 'Could not load the repository list.', rejected: 'Could not save these settings.', localOnly: 'Manage repositories from the signed-in owner’s DSH window. Local management access also requires remote access to be disabled.',
         stale: 'Settings changed elsewhere. Reload the list and review the latest version before trying again. Reloading discards this draft.',
         uncertain: 'The save could not be confirmed. Reload the list to check the saved settings before trying again. Reloading discards this draft.',
         statusRunning: 'Watcher running', statusStarting: 'Watcher starting', statusError: 'Watcher failed', statusStopped: 'Watcher stopped', statusDisabled: 'No enabled repositories',
@@ -183,7 +183,7 @@ window.__ModuleLoader__.load({
         pauseTitle: '暂停 {repo}？', pauseHint: '停止接收此仓库的新任务。已开始的任务仍可能继续执行至完成。',
         enableTitle: '启用 {repo}？', enableHint: '每个新议题都会启动本地调查。先配置独立复验。npm 项目请运行 chronos-prepare-npm-container <仓库路径>，把验证通过后输出的 solverContainer 保存到本仓库设置。',
         removeTitle: '移除 {repo}？', removeHint: '仅从配置中移除该条目，不会删除本地检出目录或 GitHub 仓库。已开始的任务仍可能继续执行至完成。',
-        failed: '无法读取仓库列表。', rejected: '无法保存这些设置。', localOnly: '请在禁用远程访问后，通过本机所有者的 DSH 界面管理仓库。',
+        failed: '无法读取仓库列表。', rejected: '无法保存这些设置。', localOnly: '请通过已登录所有者的 DSH 界面管理仓库；本机模式还需关闭远程访问。',
         stale: '仓库配置已在别处更改。请重新加载列表，核对最新配置后再操作。重新加载将放弃本次草稿。',
         uncertain: '无法确认更改是否已保存。请重新加载列表，核对已保存的设置后再操作。重新加载将放弃本次草稿。',
         statusRunning: '监听器运行中', statusStarting: '监听器正在启动', statusError: '监听器未能运行', statusStopped: '监听器已停止', statusDisabled: '没有已启用的仓库',
@@ -1611,11 +1611,11 @@ function registerChatApprovalDock(ctx, { createElement: h, useEffect, useRef, us
       send: 'Send instructions', sending: 'Sending instructions…', accepted: 'Instructions accepted. Check the issue for the outcome.',
       changed: 'The review changed. Check the issue before sending again.', remoteConflict: 'Open this issue in Chronos and view the remote changes before sending your instructions.', unknown: 'Receipt not confirmed. Check the issue; do not submit again.',
       sessionInUse: 'The original session already has a writer. Your draft was not sent. Copy it before leaving, then paste it into the Chronos issue card after write access is released.',
-      denied: 'Use the local owner window to submit instructions.', unavailable: 'Review instructions are unavailable. Check the issue in Chronos.' },
+      denied: 'Use the signed-in owner window to submit instructions.', unavailable: 'Review instructions are unavailable. Check the issue in Chronos.' },
     zh: { label: '审批要求：{issue} → {target}', hint: '请在聊天框写下完整要求（纯文本，最多 2000 字）。只有「发送审批要求」会提交审批；普通聊天不会。',
       send: '发送审批要求', sending: '正在发送审批要求…', accepted: '审批要求已受理，请查看议题进展。', changed: '审核记录已变化，请核对议题后再发送。',
       sessionInUse: '原会话的写权正被占用，审批意见未发送。请先复制草稿，等写权释放后粘贴到 Chronos 议题卡提交。',
-      remoteConflict: '请在 Chronos 打开此议题，查看远端改动后再发送审批要求。', unknown: '未能确认是否受理，请查看议题，不要重复发送。', denied: '仅本机所有者窗口可提交审批要求。', unavailable: '暂不能提交审批要求，请在 Chronos 查看议题。' },
+      remoteConflict: '请在 Chronos 打开此议题，查看远端改动后再发送审批要求。', unknown: '未能确认是否受理，请查看议题，不要重复发送。', denied: '仅已登录的所有者窗口可提交审批要求。', unavailable: '暂不能提交审批要求，请在 Chronos 查看议题。' },
   }
   ctx.effect(() => ctx.locale.register(id, messages), `${id}: dictionaries`)
   async function post(payload, signal) {

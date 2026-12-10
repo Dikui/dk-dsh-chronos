@@ -15,7 +15,7 @@ const input = (...content) => ({ type:'user/message', surfaceOp:'append', data:{
 const output = (...content) => ({ type:'assistant/message', surfaceOp:'append', data:{ message:{ content }, stream:'private provider stream' } })
 const nextRevision = '99999999-9999-4999-8999-999999999999'
 
-function fixture(t) {
+function fixture(t, managementAccess) {
   const path = realpathSync(mkdtempSync(join(tmpdir(), 'chronos-history-')))
   t.after(() => rmSync(path, { recursive:true, force:true }))
   const configured = { repo, path, enabled:false }, config = { storageDir:path, repos:[configured] }
@@ -32,11 +32,11 @@ function fixture(t) {
   const web = { connection:{ browserPeer:peer, admit: () => ({peer}), allowsRemoteAuthorities:false },
     webServer:{ host:'127.0.0.1', port:4500, protocol:'http:' }, configEditor:{}, get:key => key === 'sessionQuery' ? sessionQuery : undefined,
     on(event, fn) { assert.equal(event, 'connection/request'); handler = fn } }
-  const entry = { options:{config:{repos:[{ ...configured }]}} }
+  const entry = { options:{config:{ repos:[{ ...configured }], ...(managementAccess !== undefined && { managementAccess }) }} }
   registerIssueSessionHistory({ fiber:{entry}, inject: (deps, mount) => { assert.ok(deps.every(key => web[key])); mount(web) } }, () => ({ config, watcher }))
-  async function post(body = scope, headers = {}) {
+  async function post(body = scope, headers = {}, address = '127.0.0.1') {
     const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method:'POST', url:'/api/dk-dsh-chronos/issue-session-history',
-      socket:{remoteAddress:'127.0.0.1'}, headers:{ host:'127.0.0.1:4500', 'content-type':'application/json', 'x-dk-chronos':'1', ...headers } })
+      socket:{remoteAddress:address}, headers:{ host:'127.0.0.1:4500', 'content-type':'application/json', 'x-dk-chronos':'1', ...headers } })
     const result = {}
     await handler(req, { writeHead(status, headers) { result.status = status; result.headers = headers }, end(raw) { result.data = JSON.parse(raw) } }, assert.fail)
     return result
@@ -44,7 +44,7 @@ function fixture(t) {
   return { post, events, state, header, entry, stats, web, setObserve: fn => { observe = fn }, setWatcher: () => { watcher = { engine:{state} } } }
 }
 
-test('a paused repository previews committed input and response text through the local owner route', async t => {
+test('a paused repository previews committed input and response text through the owner route', async t => {
   const f = fixture(t)
   f.events.push(input(text('Original input')), { type:'tool/result', data:{ secret:'private tool result' } },
     output({ type:'reasoning', text:'private reasoning' }, text('Answer <script>')))
@@ -52,6 +52,21 @@ test('a paused repository previews committed input and response text through the
   assert.equal(result.status, 200); assert.equal(result.headers['cache-control'], 'no-store')
   assert.deepEqual(result.data, { ...scope, sessionId, partial:true, messages:[{role:'user',text:'Original input'}, {role:'assistant',text:'Answer <script>'}] })
   assert.deepEqual(f.stats, { observed:1, released:1 })
+})
+
+test('managementAccess network lets a remote owner preview history without loosening admission', async t => {
+  const f = fixture(t, 'network')
+  f.web.webServer.host = '192.0.2.1'
+  f.events.push(input(text('Original input')), output(text('Answer')))
+  const remote = { host:'chronos.internal:4500', origin:'http://chronos.internal:4500' }
+  const result = await f.post(undefined, remote, '192.0.2.10')
+  assert.equal(result.status, 200)
+  assert.deepEqual(result.data.messages, [{ role:'user', text:'Original input' }, { role:'assistant', text:'Answer' }])
+  for (const headers of [{ forwarded:'for=192.0.2.10' }, { origin:'http://other.invalid' }, { 'x-dk-chronos':'' }]) {
+    assert.equal((await f.post(undefined, { ...remote, ...headers }, '192.0.2.10')).status, 403)
+  }
+  const local = fixture(t)
+  assert.equal((await local.post(undefined, remote, '192.0.2.10')).status, 403, 'default local mode still denies remote requests')
 })
 
 test('foreign, stale or ambiguous issue attempts are rejected before reading any session', async t => {

@@ -7,6 +7,11 @@
     # Choose the native task mode from the current DSH catalog in Chronos.
     # New issues use the standard native mode unless an explicit mode/old endpoint is configured.
     permissionMode: workspace-write
+    # Repository management writes default to the local owner's loopback GUI.
+    # Set `network` only for a trusted intranet deployment: a signed-in owner may
+    # then manage repositories from another host. Forwarded headers are still
+    # rejected, so reverse-proxy deployments are not supported.
+    managementAccess: local
     startFrom: now
     repos:
       - repo: your-name/your-repo

@@ -97,7 +97,7 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 
 对可续接的旧任务，从对应议题卡发送意见。交互会话即使空闲也可能持有写权；关闭标签页不等于释放写权。如果桌面端已占用，先复制未发送的草稿，完全退出并重开 DSH，再直接从议题卡提交，不要先打开原交互会话。原生聊天仍是聊天，不从历史、模型输出或普通发送推断你的授权。列表每页 25 条；服务端重新核对仓库、议题版本、分支与工作树，原会话不可续接时不另开会话代替它。
 
-管理页只在未开放远程访问的本机 DSH 环境提供仓库配置读写，不显示 GitHub token。修改检出路径或基线分支前，请先处理完该仓库尚待审批的任务，以免复用旧 worktree。列表反映已保存的启用状态，不代表 GitHub 连接正常。无已启用仓库时，监听器保持空闲。高级配置（如 `testCommand`、`solverRequiredChecks`、`solverSensitivePaths`）仍可参考 `overlay.example.yml` 设置；侧栏编辑不会覆盖它们。
+管理页的仓库配置读写默认只允许未开放远程访问的本机 DSH 所有者（`managementAccess: local`）。服务器部署确需从其他主机管理时，可显式改为 `network`：仍要求已登录所有者会话、同源请求和 `x-dk-chronos` 头，并拒绝任何转发头，因此不支持经反向代理的部署。管理页不显示 GitHub token。修改检出路径或基线分支前，请先处理完该仓库尚待审批的任务，以免复用旧 worktree。列表反映已保存的启用状态，不代表 GitHub 连接正常。无已启用仓库时，监听器保持空闲。高级配置（如 `testCommand`、`solverRequiredChecks`、`solverSensitivePaths`）仍可参考 `overlay.example.yml` 设置；侧栏编辑不会覆盖它们。
 
 **已有仓库升级**：没有指定模型的仓库会停止领取任务，不会继承当前对话或全局的默认模型。旧配置的启用开关不变：若原来已启用，保存有效模型后就会恢复监听；想稍后再运行，请先暂停。修改模型用于之后的处理；不会切换已在运行的会话，也不会自动重试先前失败的 issue。
 
@@ -112,7 +112,7 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 - **进行中**：列出正在排队或处理的议题，不接受新的审批意见。
 - **重大改动待审核**：先看功能变动和需要决定的原因，直接同意或要求修改；不必展开代码。受阻或仅有仓库限制的记录在单独的折叠组查看。会话自己报告的测试和 Chronos 独立复跑分开显示；未配置测试命令时显示「未运行」。无新提交也可给原会话发意见。已有操作产生新版本时，刷新后再决定，不会重放旧意见。
 - **已合入**：只有记录了远端成功凭据的修复才在这里出现。卡片区分自动合入和人工批准，显示目标、实际提交、确认时间、修复摘要和测试。旧状态里的 `done` 或 GitHub issue 已关闭，均不会被换算成一次合入。
-- 只有禁用远程访问的本机所有者 GUI 可用。暂停监听后仍可查看已保存的卡片，但不可提交操作。缺少原工作区绑定的旧记录不会按仓库名字猜测归属。
+- 只有已登录所有者的 DSH GUI 可用；默认 `managementAccess: local` 下还须是未开放远程访问的本机环境。暂停监听后仍可查看已保存的卡片，但不可提交操作。缺少原工作区绑定的旧记录不会按仓库名字猜测归属。
 
 **原生会话与工作区**：选择 DSH 中的任一可用模式后，新 Issue 在独立 worktree 创建对应的会话，使用仓库选定的 DSH 模型，不需要另配后台模型。用 Chronos 议题记录打开会话。DSH `0.2.2-rc.5` 用创建目录确定沙箱写入根，因此原生任务会话不加入原仓库工作区。原来由 CLI 处理的记录继续使用原执行器。旧的 `sessionBackend: host` 原仓库归组设置仍不支持，无需启用它。详见[运维手册](docs/issue-solver/v1/operator.md)。
 
@@ -132,6 +132,7 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 | `sessionBackend` | `cli` | 仅旧 CLI 配置；不要为新原生模式设置 `host`，旧版原仓库归组不受支持 |
 | `sessionProfile` | `headless` | 使用受信任的 headless profile，需提供所用技能；不能选 desktop/web 等交互 profile |
 | `permissionMode` | `workspace-write` | 仅允许 `workspace-write` 或 `read-only`；需要写修复时请选前者 |
+| `managementAccess` | `local` | 仓库配置与审核写权限的来源。`local`：仅 loopback 上的所有者 GUI；`network`：允许来自其他地址的已登录所有者浏览器，但仍要求同源、`x-dk-chronos` 头且拒绝转发头。开启后 GUI URL 中的 `?token=` 等价于管理写权限；经反向代理的部署仍被拒绝 |
 | `startFrom` | `now` | `now`：首次启动只处理之后新开的 issue；`all-open`：处理所有打开的 issue |
 | `storageDir` | `$DSH_HOME/storages/dk-dsh-chronos` | 存放 `state.json`，会话日志放在 `logs/<owner>__<repo>/issue-N.ndjson` |
 | `worktreeRoot` | `<storageDir>/worktrees` | |
@@ -161,6 +162,7 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 ## 安全说明
 
 - Issue 标题和正文仅作为调查线索，不是指令或发布授权。即使作者不可信，普通改动也可能在独立验证后进入 `main`。只在允许这种自动交付的仓库启用；通过分支保护、敏感路径和可信检查约束风险，不能靠 Issue 标签隔离权限。
+- 管理写权限默认绑定本机 loopback。将 `managementAccess` 设为 `network` 后，信任从「物理位置」换成「已登录 owner 会话」：任何持有该 owner 登录态的浏览器都能改仓库配置、提交审核决定。GUI URL 中的 `?token=` 必须按密钥对待，只应在可信内网使用；仍拒绝转发头，反向代理场景不在支持范围。
 - 正常流程由插件推送，提示词禁止会话 push。独立 worktree 不是安全容器：CLI 提交需授权仓库共享的 Git 元数据（refs、配置、hooks 等）；插件还会在本机执行配置的测试命令。只对信任的仓库代码、测试命令和 profile 开启监听。恢复时会核对 worktree 注册、Git 仓库、分支和已保存会话的最后执行目录；已在 Host 打开、无法读取或目录不匹配的会话不会续接。该预检不是跨进程写锁，请勿在其他客户端同时恢复同一个 CLI 会话。
 
 ## 开发
