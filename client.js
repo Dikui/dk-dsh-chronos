@@ -95,6 +95,9 @@ window.__ModuleLoader__.load({
         issueHistory: 'Issue history', noActivity: 'Chronos has not received any issues for this repository yet.', viewIssue: 'Open GitHub issue', openSession: 'Open interactive session', untitled: 'Untitled',
         watcherHandover: 'Waiting for the previous watcher to finish. This list will refresh when Chronos is ready.',
         openingSession: 'Opening session…', openSessionFailed: 'Could not open the original session. The issue card remains available.',
+        analyzeWorktree: 'Analyze in workspace', openingAnalysis: 'Opening workspace…',
+        analyzeWorktreeFailed: 'Could not open an analysis session. Refresh and try again.',
+        analyzeWorktreeStale: 'This issue changed or its worktree is unavailable. Refresh the card.',
         previewSession: 'View session history (read-only)', hideSession: 'Hide session history', readingSession: 'Reading session history…', sessionHistoryTitle: 'Original session · Read-only preview',
         emptySessionHistory: 'No text messages in this preview.', partialSessionHistory: 'Showing recent text only; some messages or parts are omitted.', sessionUser: 'Input', sessionAssistant: 'Assistant',
         sessionHistoryFailed: 'Could not read the original session history. Try again.', sessionHistoryStale: 'Chronos could not verify the linked session. Refresh this card.',
@@ -192,6 +195,9 @@ window.__ModuleLoader__.load({
         issueHistory: '议题处理记录', noActivity: 'Chronos 尚未收到此仓库的议题。', viewIssue: '打开 GitHub 议题', openSession: '打开可交互会话', untitled: '未命名',
         watcherHandover: '正在等待上一轮监听器收尾。Chronos 就绪后，此列表会自动更新。',
         openingSession: '正在打开会话…', openSessionFailed: '无法打开原会话，仍可在议题卡查看记录。',
+        analyzeWorktree: '新建分析会话', openingAnalysis: '正在打开分析工作区…',
+        analyzeWorktreeFailed: '无法打开分析会话，请刷新后重试。',
+        analyzeWorktreeStale: '议题状态已变化或工作树不可用，请刷新议题卡。',
         previewSession: '查看原会话记录（只读）', hideSession: '收起会话记录', readingSession: '正在读取会话记录…', sessionHistoryTitle: '原会话 · 只读预览',
         emptySessionHistory: '预览中没有文本消息。', partialSessionHistory: '仅显示近期文本，部分消息或内容已省略。', sessionUser: '输入', sessionAssistant: '助手',
         sessionHistoryFailed: '未能读取原会话记录，请重试。', sessionHistoryStale: 'Chronos 无法核对关联会话，请刷新议题卡。',
@@ -412,6 +418,7 @@ window.__ModuleLoader__.load({
           && (!attention || (attention === 'major' ? rec.attentionKind === 'major' : ['blocked', 'policy'].includes(rec.attentionKind)))
           && (repo === null || rec.repo === undefined || rec.repo === repo) && validReview(rec) && phaseNames.includes(rec.phase) && typeof rec.author === 'string' && typeof rec.reason === 'string'
           && typeof rec.sessionId === 'string' && (rec.revision === undefined || typeof rec.revision === 'string')
+          && (rec.canAnalyzeWorktree === undefined || typeof rec.canAnalyzeWorktree === 'boolean')
           && typeof rec.issueUrl === 'string' && (!rec.issueUrl || rec.issueUrl.startsWith('https://'))
           && (rec.updatedAt === null || typeof rec.updatedAt === 'string'))) throw new Error('Invalid issue history')
       // Formatting is optional; a malformed block must never hide an otherwise valid issue.
@@ -720,6 +727,7 @@ window.__ModuleLoader__.load({
 
     const cardKey = row => `${row.repo}#${row.number}`
     const issueRow = (rec, repo) => ({ ...rec.review, workflowSummary: rec.workflowSummary, unavailableReason: rec.review?.unavailableReason ?? rec.unavailableReason, solverWait: rec.solverWait, solverCiStatus: rec.solverCiStatus, repo: rec.repo ?? repo, number: rec.number, revision: rec.revision, phase: rec.review?.phase ?? rec.phase,
+      canAnalyzeWorktree: rec.canAnalyzeWorktree === true && attemptRevision.test(rec.revision),
       canRedispatch: rec.canRedispatch === true && rec.phase === 'needs-decision' && !rec.review && !rec.sessionId && attemptRevision.test(rec.revision),
       canResetRerun: rec.canResetRerun === true && ['needs-decision', 'failed'].includes(rec.phase) && !rec.review?.remoteCandidate && !rec.review?.approvalStage && attemptRevision.test(rec.revision) })
     const dispatchActions = {
@@ -811,6 +819,40 @@ window.__ModuleLoader__.load({
       return data
     }
 
+    async function requestAnalysisWorkspace({ repo, number, revision }, signal) {
+      const response = await fetch('/api/dk-dsh-chronos/analysis-workspace', {
+        method: 'POST', credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', signal,
+        headers: { 'Content-Type': 'application/json', 'x-dk-chronos': '1' }, body: JSON.stringify({ repo, number, revision }),
+      })
+      const data = await response.json().catch(() => null)
+      if (!response.ok) throw Object.assign(new Error(typeof data?.error === 'string' ? data.error : 'Could not open an analysis workspace'), { status: response.status })
+      if (data?.repo !== repo || data.number !== number || data.revision !== revision
+        || typeof data.workspaceId !== 'string' || !data.workspaceId
+        || typeof data.prompt !== 'string' || !data.prompt) throw new Error('Invalid analysis workspace response')
+      return data
+    }
+
+    function waitForWorkspace(workspaceCatalog, workspaceId, signal, timeoutMs = 4000) {
+      if (signal?.aborted) return Promise.reject(signal.reason ?? new Error('Aborted'))
+      const list = workspaceCatalog?.list
+      const has = () => !!list?.getSnapshot?.()?.items?.some(item => item.workspaceId === workspaceId)
+      if (!list || typeof list.subscribe !== 'function' || has()) return Promise.resolve()
+      return new Promise((resolve, reject) => {
+        let done = false, timer, unsub
+        const cleanup = () => {
+          clearTimeout(timer)
+          signal?.removeEventListener('abort', onAbort)
+          if (typeof unsub === 'function') unsub()
+        }
+        const finish = () => { if (!done) { done = true; cleanup(); resolve() } }
+        const onAbort = () => { if (!done) { done = true; cleanup(); reject(signal.reason ?? new Error('Aborted')) } }
+        signal?.addEventListener('abort', onAbort, { once: true })
+        timer = setTimeout(finish, timeoutMs)
+        unsub = list.subscribe(() => { if (has()) finish() })
+        if (has()) finish()
+      })
+    }
+
     function SessionHistoryPreview({ view, t, open, opening, disabled, failed, writerWarningId }) {
       return h('section', { className: 'dc-stack', 'aria-label': t('sessionHistoryTitle') },
         h('h3', null, t('sessionHistoryTitle')),
@@ -848,6 +890,7 @@ window.__ModuleLoader__.load({
         const dispatch = row.canResetRerun ? 'reset-rerun' : row.canRedispatch ? 'redispatch' : null
         const restart = dispatchActions[dispatch]
         const sessionKey = historyKey(row, rec.sessionId), view = history[sessionKey]
+        const aKey = `analysis:${cardKey(row)}:${row.revision}`
         const canPreview = !!rec.sessionId && attemptRevision.test(row.revision)
         const warningId = localOnly ? undefined : `chronos-writer-${encodeURIComponent(sessionKey)}`
         const disabled = controls.disabled || !!(action?.pending || action?.needsRefresh)
@@ -888,12 +931,15 @@ window.__ModuleLoader__.load({
             !remoteOnly && r && h(ReviewChecks, { row, t, repositories, disabled: controls.disabled,
               reasons: r.reasons.filter(s => s !== ((feature && recordedText(row.functionalChange?.reason)) || primaryReason)) }),
             !remoteOnly && r?.summary && h(Report, { review: r, t }),
+            row.canAnalyzeWorktree && controls.analyzeIssue && h(Button, { disabled: disabled || !!sessionOpening || !!draft,
+              onClick: () => controls.analyzeIssue(row) }, t(sessionOpening === aKey ? 'openingAnalysis' : 'analyzeWorktree'), ' ↗'),
             canPreview && h(Button, { 'aria-expanded': !!view, disabled: controls.disabled,
               onClick: () => toggleHistory(row, rec.sessionId, !!view) }, t(view ? 'hideSession' : 'previewSession')),
             rec.sessionId && !canPreview && h('span', null, t('sessionHistoryUnbound')),
             filtered && !rec.sessionId && h('span', null, t('noSession')),
             rec.issueUrl && h('a', { className: 'dc-link', href: rec.issueUrl, target: '_blank', rel: 'noopener noreferrer' }, t('viewIssue'), ' ↗'),
             recordedTime(rec.updatedAt) && h('time', { dateTime: rec.updatedAt }, new Date(rec.updatedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })), rec.author && h('span', null, rec.author)),
+          controls.analysisError?.key === aKey && h('p', { className: 'dc-alert', role: 'alert' }, t(controls.analysisError.message)),
           view && h(SessionHistoryPreview, { view, t, open: openSession && (() => openSession(row, rec.sessionId)),
             opening: sessionOpening === sessionKey, disabled: disabled || !!sessionOpening || !!draft,
             failed: sessionError === sessionKey, writerWarningId: warningId }))
@@ -907,9 +953,9 @@ window.__ModuleLoader__.load({
         h('label', { key, className: 'dc-decision' }, `${label(key)} — ${t('savedForCopy')}`, h('textarea', { readOnly: true, value: note })))
     }
 
-    function IssueHistory({ repo, group, repositories, t, openSession, sessionCatalog, back }) {
+    function IssueHistory({ repo, group, repositories, t, openSession, startSession, sessionCatalog, workspaceCatalog, back }) {
       const [data, setData] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(true)
-      const [sessionOpening, setSessionOpening] = useState(''), [sessionError, setSessionError] = useState(''), [history, setHistory] = useState({})
+      const [sessionOpening, setSessionOpening] = useState(''), [sessionError, setSessionError] = useState(''), [analysisError, setAnalysisError] = useState(null), [history, setHistory] = useState({})
       const navigation = useRef(null), historyReads = useRef(new Map())
       const [drafts, setDrafts] = useState({}), draftState = useRef({})
       const [actions, setActions] = useState({}), actionState = useRef({}), writes = useRef(new Map())
@@ -924,7 +970,7 @@ window.__ModuleLoader__.load({
       }
       const updateActions = useCallback(next => { actionState.current = next; setActions(next) }, [])
       const cancelNavigation = useCallback(() => {
-        navigation.current?.ctl.abort(); navigation.current = null; setSessionOpening(''); setSessionError('')
+        navigation.current?.ctl.abort(); navigation.current = null; setSessionOpening(''); setSessionError(''); setAnalysisError(null)
       }, [])
       const clearHistory = useCallback(() => {
         for (const ctl of historyReads.current.values()) ctl.abort()
@@ -967,6 +1013,28 @@ window.__ModuleLoader__.load({
           }
         } catch {
           if (!ctl.signal.aborted) setSessionError(key)
+        } finally {
+          if (navigation.current === attempt) { navigation.current = null; setSessionOpening('') }
+        }
+      }
+      const analysisKey = row => `analysis:${cardKey(row)}:${row.revision}`
+      const analyzeIssue = async row => {
+        const key = analysisKey(row), allowed = () => {
+          const rec = findRecord(row), current = rec && issueRow(rec, repo)
+          return current?.canAnalyzeWorktree === true && current.revision === row.revision && !locked(cardKey(row)) && !draftState.current[issueDraftKey(row)]
+        }
+        if (navigation.current || !startSession || !allowed() || !confirmLeave()) return
+        const ctl = new AbortController(), attempt = { ctl, key, issue: cardKey(row) }; navigation.current = attempt
+        setSessionOpening(key); setSessionError(''); setAnalysisError(null)
+        try {
+          const result = await requestAnalysisWorkspace(row, ctl.signal)
+          await waitForWorkspace(workspaceCatalog, result.workspaceId, ctl.signal)
+          if (!ctl.signal.aborted && allowed()) startSession(result.workspaceId, { prompt: result.prompt, whenDraftExists: 'keep' })
+        } catch (err) {
+          if (!ctl.signal.aborted) {
+            const message = err.status === 403 ? 'localOnly' : [404, 409].includes(err.status) ? 'analyzeWorktreeStale' : 'analyzeWorktreeFailed'
+            setAnalysisError({ key, message })
+          }
         } finally {
           if (navigation.current === attempt) { navigation.current = null; setSessionOpening('') }
         }
@@ -1124,6 +1192,7 @@ window.__ModuleLoader__.load({
         busy && h('p', { role: 'status' }, t('loadingReviews')), error && h('p', { className: 'dc-alert', role: 'alert' }, t(error)),
         data?.watcherWaitingForPrevious === true && h('p', { className: 'dc-status', role: 'status' }, t('watcherHandover')),
         data && h(IssueRecords, { records: data.records, repo, repositories, t, openSession: openSession && openOriginalSession,
+          analyzeIssue: startSession && analyzeIssue, analysisError,
           sessionOpening, sessionError, history, toggleHistory, watcherHandover: data.watcherWaitingForPrevious === true, filtered: !!group,
           drafts, actions, discard: row => change(row, ''), submit, dispatch, approve, change, disabled: busy || !!error,
           remote, openRemote: remoteReview.open, collapse: remoteReview.collapse, returnLocal: remoteReview.returnLocal }),
@@ -1311,7 +1380,7 @@ window.__ModuleLoader__.load({
         approve: async (row, signal) => post(approval(row), signal), requestChanges: async (row, note, signal) => post(changeRequest(row, note), signal) }
     }
 
-    function ReviewCard({ row, t, disabled, note, change, submit, approve, retry }) {
+    function ReviewCard({ row, t, disabled, note, change, submit, approve, retry, analyze, analyzing }) {
       const value = (label, text) => h('div', null, h('dt', null, t(label)), h('dd', null, text || t('unavailable')))
       const test = status => t(status === 'failed' ? 'testFailed' : status)
       const merge = !!row.trigger
@@ -1341,21 +1410,24 @@ window.__ModuleLoader__.load({
           h('small', { className: 'dc-caption' }, t('rerunFailedHint'))),
         decision && h(ApprovalDecision, { row, t, disabled: disabled || !!note, approve }),
         editable && h(InstructionForm, { t, disabled, changesOnly: canRequestChanges(row), needsAnswer: row.solverWait === 'needs-input', note, change, submit, discard: () => change('') }),
+        !merge && row.canAnalyzeWorktree && analyze && h('div', { className: 'dc-controls' },
+          h(Button, { disabled: disabled || !!note || !!analyzing, onClick: () => analyze(row) },
+            t(analyzing === `${row.repo}#${row.number}:${row.revision}` ? 'openingAnalysis' : 'analyzeWorktree'), ' ↗')),
         merge && !row.workflowSummary ? facts : h('details', null, h('summary', null, t('technicalDetails')), facts,
           feature && row.summary && h(Report, { review: { summary: row.summary }, t }),
           feature && reasonList,
           decision && h(DiffPreview, { row, t, repositories, disabled })))
     }
 
-    function ReviewPanel({ t, reviews }) {
+    function ReviewPanel({ t, reviews, startSession, workspaceCatalog }) {
       const [view, setView] = useState(null), [draft, setDraft] = useState(null), [busy, setBusy] = useState(true)
-      const [feedback, setFeedback] = useState(''), [blocked, setBlocked] = useState(false), [unsent, setUnsent] = useState({}), inflight = useRef(null)
+      const [feedback, setFeedback] = useState(''), [feedbackAlert, setFeedbackAlert] = useState(false), [blocked, setBlocked] = useState(false), [analyzing, setAnalyzing] = useState(''), [unsent, setUnsent] = useState({}), inflight = useRef(null), analyzeNav = useRef(null)
       const latest = useRef(null)
       const forget = row => setUnsent(prev => { const next = { ...prev }; delete next[noteKey(row)]; return next })
       const run = useCallback(async (intent, silent = false) => {
         if (inflight.current || (intent && !latest.current?.pending.includes(intent.row))) return
         const ctl = new AbortController(); inflight.current = ctl
-        if (!silent) { setBusy(true); setFeedback('') }
+        if (!silent) { setBusy(true); setFeedback(''); setFeedbackAlert(false) }
         let accepted = false, queued = false
         try {
           if (intent) {
@@ -1382,12 +1454,31 @@ window.__ModuleLoader__.load({
           if (inflight.current === ctl) { inflight.current = null; setBusy(false) }
         }
       }, [reviews])
-      useEffect(() => { setView(null); setDraft(null); setUnsent({}); void run(); return () => { latest.current = null; inflight.current?.abort(); inflight.current = null } }, [run])
+      useEffect(() => { setView(null); setDraft(null); setUnsent({}); setFeedbackAlert(false); void run(); return () => { latest.current = null; inflight.current?.abort(); inflight.current = null; analyzeNav.current?.abort(); analyzeNav.current = null; setAnalyzing('') } }, [run])
       useEffect(() => {
         if (busy || draft || blocked) return
         const id = setInterval(() => { if (!document.hidden) void run(null, true) }, 15000)
         return () => clearInterval(id)
       }, [busy, draft, blocked, run])
+      const analyze = async row => {
+        const key = `${row.repo}#${row.number}:${row.revision}`
+        if (analyzeNav.current || inflight.current || busy || blocked || draft || !startSession || row.canAnalyzeWorktree !== true || !latest.current?.pending.includes(row)) return
+        const ctl = new AbortController()
+        analyzeNav.current = ctl
+        setAnalyzing(key); setFeedback(''); setFeedbackAlert(false)
+        try {
+          const data = await requestAnalysisWorkspace(row, ctl.signal)
+          await waitForWorkspace(workspaceCatalog, data.workspaceId, ctl.signal)
+          if (!ctl.signal.aborted) startSession(data.workspaceId, { prompt: data.prompt, whenDraftExists: 'keep' })
+        } catch (err) {
+          if (!ctl.signal.aborted) {
+            setFeedbackAlert(true)
+            setFeedback(err.status === 403 ? 'localOnly' : [404, 409].includes(err.status) ? 'analyzeWorktreeStale' : 'analyzeWorktreeFailed')
+          }
+        } finally {
+          if (analyzeNav.current === ctl) { analyzeNav.current = null; setAnalyzing('') }
+        }
+      }
       const change = (row, note) => { if (!inflight.current && !blocked) { forget(row); setFeedback(''); setDraft(note ? { row, note } : null) } }
       const sameIssue = (a, b) => a && noteKey(a) === noteKey(b)
       const group = (key, rows = view[key]) => h(key === 'held' ? 'details' : 'section', { className: 'dc-stack',
@@ -1395,18 +1486,20 @@ window.__ModuleLoader__.load({
         h(key === 'held' ? 'summary' : 'h2', null, `${t(key === 'active' ? 'phaseActive' : key === 'held' ? 'phaseHeld' : key === 'completed' ? 'noChange' : key)} · ${rows.length}`),
         rows.length ? h('ul', { className: 'dc-list' }, rows.map(row => h(ReviewCard, { key: localBinding(row), row, t,
           note: sameIssue(draft?.row, row) ? draft.note : unsent[noteKey(row)] ?? '', change: note => change(row, note),
-          retry: () => run({ row, retry: true }), approve: () => run({ row, approve: true }), submit: note => run({ row, note }), disabled: busy || blocked || (!!draft && !sameIssue(draft.row, row)) })))
+          retry: () => run({ row, retry: true }), approve: () => run({ row, approve: true }), submit: note => run({ row, note }),
+          analyze: startSession ? analyze : undefined, analyzing,
+          disabled: busy || blocked || !!analyzing || (!!draft && !sameIssue(draft.row, row)) })))
           : h('p', { className: 'dc-caption' }, t(key === 'pending' ? 'noPending' : 'noMerged')))
       return h('section', { className: 'dk-chronos', 'aria-label': t('reviews') }, h('style', null, css), h('div', { className: 'dc-stack', style: { padding: '1rem' } },
-        h('div', { className: 'dc-controls' }, h('h1', null, t('reviews')), h(Button, { disabled: busy || !!draft, onClick: () => run() }, t('refresh'))),
-        h('p', { className: 'dc-caption' }, t('reviewIntro')), h('p', { role: blocked ? 'alert' : 'status' }, feedback ? t(feedback) : busy && !view ? t('loadingReviews') : ''),
+        h('div', { className: 'dc-controls' }, h('h1', null, t('reviews')), h(Button, { disabled: busy || !!draft || !!analyzing, onClick: () => run() }, t('refresh'))),
+        h('p', { className: 'dc-caption' }, t('reviewIntro')), h('p', { role: blocked || feedbackAlert ? 'alert' : 'status' }, feedback ? t(feedback) : busy && !view ? t('loadingReviews') : ''),
         h(UnsentNotes, { t, notes: unsent, editable: new Set(view?.pending.filter(editableNote).map(noteKey)) }),
         !view ? null : !view.tracked ? h('p', null, t('untracked')) : h('div', { className: 'dc-stack' }, view.active.length > 0 && group('active'), group('pending', view.pending.filter(r => r.attentionKind === 'major')),
           view.pending.some(r => r.attentionKind !== 'major') && group('held', view.pending.filter(r => r.attentionKind !== 'major')), group('merged'),
           view.completed?.length > 0 && group('completed'))))
     }
 
-    function Panel({ t, repositories, openSession, sessionCatalog }) {
+    function Panel({ t, repositories, openSession, startSession, sessionCatalog, workspaceCatalog }) {
       const [snapshot, setSnapshot] = useState(null)
       const [view, setView] = useState(null)
       const [busy, setBusy] = useState('loading')
@@ -1511,7 +1604,7 @@ window.__ModuleLoader__.load({
           !view && snapshot?.executionMode && h(ExecutionMode, { mode: snapshot.executionMode, revision: snapshot.revision, t, disabled,
             busy: !!busy, recheck: () => run('list'), submit: mode => run('set-mode', { mode }, snapshot.revision) })),
         view && (view.action === 'issueHistory'
-          ? h(IssueHistory, { repo: view.row?.repo ?? null, group: view.group, repositories, t, openSession, sessionCatalog, back: cancel })
+          ? h(IssueHistory, { repo: view.row?.repo ?? null, group: view.group, repositories, t, openSession, startSession, sessionCatalog, workspaceCatalog, back: cancel })
           : h(Editor, { view, t, repositories, busy: !!busy, blocked: !!error?.reload, feedback, cancel, submit: (action, fields) => run(action, fields, snapshot.revision) }))))
     }
 
@@ -1526,13 +1619,17 @@ window.__ModuleLoader__.load({
         // the link is simply not offered.
         const panelProps = () => {
           const workspace = ctx.get('uiWorkspace'), sessions = ctx.get('sessions')
-          return { repositories, summarizeIssues, openSession: workspace?.openSession?.bind(workspace), sessionCatalog: sessions }
+          return { repositories, summarizeIssues, openSession: workspace?.openSession?.bind(workspace),
+            startSession: workspace?.startSession?.bind(workspace), sessionCatalog: sessions, workspaceCatalog: ctx.get('workspaces') }
         }
         ctx.inject(['sidebarRightTabs'], right => {
           const id = `${ID}.reviews`, title = () => t('reviews')
           right.effect(() => right.sidebarRightTabs.register({ id, kind: id, title, guide: [{ id, title, order: 50, description: () => t('reviewIntro'), icon: Icon }] }), `${id}: tab`)
           right.slots.inject('sidebar.right.pane.tab', () => right.slots.register({ name: 'sidebar.right.pane.tab', key: id, locale: ID,
-            inject: sessionId => ({ reviews: sessionReviews(sessionId) }) }, ReviewPanel))
+            inject: sessionId => {
+              const workspace = ctx.get('uiWorkspace')
+              return { reviews: sessionReviews(sessionId), startSession: workspace?.startSession?.bind(workspace), workspaceCatalog: ctx.get('workspaces') }
+            } }, ReviewPanel))
         })
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: ID, locale: ID, inject: panelProps }, Panel))
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: ID, order: 30, locale: ID, label: () => t('title') }, Icon))

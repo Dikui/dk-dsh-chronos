@@ -17,17 +17,18 @@ function mount(respond = () => { throw new Error('Registration must not access c
   let timer = 0
   let module, messages, reviewTab, language = 'en'
   vm.runInNewContext(client, {
-    URL, AbortController,
+    URL, AbortController, setTimeout, clearTimeout,
     setInterval: fn => { timers.set(++timer, fn); return timer }, clearInterval: id => timers.delete(id), document: { addEventListener() {}, removeEventListener() {} },
     window: { addEventListener() {}, removeEventListener() {}, confirm: () => true, __ModuleLoader__: { load: value => { module = value } } },
     fetch: async (url, options) => {
       const payload = JSON.parse(options.body)
-      assert.equal(url, payload.action === undefined ? '/api/dk-dsh-chronos/issue-session-history'
+      assert.equal(url, payload.action === undefined
+        ? (url === '/api/dk-dsh-chronos/analysis-workspace' ? '/api/dk-dsh-chronos/analysis-workspace' : '/api/dk-dsh-chronos/issue-session-history')
         : payload.sessionId ? '/api/dk-dsh-chronos/reviews' : '/api/dk-dsh-chronos/repos')
       assert.equal(options.method, 'POST')
       assert.deepEqual(Object.fromEntries(new Headers(options.headers)), { 'content-type': 'application/json', 'x-dk-chronos': '1' })
       requests.push(payload)
-      const { status = 200, json } = await respond(payload)
+      const { status = 200, json } = await respond(payload, url)
       return { ok: status < 300, status, json: async () => json }
     },
   })
@@ -86,9 +87,9 @@ async function issueCard(overrides = {}, reply = () => ({}), services = {}, issu
   const record = { ...scope, review, phase:review.phase, title:'Example', author:'', reason:'', sessionId:`session-${scope.revision}`, issueUrl:'', updatedAt:null }
   const list = filtered ? {...snapshot,status:{enabled:true,phase:'running',error:'',startedAt:null,lastPollAt:null,intervalSec:120,
     repos:{[entry.repo]:{paused:false,counts:{major:0,held:1}}}}} : snapshot
-  const m = mount(p => p.action === 'list' ? {json:list} : p.action === 'issues'
+  const m = mount((p, url) => p.action === 'list' ? {json:list} : p.action === 'issues'
     ? issuePage(record, p.page)
-    : reply(p), true, ui.react, services)
+    : reply(p, url), true, ui.react, services)
   const t = (key, args = {}) => m.messages[locale][key].replace(/\{(\w+)\}/g, (_, name) => args[name])
   let nodes
   const render = async () => { nodes = await ui.render(m.components.get('main'), { ...m.slots.get('main').inject(), t }) }
@@ -1337,4 +1338,115 @@ test('a blocked candidate with an unpublished local commit shows Reset and rerun
     }))
     assert.equal(denied.button(denied.t('resetRerun')), undefined)
   }
+})
+
+test('main panel Analyze in workspace button opens synced workspace with keep draft prompt and handles 403/409', async () => {
+  const started = []
+  let items = []
+  const listeners = new Set()
+  const workspaces = {
+    list: {
+      getSnapshot: () => ({ items }),
+      subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
+    },
+  }
+  const emitWorkspace = workspaceId => {
+    items = [{ workspaceId }]
+    for (const fn of listeners) fn()
+  }
+
+  // Without startSession or without canAnalyzeWorktree, button is absent.
+  const withoutFlag = await issueCard({ canInstruct: false }, undefined, { uiWorkspace: { startSession() {} } })
+  assert.equal(withoutFlag.button(withoutFlag.t('analyzeWorktree')), undefined)
+  const withoutStart = await issueCard({ canInstruct: false }, undefined, { uiWorkspace: { openSession() {} } },
+    issueProjection({ phase: 'failed', attentionKind: 'blocked', canAnalyzeWorktree: true }))
+  assert.equal(withoutStart.button(withoutStart.t('analyzeWorktree')), undefined)
+
+  // Happy path: waits for workspace sync, then calls startSession with whenDraftExists: 'keep'
+  let replyMode = 'ok'
+  const card = await issueCard(
+    { phase: 'failed', canInstruct: false, canRemote: false, canDiff: false, hasCommits: false, headSha: '' },
+    (_payload, url) => {
+      assert.equal(url, '/api/dk-dsh-chronos/analysis-workspace')
+      if (replyMode === '403') return { status: 403, json: { error: 'Local owner GUI required.' } }
+      if (replyMode === '409') return { status: 409, json: { error: 'Refresh.' } }
+      return { json: { ...card.scope, workspaceId: 'ws-analysis-1', prompt: 'Read-only analysis prompt' } }
+    },
+    {
+      uiWorkspace: { startSession(id, opts) { started.push({ id, opts }) } },
+      workspaces,
+    },
+    issueProjection({ phase: 'failed', attentionKind: 'blocked', canAnalyzeWorktree: true }),
+  )
+  const btn = card.button(card.t('analyzeWorktree'))
+  assert.ok(btn && !btn.disabled)
+  btn.onClick({}); await new Promise(setImmediate)
+  assert.deepEqual(started, [], 'waits for workspace catalog snapshot before calling startSession')
+  emitWorkspace('ws-analysis-1')
+  await new Promise(setImmediate)
+  assert.deepEqual(JSON.parse(JSON.stringify(started)), [{ id: 'ws-analysis-1', opts: { prompt: 'Read-only analysis prompt', whenDraftExists: 'keep' } }])
+  assert.deepEqual(card.requests.at(-1), card.scope)
+
+  // 403 and 409 error alerts
+  replyMode = '403'
+  await card.click(card.t('analyzeWorktree'))
+  assert.match(card.message('alert'), /Local management access also requires remote access to be disabled|signed-in owner/)
+
+  replyMode = '409'
+  await card.click(card.t('analyzeWorktree'))
+  assert.match(card.message('alert'), /worktree is unavailable/i)
+})
+
+test('sidebar ReviewPanel renders Analyze in workspace for eligible held cards and surfaces errors', async () => {
+  const ui = componentHost(), sessionId = 'workspace-session', scope = { repo: entry.repo, number: 3, revision: '11111111-1111-4111-8111-111111111111' }
+  const started = []
+  let items = [], replyMode = 'ok'
+  const listeners = new Set()
+  const workspaces = {
+    list: {
+      getSnapshot: () => ({ items }),
+      subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
+    },
+  }
+  const row = { ...scope, phase: 'awaiting-approval', attentionKind: 'policy', canAnalyzeWorktree: true, canInstruct: false, agentTest: 'unknown', verification: 'not-run', target: 'main', title: 'Policy hold' }
+  const m = mount(
+    (p, url) => {
+      if (url === '/api/dk-dsh-chronos/analysis-workspace') {
+        if (replyMode === '403') return { status: 403, json: { error: 'Local owner GUI required.' } }
+        if (replyMode === '409') return { status: 409, json: { error: 'Stale.' } }
+        return { json: { ...scope, workspaceId: 'ws-side-1', prompt: 'Policy prompt' } }
+      }
+      return { json: { tracked: true, active: [], pending: [row], merged: [] } }
+    },
+    true,
+    ui.react,
+    { uiWorkspace: { startSession(id, opts) { started.push({ id, opts }) } }, workspaces },
+  )
+  const slot = 'sidebar.right.pane.tab'
+  const { reviews, startSession, workspaceCatalog } = m.slots.get(slot).inject(sessionId)
+  const t = k => m.messages.en[k]
+  const render = () => ui.render(m.components.get(slot), { reviews, startSession, workspaceCatalog, t })
+  let nodes = await render()
+  const btn = nodes.find(n => n.type === 'button' && n.props.children.flat(Infinity).includes(t('analyzeWorktree')))
+  assert.ok(btn && !btn.props.disabled)
+  btn.props.onClick({})
+  await new Promise(setImmediate)
+  assert.deepEqual(started, [])
+  items = [{ workspaceId: 'ws-side-1' }]
+  for (const fn of listeners) fn()
+  await new Promise(setImmediate)
+  assert.deepEqual(JSON.parse(JSON.stringify(started)), [{ id: 'ws-side-1', opts: { prompt: 'Policy prompt', whenDraftExists: 'keep' } }])
+
+  replyMode = '409'
+  nodes = await render()
+  nodes.find(n => n.type === 'button' && n.props.children.flat(Infinity).includes(t('analyzeWorktree'))).props.onClick({})
+  await new Promise(setImmediate)
+  nodes = await render()
+  assert.ok(nodes.some(n => n.props.role === 'alert' && n.props.children.includes(t('analyzeWorktreeStale'))))
+
+  replyMode = '403'
+  nodes.find(n => n.type === 'button' && n.props.children.flat(Infinity).includes(t('analyzeWorktree'))).props.onClick({})
+  await new Promise(setImmediate)
+  nodes = await render()
+  assert.ok(nodes.some(n => n.props.role === 'alert' && n.props.children.includes(t('localOnly'))))
 })
