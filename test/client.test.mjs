@@ -1196,21 +1196,21 @@ test('the repository overview alone offers the localized global mode when suppor
 
 test('owner access denials name the failed condition and the real configuration switch', async () => {
   const cases = [
-    ['LISTENER_NOT_LOOPBACK', 'accessListener'],
-    ['REMOTE_PEER', 'accessPeer'],
-    ['HOST_NOT_LOOPBACK', 'accessHost'],
-    ['FORWARDED_HEADERS', 'accessForwarded'],
+    ['LISTENER_NOT_LOOPBACK', 'accessListener', true],
+    ['REMOTE_PEER', 'accessPeer', true],
+    ['HOST_NOT_LOOPBACK', 'accessHost', true],
+    ['FORWARDED_HEADERS', 'accessForwarded', false],
   ]
   for (const lang of ['en', 'zh']) {
-    for (const [code, key] of cases) {
+    for (const [code, key, namesPatchFile] of cases) {
       const panel = await modePanel(() => ({ status: 403, json: { error: 'Local owner GUI required.', code } }), lang)
       const alert = panel.text('alert')
       assert.ok(alert.includes(panel.t(key)), `${lang} ${code}`)
       assert.match(alert, /managementAccess: network/, `${lang} ${code}`)
-      assert.match(alert, /cordis\.patch\.yml/, `${lang} ${code}`)
+      if (namesPatchFile) assert.match(alert, /cordis\.patch\.yml/, `${lang} ${code}`)
       assert.doesNotMatch(alert, /remote access|关闭远程访问/, `${lang} ${code}`)
     }
-    for (const [code, key] of [['REMOTE_AUTHORITIES', 'accessAuthorities'], ['OWNER_SESSION_REQUIRED', 'accessOwner'], ['ORIGIN_MISMATCH', 'accessOrigin']]) {
+    for (const [code, key] of [['REMOTE_AUTHORITIES', 'accessAuthorities'], ['OWNER_SESSION_REQUIRED', 'accessOwner'], ['ORIGIN_MISMATCH', 'accessOrigin'], ['HOST_MISMATCH', 'accessHostMismatch'], ['HOST_INVALID', 'accessHostMismatch']]) {
       const panel = await modePanel(() => ({ status: 403, json: { error: 'Owner GUI required.', code } }), lang)
       assert.ok(panel.text('alert').includes(panel.t(key)), `${lang} ${code}`)
     }
