@@ -86,7 +86,14 @@ window.__ModuleLoader__.load({
         pauseTitle: 'Pause {repo}?', pauseHint: 'Stop picking up new work for this repository. Work already in progress may finish.',
         enableTitle: 'Enable {repo}?', enableHint: 'Every new issue starts a local investigation. Set up independent verification first. For npm tests, run chronos-prepare-npm-container <repo> and save its solverContainer settings.',
         removeTitle: 'Remove {repo}?', removeHint: 'Remove this entry from the configuration, not the local checkout or GitHub repository. Work already in progress may finish.',
-        failed: 'Could not load the repository list.', rejected: 'Could not save these settings.', localOnly: 'Manage repositories from the signed-in owner’s DSH window. Local management access also requires remote access to be disabled.',
+        failed: 'Could not load the repository list.', rejected: 'Could not save these settings.', localOnly: 'Manage repositories from the signed-in owner’s DSH window. Local management access requires DSH on a loopback address with `managementAccess: local`; for a trusted intranet deployment, set `managementAccess: network` in the Chronos plugin configuration (`cordis.patch.yml`).',
+        accessListener: 'This DSH listener is bound to a non-loopback address, so `managementAccess: local` cannot admit repository management from this browser. For a trusted intranet deployment, set `managementAccess: network` in the Chronos plugin configuration (`cordis.patch.yml`); otherwise bind DSH to a loopback address.',
+        accessPeer: 'This request reached DSH from a non-loopback address. Open DSH through its loopback address, or, for a trusted intranet deployment, set `managementAccess: network` in the Chronos plugin configuration (`cordis.patch.yml`).',
+        accessHost: 'The request Host does not match this loopback DSH listener. Open DSH at http://127.0.0.1:<port> or http://localhost:<port>, or, for a trusted intranet deployment, set `managementAccess: network` in the Chronos plugin configuration (`cordis.patch.yml`).',
+        accessForwarded: 'A forwarding header was present (for example X-Forwarded-*), so Chronos rejected this proxied management request. Access DSH directly; `managementAccess: network` does not bypass this check.',
+        accessAuthorities: 'DSH currently trusts remote request authorities, which Chronos never accepts for owner management. Remove the remote/trusted-host deployment setting and access DSH directly.',
+        accessOwner: 'This browser is not the signed-in DSH owner session. Sign in to DSH as the owner and open Chronos from that window.',
+        accessOrigin: 'This request was not sent by the DSH Web UI itself. Open Chronos from the DSH window and try again.',
         stale: 'Settings changed elsewhere. Reload the list and review the latest version before trying again. Reloading discards this draft.',
         uncertain: 'The save could not be confirmed. Reload the list to check the saved settings before trying again. Reloading discards this draft.',
         statusRunning: 'Watcher running', statusStarting: 'Watcher starting', statusError: 'Watcher failed', statusStopped: 'Watcher stopped', statusDisabled: 'No enabled repositories',
@@ -186,7 +193,14 @@ window.__ModuleLoader__.load({
         pauseTitle: '暂停 {repo}？', pauseHint: '停止接收此仓库的新任务。已开始的任务仍可能继续执行至完成。',
         enableTitle: '启用 {repo}？', enableHint: '每个新议题都会启动本地调查。先配置独立复验。npm 项目请运行 chronos-prepare-npm-container <仓库路径>，把验证通过后输出的 solverContainer 保存到本仓库设置。',
         removeTitle: '移除 {repo}？', removeHint: '仅从配置中移除该条目，不会删除本地检出目录或 GitHub 仓库。已开始的任务仍可能继续执行至完成。',
-        failed: '无法读取仓库列表。', rejected: '无法保存这些设置。', localOnly: '请通过已登录所有者的 DSH 界面管理仓库；本机模式还需关闭远程访问。',
+        failed: '无法读取仓库列表。', rejected: '无法保存这些设置。', localOnly: '请通过已登录所有者的 DSH 界面管理仓库。本机模式要求 DSH 监听 loopback 地址并使用 `managementAccess: local`；可信内网部署可在 Chronos 插件配置（`cordis.patch.yml`）中改为 `managementAccess: network`。',
+        accessListener: '当前 DSH 监听在非 loopback 地址，`managementAccess: local` 无法允许此浏览器管理仓库。可信内网部署请在 Chronos 插件配置（`cordis.patch.yml`）中设置 `managementAccess: network`；否则请让 DSH 只监听 loopback 地址。',
+        accessPeer: '请求来自非 loopback 地址。请改用 DSH 的 loopback 地址打开界面；可信内网部署也可在 Chronos 插件配置（`cordis.patch.yml`）中设置 `managementAccess: network`。',
+        accessHost: '请求的 Host 与当前 loopback DSH 监听地址不匹配。请用 http://127.0.0.1:<端口> 或 http://localhost:<端口> 打开 DSH；可信内网部署也可在 Chronos 插件配置（`cordis.patch.yml`）中设置 `managementAccess: network`。',
+        accessForwarded: '请求带有转发头（如 X-Forwarded-*），Chronos 拒绝经反向代理的管理请求。请直连 DSH；`managementAccess: network` 不能绕过此检查。',
+        accessAuthorities: 'DSH 当前信任远程请求 authority，Chronos 不接受这种所有者管理请求。请移除远程/受信任主机部署设置并直连 DSH。',
+        accessOwner: '当前浏览器不是已登录的 DSH 所有者会话。请以所有者登录 DSH，并从该窗口打开 Chronos。',
+        accessOrigin: '请求并非由当前 DSH Web 界面发出。请从 DSH 界面打开 Chronos 后重试。',
         stale: '仓库配置已在别处更改。请重新加载列表，核对最新配置后再操作。重新加载将放弃本次草稿。',
         uncertain: '无法确认更改是否已保存。请重新加载列表，核对已保存的设置后再操作。重新加载将放弃本次草稿。',
         statusRunning: '监听器运行中', statusStarting: '监听器正在启动', statusError: '监听器未能运行', statusStopped: '监听器已停止', statusDisabled: '没有已启用的仓库',
@@ -426,8 +440,26 @@ window.__ModuleLoader__.load({
       return data
     }
 
+    // Stable owner-admission codes from the host. Anything unrecognized falls
+    // back to the generic local-owner message; raw server text is never shown.
+    const ownerAccessKeys = {
+      LISTENER_NOT_LOOPBACK: 'accessListener',
+      REMOTE_PEER: 'accessPeer',
+      HOST_NOT_LOOPBACK: 'accessHost',
+      HOST_MISMATCH: 'accessHost',
+      HOST_INVALID: 'accessHost',
+      FORWARDED_HEADERS: 'accessForwarded',
+      REMOTE_AUTHORITIES: 'accessAuthorities',
+      OWNER_SESSION_REQUIRED: 'accessOwner',
+      ORIGIN_MISMATCH: 'accessOrigin',
+      CROSS_SITE_REQUEST: 'accessOrigin',
+      CSRF_MARKER_REQUIRED: 'accessOrigin',
+    }
+    const ownerAccessKey = code => typeof code === 'string' && Object.hasOwn(ownerAccessKeys, code) ? ownerAccessKeys[code] : null
+
     function httpError(action, status, data) {
       const err = Object.assign(new Error(typeof data?.error === 'string' ? data.error : ''), { status })
+      if (typeof data?.code === 'string') err.code = data.code
       if ([409, 503].includes(status) && ['request-changes', 'retry-failed', 'reset-rerun'].includes(action)) {
         const keys = status === 409
           ? { CHRONOS_BASE_ADVANCED: 'baseAdvanced', CHRONOS_RETRY_BASE_ADVANCED: 'retryBaseAdvanced', CHRONOS_RESET_WORKTREE_CHANGED: 'resetWorktreeChanged',
@@ -1532,11 +1564,13 @@ window.__ModuleLoader__.load({
           }
         } catch (e) {
           if (!ctl.signal.aborted && savingMode) {
-            const key = acknowledged || !e.status || e.status >= 500 ? 'modeUncertain' : e.status === 403 ? 'localOnly' : 'modeRefused'
+            const access = e.status === 403 ? ownerAccessKey(e.code) : null
+            const key = acknowledged || !e.status || e.status >= 500 ? 'modeUncertain' : access ?? (e.status === 403 ? 'localOnly' : 'modeRefused')
             setError({ key, reload: true })
           } else if (!ctl.signal.aborted && !silent) {
-            const key = e.status === 403 ? 'localOnly' : e.status === 409 ? 'stale' : list ? 'failed' : !e.status || e.status >= 500 ? 'uncertain' : 'rejected'
-            setError({ key, detail: e.status && key !== 'stale' && key !== 'localOnly' ? e.message : '', reload: list || key !== 'rejected' })
+            const access = e.status === 403 ? ownerAccessKey(e.code) : null
+            const key = access ?? (e.status === 403 ? 'localOnly' : e.status === 409 ? 'stale' : list ? 'failed' : !e.status || e.status >= 500 ? 'uncertain' : 'rejected')
+            setError({ key, detail: e.status && !access && key !== 'stale' && key !== 'localOnly' ? e.message : '', reload: list || key !== 'rejected' })
           }
         } finally {
           if (pending.current?.ctl === ctl) { pending.current = null; setBusy('') }
