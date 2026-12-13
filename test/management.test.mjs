@@ -447,28 +447,29 @@ test('by default only the authenticated local browser can read or mutate reposit
   const raw = { repos: [addValue] }
   const { revision } = await ok(fixture(raw), { action: 'list' })
   const denied = [
-    ['nonlocal socket', null, { address: '192.0.2.10' }],
-    ['nonlocal deployment', h => { h.webServer.host = '192.0.2.1' }],
-    ['trusted remote authorities', h => { h.connection.allowsRemoteAuthorities = true }],
-    ['not admitted', h => { h.connection.admit = () => ({ rejection: 401 }) }],
-    ['separate owner API peer', h => { h.connection.admit = () => ({ peer: { principal: { kind: 'owner' } } }) }],
-    ['shared peer', h => { h.connection.browserPeer.principal.kind = 'viewer' }],
-    ['nonlocal host', null, { headers: { host: 'elsewhere.test:4000', origin: 'http://elsewhere.test:4000' } }],
-    ['wrong listener port', null, { headers: { host: 'localhost:4001', origin: 'http://localhost:4001' } }],
-    ['cross-origin', null, { headers: { origin: 'http://127.0.0.1:4001' } }],
-    ['wrong scheme', null, { headers: { origin: 'https://127.0.0.1:4000' } }],
-    ['opaque origin', null, { headers: { origin: 'null' } }],
-    ['cross-site', null, { headers: { 'sec-fetch-site': 'cross-site' } }],
-    ['no CSRF marker', null, { headers: { 'x-dk-chronos': undefined } }],
-    ['forwarded authority', null, { headers: { 'x-forwarded-host': 'localhost' } }],
-    ['proxied connection', null, { headers: { forwarded: 'for=127.0.0.1' } }],
+    ['nonlocal socket', null, { address: '192.0.2.10' }, 'REMOTE_PEER'],
+    ['nonlocal deployment', h => { h.webServer.host = '192.0.2.1' }, undefined, 'LISTENER_NOT_LOOPBACK'],
+    ['trusted remote authorities', h => { h.connection.allowsRemoteAuthorities = true }, undefined, 'REMOTE_AUTHORITIES'],
+    ['not admitted', h => { h.connection.admit = () => ({ rejection: 401 }) }, undefined, 'OWNER_SESSION_REQUIRED'],
+    ['separate owner API peer', h => { h.connection.admit = () => ({ peer: { principal: { kind: 'owner' } } }) }, undefined, 'OWNER_SESSION_REQUIRED'],
+    ['shared peer', h => { h.connection.browserPeer.principal.kind = 'viewer' }, undefined, 'OWNER_SESSION_REQUIRED'],
+    ['nonlocal host', null, { headers: { host: 'elsewhere.test:4000', origin: 'http://elsewhere.test:4000' } }, 'HOST_NOT_LOOPBACK'],
+    ['wrong listener port', null, { headers: { host: 'localhost:4001', origin: 'http://localhost:4001' } }, 'HOST_MISMATCH'],
+    ['cross-origin', null, { headers: { origin: 'http://127.0.0.1:4001' } }, 'ORIGIN_MISMATCH'],
+    ['wrong scheme', null, { headers: { origin: 'https://127.0.0.1:4000' } }, 'ORIGIN_MISMATCH'],
+    ['opaque origin', null, { headers: { origin: 'null' } }, 'ORIGIN_MISMATCH'],
+    ['cross-site', null, { headers: { 'sec-fetch-site': 'cross-site' } }, 'CROSS_SITE_REQUEST'],
+    ['no CSRF marker', null, { headers: { 'x-dk-chronos': undefined } }, 'CSRF_MARKER_REQUIRED'],
+    ['forwarded authority', null, { headers: { 'x-forwarded-host': 'localhost' } }, 'FORWARDED_HEADERS'],
+    ['proxied connection', null, { headers: { forwarded: 'for=127.0.0.1' } }, 'FORWARDED_HEADERS'],
   ]
-  for (const [name, setup, opts] of denied) {
+  for (const [name, setup, opts, code] of denied) {
     const host = fixture(raw); setup?.(host)
     for (const action of [{ action: 'list' }, { action: 'models' }, { action: 'issues', repo: addValue.repo, page: 1 },
       { action: 'issues', repo: null, page: 1, phases: ['working'] }, { action: 'remove', repo: addValue.repo, revision }]) {
       const { status, body, headers } = await host.post(action, opts)
-      assert.equal(status, 403, name); assert.deepEqual(Object.keys(body), ['error'], name)
+      assert.equal(status, 403, name); assert.deepEqual(Object.keys(body).sort(), ['code', 'error'], name)
+      assert.equal(body.code, code, name)
       assert.equal(headers['cache-control'], 'no-store', name); assert.equal(headers['access-control-allow-origin'], undefined, name)
     }
     assert.deepEqual(host.entry.options.config, raw, name)
@@ -485,17 +486,18 @@ test('managementAccess network trusts a remote owner session but never weakens a
   const paused = await ok(host, { action: 'toggle', repo: addValue.repo, enabled: false, revision: list.revision }, remote)
   assert.equal(paused.repos[0].enabled, false)
   const denied = [
-    ['trusted remote authorities', h => { h.connection.allowsRemoteAuthorities = true }],
-    ['not admitted', h => { h.connection.admit = () => ({ rejection: 401 }) }],
-    ['separate owner API peer', h => { h.connection.admit = () => ({ peer: { principal: { kind: 'owner' } } }) }],
-    ['shared peer', h => { h.connection.browserPeer.principal.kind = 'viewer' }],
+    ['trusted remote authorities', h => { h.connection.allowsRemoteAuthorities = true }, 'REMOTE_AUTHORITIES'],
+    ['not admitted', h => { h.connection.admit = () => ({ rejection: 401 }) }, 'OWNER_SESSION_REQUIRED'],
+    ['separate owner API peer', h => { h.connection.admit = () => ({ peer: { principal: { kind: 'owner' } } }) }, 'OWNER_SESSION_REQUIRED'],
+    ['shared peer', h => { h.connection.browserPeer.principal.kind = 'viewer' }, 'OWNER_SESSION_REQUIRED'],
   ]
-  for (const [name, setup] of denied) {
+  for (const [name, setup, code] of denied) {
     const other = fixture(raw)
     other.webServer.host = '192.0.2.1'
     setup(other)
     for (const action of [{ action: 'list' }, { action: 'models' }, { action: 'remove', repo: addValue.repo, revision: list.revision }]) {
-      assert.equal((await other.post(action, remote)).status, 403, name)
+      const { status, body } = await other.post(action, remote)
+      assert.equal(status, 403, name); assert.equal(body.code, code, name)
     }
     assert.deepEqual(other.entry.options.config, raw, name)
   }
@@ -506,8 +508,9 @@ test('managementAccess network trusts a remote owner session but never weakens a
     { host: 'chronos.internal:4001', origin: 'http://chronos.internal:4001' }, { host: 'chronos.internal', origin: 'http://chronos.internal' },
     { host: 'chronos.internal/path', origin: 'http://chronos.internal:4000' },
   ]) {
-    const { status } = await host.post({ action: 'list' }, { ...remote, headers: { ...remote.headers, ...headers } })
+    const { status, body } = await host.post({ action: 'list' }, { ...remote, headers: { ...remote.headers, ...headers } })
     assert.equal(status, 403, JSON.stringify(headers))
+    assert.ok(['FORWARDED_HEADERS', 'ORIGIN_MISMATCH', 'CROSS_SITE_REQUEST', 'CSRF_MARKER_REQUIRED', 'HOST_MISMATCH', 'HOST_INVALID'].includes(body.code), JSON.stringify([headers, body.code]))
   }
 })
 

@@ -1159,7 +1159,7 @@ async function modePanel(respond, lang = 'en') {
   const click = async label => { const b = button(label); assert.ok(b && !b.disabled, label); b.onClick({}); await render() }
   const select = () => nodes.find(n => n.type === 'select' && n.props['aria-labelledby'] === 'dc-execution-mode')?.props
   await render()
-  return { requests: m.requests, render, button, click, select, nodes: () => nodes,
+  return { requests: m.requests, render, button, click, select, nodes: () => nodes, t,
     choose: async mode => { select().onChange({ target: { value: mode } }); await render() },
     option: mode => nodes.find(n => n.type === 'option' && n.props.value === mode)?.props,
     text: (role) => nodes.filter(n => !role || n.props.role === role).flatMap(n => n.props.children.flat(Infinity)).filter(s => typeof s === 'string').join(' '),
@@ -1192,6 +1192,33 @@ test('the repository overview alone offers the localized global mode when suppor
   }
   const old = await modePanel(() => ({ json: snapshot }))
   assert.ok(!old.select()); assert.ok(old.button('Edit settings'))
+})
+
+test('owner access denials name the failed condition and the real configuration switch', async () => {
+  const cases = [
+    ['LISTENER_NOT_LOOPBACK', 'accessListener', true],
+    ['REMOTE_PEER', 'accessPeer', true],
+    ['HOST_NOT_LOOPBACK', 'accessHost', true],
+    ['FORWARDED_HEADERS', 'accessForwarded', false],
+  ]
+  for (const lang of ['en', 'zh']) {
+    for (const [code, key, namesPatchFile] of cases) {
+      const panel = await modePanel(() => ({ status: 403, json: { error: 'Local owner GUI required.', code } }), lang)
+      const alert = panel.text('alert')
+      assert.ok(alert.includes(panel.t(key)), `${lang} ${code}`)
+      assert.match(alert, /managementAccess: network/, `${lang} ${code}`)
+      if (namesPatchFile) assert.match(alert, /cordis\.patch\.yml/, `${lang} ${code}`)
+      assert.doesNotMatch(alert, /remote access|关闭远程访问/, `${lang} ${code}`)
+    }
+    for (const [code, key] of [['REMOTE_AUTHORITIES', 'accessAuthorities'], ['OWNER_SESSION_REQUIRED', 'accessOwner'], ['ORIGIN_MISMATCH', 'accessOrigin'], ['HOST_MISMATCH', 'accessHostMismatch'], ['HOST_INVALID', 'accessHostMismatch']]) {
+      const panel = await modePanel(() => ({ status: 403, json: { error: 'Owner GUI required.', code } }), lang)
+      assert.ok(panel.text('alert').includes(panel.t(key)), `${lang} ${code}`)
+    }
+    const fallback = await modePanel(() => ({ status: 403, json: { error: 'Local owner GUI required.', code: 'UNRECOGNIZED' } }), lang)
+    assert.ok(fallback.text('alert').includes(fallback.t('localOnly')), lang)
+    assert.match(fallback.text('alert'), /managementAccess: local/, lang)
+    assert.doesNotMatch(fallback.text('alert'), /remote access|关闭远程访问/, lang)
+  }
 })
 
 test('the global mode setting is a compact footer below the repositories', async () => {
