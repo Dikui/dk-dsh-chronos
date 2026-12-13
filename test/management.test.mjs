@@ -40,7 +40,8 @@ function fixture(raw = {}, opts = {}) {
   // Optional Cordis service lookup, including removal or a changed provider catalog.
   const webCtx = { fiber: {}, connection, 'connection.authentication': authentication, webServer, configEditor,
     get: name => name === 'deviceHub' ? opts.deviceHub
-      : name === 'sessionController' && opts.missing !== name ? { modelCatalog: opts.catalog ?? liveCatalog } : undefined,
+      : name === 'modelController' && opts.missing !== name ? { catalog: opts.catalog ?? liveCatalog }
+      : name === 'sessionController' ? opts.sessionController : undefined,
     on(event, listener) { assert.equal(event, 'connection/request'); handlers.push(listener) } }
   const ctx = { fiber: { entry }, get: name => ({ agents:opts.agents, profileContext:opts.profileContext, agentPresets:opts.agentPresets })[name], logger: { info() {}, warn() {}, error() {} }, effect(f) { effects++; opts.effect?.(f) },
     inject(names, mount) { if (names.every(n => webCtx[n] && n !== opts.missing)) mount(webCtx) } }
@@ -312,9 +313,18 @@ test('the owner sees only exact model routes and advertised effort IDs from the 
   assert.deepEqual(await ok(host, { action: 'models' }), { routes: [], partial: false })
 })
 
+test('DSH 0.2 still lists model routes through the session catalog', async () => {
+  const host = fixture({}, { missing: 'modelController', sessionController: { modelCatalog: liveCatalog } })
+  assert.deepEqual((await ok(host, { action: 'models' })).routes[0], { provider: 'alpha', model: 'shared', efforts: ['high'] })
+})
+
 test('an unavailable model catalog does not leak its error or prevent a legacy repository from being paused or removed', async () => {
   const legacy = { repo: 'team/old', path: settings.path }
-  for (const opts of [{ missing: 'sessionController' }, { catalog: () => { throw Error('private adapter detail') } }, { catalog: () => ({}) }]) {
+  for (const opts of [
+    { missing: 'modelController' },
+    { catalog: () => { throw Error('private adapter detail') }, sessionController: { modelCatalog: liveCatalog } },
+    { catalog: () => ({}) },
+  ]) {
     const host = fixture({ repos: [legacy] }, opts)
     const unavailable = await host.post({ action: 'models' })
     assert.equal(unavailable.status, 503); assert.doesNotMatch(JSON.stringify(unavailable.body), /private adapter detail/)
