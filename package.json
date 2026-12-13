@@ -30,7 +30,9 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs test/host-session-backend.mjs test/host-session-worktree.mjs"
+    "test": "node scripts/regular.mjs",
+    "test:isolation": "node scripts/native.mjs",
+    "verify": "node scripts/verify.mjs"
   },
   "keywords": [
     "dsh",
@@ -39,6 +41,9 @@
     "github",
     "issues"
   ],
+  "devDependencies": {
+    "@deepseek-ai/schemastery": "3.19.0"
+  },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1",
     "@deepseek-ai/schemastery": "^3.18.4"

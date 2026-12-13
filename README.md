@@ -167,10 +167,31 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 - 管理写权限默认绑定本机 loopback。将 `managementAccess` 设为 `network` 后，信任从「物理位置」换成「已登录 owner 会话」：任何持有该 owner 登录态的浏览器都能改仓库配置、提交审核决定。GUI URL 中的 `?token=` 必须按密钥对待，只应在可信内网使用；仍拒绝转发头，反向代理场景不在支持范围。
 - 正常流程由插件推送，提示词禁止会话 push。独立 worktree 不是安全容器：CLI 提交需授权仓库共享的 Git 元数据（refs、配置、hooks 等）；插件还会在本机执行配置的测试命令。只对信任的仓库代码、测试命令和 profile 开启监听。恢复时会核对 worktree 注册、Git 仓库、分支和已保存会话的最后执行目录；已在 Host 打开、无法读取或目录不匹配的会话不会续接。该预检不是跨进程写锁，请勿在其他客户端同时恢复同一个 CLI 会话。
 
+### 独立复验与委派检查
+
+| 用途 | 后端 | 约束 |
+|---|---|---|
+| 原生提交复验 | macOS Seatbelt / Linux Bubblewrap | 只读提交快照；不读取调用者的工作树或包缓存 |
+| 显式配置 `solverContainer` 的提交复验 | 固定镜像、专用本地 Docker 服务 | 可写临时副本，禁用网络，不回传修改 |
+| 委派检查及基准测试 | macOS Seatbelt | 只允许指定程序，禁止派生进程、写入及读取隐藏文件；只回传退出码或限定数值 |
+
+全局 `verificationNode` 可设为管理员控制的独立 `node` 绝对路径，不要指向待验证仓库。留空沿用宿主运行时；macOS 需仅链接系统库。显式指定时，原生复验会在相同隔离策略内先执行 `node --version`，失败不回退。容器使用镜像内的 Node。
+
+原生执行前先用固定命令检查隔离能力。若外层 Seatbelt 阻止再次建立沙箱，复验返回 `isolation_unavailable`，冻结检查阻塞交付，不请求写者修复。只有实际检查失败才返回 `check_failed`。超时、取消、运行时不可用和快照准备失败分别以 `timeout`、`cancelled`、`runtime_unavailable`、`snapshot_failed` 标识。不会将原始命令输出写入复验结果。可写容器不能替代只读检查，也不会自动探测或连接宿主 Docker 服务。
+
 ## 开发
 
+在 macOS 上从可信开发工作树运行完整验收，不要再套一层 `sandbox-exec`。需要 `~/.local/bin/dsh-dev`、系统 Git、Python 3 和支持权限模型及 `--test-isolation=none` 的 Node（已验证 24.22.3）。
+
 ```bash
-npm test
+npm run verify
 ```
+
+1. `~/.local/bin/dsh-dev test .` 在受保护的副本中安装开发依赖、运行 `npm test`（常规测试及嵌套拒绝回归）、临时安装插件并合成配置。这一步单独通过不代表完整验收。
+2. `npm run test:isolation` 在另一份临时源码中执行真实 Seatbelt 测试。若默认 Node 依赖沙箱不可读的动态库，用 `CHRONOS_TEST_NODE=/绝对路径/node npm run verify` 指定可信、自包含的 Node。不可用、测试缺失、跳过或失败时门禁失败，不会回退到裸命令。
+
+在 `test/` 下新增 `*.test.mjs` 默认进入常规阶段；需要真实隔离的使用 `*.isolation.test.mjs`。两个阶段都必须通过。原有 Docker 集成用例另需 `CHRONOS_TEST_DOCKER_SOCKET` 和 `CHRONOS_TEST_DOCKER_IMAGE`，仅使用专用测试服务与不可变镜像 ID；未配置时不计作已验证。
+
+原生阶段使用独立 HOME、DSH_HOME、临时目录和环境白名单。测试驱动使用 Node 文件权限，Git、pgrep 及传递打开的文件描述符执行实际 fsync 的 Python 助手各自受 Seatbelt 限制。被验证的命令仍由 Chronos 原有策略隔离。驱动需要创建子进程，Node 权限和测试钩子不是恶意代码安全边界；不要在未审查的分支上运行。验收不涉及日常插件部署、界面或真实账号。
 
 `test/flow.test.mjs` 用真实 git（本地 bare 仓库）、内存版 GitHub 和一个假 dsh（`test/fixtures/fake-dsh.mjs`）跑完整流程。在真实 dsh 环境下的测试清单见 [docs/test-plan.md](docs/test-plan.md)。
