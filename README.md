@@ -118,6 +118,8 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 
 **原生会话与工作区**：选择 DSH 中的任一可用模式后，新 Issue 在独立 worktree 创建对应的会话，使用仓库选定的 DSH 模型，不需要另配后台模型。用 Chronos 议题记录打开会话。DSH `0.2.2-rc.5` 用创建目录确定沙箱写入根，因此原生任务会话不加入原仓库工作区。原来由 CLI 处理的记录继续使用原执行器。旧的 `sessionBackend: host` 原仓库归组设置仍不支持，无需启用它。详见[运维手册](docs/issue-solver/v1/operator.md)。
 
+原生受限会话兼容 DSH 0.2 和 0.3 两条接口路径。已在 `0.3.0-rc.1` 上用离线模型验证工具白名单、工作区隔离与恢复会话时的权限回收。此适配不改变旧版独立 CLI 执行器的版本要求。
+
 ## 配置
 
 全局：

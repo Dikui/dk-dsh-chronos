@@ -21,11 +21,13 @@ async function compose(req, anchor, home, stream, t, { scopedGuide, hostGuide, w
   ctx.baseUrl = pathToFileURL(anchor).href
   ctx.provide('profileContext', { installAnchor: anchor, dir: home })
   t.after(() => ctx.fiber.dispose())
+  const modern = req('@deepseek-ai/dsh/package.json').version.startsWith('0.3.')
   for (const [name, config] of [
     ['storage'], ['storage-json', { root: join(home, 'kv') }], ['storage-domain', { backend: 'json' }],
     ['session-persistence-jsonl', { root: join(home, 'sessions'), compression: 'none' }],
-    ['session'], ['session-query'], ['workspace'], ['session-projection'], ['llm'],
-    ['system-prompt'], ['tools'], ['tool-executor-native'], ['agent'], ['agent-loop'],
+    ...(modern ? [['session-store'], ['session-data-persisted']] : [['session']]),
+    ['session-query'], ['workspace'], ['session-projection'], ['llm'],
+    ['system-prompt'], ['tools'], [modern ? 'tool-registry-native' : 'tool-executor-native'], ['agent'], ['agent-loop'],
     ['fs-local', { cwd: home }], ['working-directory', { defaultDirectory: home }],
     ...(withSkills ? [['skill']] : []), ['agent-default-model', { provider: 'unused-default', model: 'unused' }],
     ['typert-registry'], ['api-remote-access'], ['api-gateway'], ['attachment-local', { dshHome: home }],
@@ -37,7 +39,7 @@ async function compose(req, anchor, home, stream, t, { scopedGuide, hostGuide, w
   await ctx.plugin(class OfflineLoader extends Loader { commit() {} })
   await ctx.plugin(req('@deepseek-ai/dsh-agent-preset-registry').default, { default: 'pstack' })
   await ctx.plugin({ name: 'unreachable-upload', apply(c) { c.provide('fileUploads', { registerAgentResolver: () => () => {} }) } })
-  await ctx.plugin(req('@deepseek-ai/dsh-api-session-controller').default, { nativeOpen: false })
+  await ctx.plugin(req('@deepseek-ai/dsh-api-session-controller').default, modern ? {} : { nativeOpen: false })
   // Synthetic Helm-like provider for the `pstack` ID, with no legacy standalone bundle.
   // A counter detects breaches of the grants without giving inherited tools real side effects.
   const dangerous = []

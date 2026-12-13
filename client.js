@@ -59,6 +59,7 @@ window.__ModuleLoader__.load({
         modeUncertain: 'The saved mode could not be confirmed. Recheck availability before trying again.',
         recheckMode: 'Recheck availability', modeReady: '{mode} is ready.', modeUnavailable: '{mode} is unavailable',
         host_unavailable: 'This DSH host cannot start a restricted session.',
+        host_version: 'Chronos does not support this DSH version for restricted sessions.',
         pstack_unavailable: 'Pstack is not available in this DSH host.',
         preset_unavailable: 'The mode is no longer installed or could not be loaded by DSH.',
         runner_unavailable: 'The background DSH launcher or its configuration is unavailable.',
@@ -167,6 +168,7 @@ window.__ModuleLoader__.load({
         modeUncertain: '无法确认模式是否已保存。请先重新检测，再决定是否重试。',
         recheckMode: '重新检测', modeReady: '{mode} 已就绪。', modeUnavailable: '{mode} 不可用',
         host_unavailable: '当前 DSH 无法启动受限会话。',
+        host_version: 'Chronos 暂不支持在此版本的 DSH 上启动受限会话。',
         pstack_unavailable: '当前 DSH 未提供 Pstack 模式。',
         preset_unavailable: '当前 DSH 已移除或未能加载此模式。',
         runner_unavailable: '后台 DSH 启动器或其配置不可用。',
@@ -1240,7 +1242,7 @@ window.__ModuleLoader__.load({
     }
 
     // Backend reasons are stable codes, not displayable diagnostics or paths.
-    const modeReasons = new Set(['host_unavailable', 'pstack_unavailable', 'preset_unavailable', 'runner_unavailable', 'model_unavailable', 'unsafe_paths', 'endpoint_unavailable', 'probe_failed'])
+    const modeReasons = new Set(['host_unavailable', 'host_version', 'pstack_unavailable', 'preset_unavailable', 'runner_unavailable', 'model_unavailable', 'unsafe_paths', 'endpoint_unavailable', 'probe_failed'])
     const builtInModeLabels = new Map([['preset:standard', 'standardMode'], ['preset:ptc', 'ptcMode'],
       ['preset:minimal', 'minimalMode'], ['preset:cordis', 'creatorMode']])
     function ExecutionMode({ mode, revision, t, disabled, busy, submit, recheck }) {
