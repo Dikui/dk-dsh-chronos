@@ -274,6 +274,7 @@ function fixture(t, overrides = {}) {
   const peer = { principal: { kind: 'owner' } }
   let handler
   const web = { connection: { browserPeer: peer, admit: () => ({ peer }), allowsRemoteAuthorities: false },
+    'connection.authentication': {},
     webServer: { host: '127.0.0.1', port: 4500, protocol: 'http:' },
     workspaceRegistry: { list: () => [{ path, sessionIds: ['ordinary', 'issue-session'] }, { path: '/different', sessionIds: ['other'] }] },
     on: (event, fn) => { assert.equal(event, 'connection/request'); handler = fn } }

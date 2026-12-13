@@ -26,7 +26,8 @@ const liveCatalog = () => ({
 function fixture(raw = {}, opts = {}) {
   const entry = { options: { config: structuredClone(raw) } }
   const browserPeer = { principal: { kind: 'owner' } }
-  const connection = { allowsRemoteAuthorities: false, browserPeer, admit: () => ({ peer: browserPeer }) }
+  const authentication = { authenticate: opts.authenticate ?? (() => ({ peer: browserPeer })) }
+  const connection = { allowsRemoteAuthorities: false, browserPeer, authentication, admit: req => authentication.authenticate(req) }
   const webServer = { host: '127.0.0.1', port: 4000, protocol: 'http:' }
   const configEditor = { async edit(target, change) {
     assert.equal(target, entry, 'edit the plugin entry, not the injected child')
@@ -37,8 +38,9 @@ function fixture(raw = {}, opts = {}) {
   } }
   const handlers = []; let effects = 0
   // Optional Cordis service lookup, including removal or a changed provider catalog.
-  const webCtx = { fiber: {}, connection, webServer, configEditor,
-    get: name => name === 'sessionController' && opts.missing !== name ? { modelCatalog: opts.catalog ?? liveCatalog } : undefined,
+  const webCtx = { fiber: {}, connection, 'connection.authentication': authentication, webServer, configEditor,
+    get: name => name === 'deviceHub' ? opts.deviceHub
+      : name === 'sessionController' && opts.missing !== name ? { modelCatalog: opts.catalog ?? liveCatalog } : undefined,
     on(event, listener) { assert.equal(event, 'connection/request'); handlers.push(listener) } }
   const ctx = { fiber: { entry }, get: name => ({ agents:opts.agents, profileContext:opts.profileContext, agentPresets:opts.agentPresets })[name], logger: { info() {}, warn() {}, error() {} }, effect(f) { effects++; opts.effect?.(f) },
     inject(names, mount) { if (names.every(n => webCtx[n] && n !== opts.missing)) mount(webCtx) } }
@@ -530,6 +532,42 @@ test('the management access switch is read per request and fails closed', async 
   assert.equal((await host.post({ action: 'list' }, remote)).status, 403)
 })
 
+test('a per-login Web owner can list and update repositories only while its browser binding is live', async () => {
+  const browser = { principal: { kind: 'owner' } }, api = { principal: { kind: 'owner' } }
+  const devices = new Map([[browser, { kind: 'browser' }]])
+  const host = fixture({ repos: [addValue] }, {
+    authenticate: ({ headers }) => ({ peer: headers.cookie === 'login' ? browser : api }),
+    deviceHub: { lookup: peer => devices.get(peer) },
+  })
+  const web = { headers: { cookie: 'login' } }
+  const list = await ok(host, { action: 'list' }, web)
+  assert.equal(list.repos[0].repo, addValue.repo)
+  const pause = { action: 'toggle', repo: addValue.repo, enabled: false, revision: list.revision }
+  assert.equal((await host.post(pause, { headers: { cookie: 'api' } })).status, 403)
+  assert.equal((await host.post(pause, { headers: { ...web.headers, origin: 'https://other.test' } })).status, 403)
+  assert.equal((await ok(host, pause, web)).repos[0].enabled, false)
+  devices.delete(browser)
+  assert.equal((await host.post({ action: 'list' }, web)).status, 403)
+})
+
+test('a distinct Desktop owner can load repositories but an API owner cannot impersonate the relay', async () => {
+  const desktop = { principal: { kind: 'owner' } }, api = { principal: { kind: 'owner' } }
+  const cookie = 'dsh-desktop-session=' + 'x'.repeat(43)
+  const host = fixture({ repos: [addValue] }, { authenticate({ headers }) {
+    if (headers.authorization === 'api') return { peer: api }
+    return headers.cookie === cookie ? { peer: desktop } : { rejection: 401 }
+  } })
+  const headers = { cookie, origin: undefined, 'sec-fetch-site': undefined }
+  const list = await ok(host, { action: 'list' }, { headers })
+  assert.equal(list.repos[0].repo, addValue.repo)
+  const remove = { action: 'remove', repo: addValue.repo, revision: list.revision }
+  for (const extra of [{ 'x-dk-chronos': undefined }, { authorization: 'api' },
+    { authorization: 'api', cookie: 'dsh-desktop-session=' + 'y'.repeat(43) }]) {
+    assert.equal((await host.post(remove, { headers: { ...headers, ...extra } })).status, 403)
+  }
+  assert.deepEqual(host.entry.options.config.repos, [addValue])
+})
+
 test('Desktop-forwarded owner requests still need the non-simple header', async () => {
   const host = fixture(); const desktop = { origin: undefined, 'sec-fetch-site': undefined }
   const { repos } = await ok(host, { action: 'list' }, { headers: desktop }); assert.deepEqual(repos, [])
@@ -886,7 +924,7 @@ test('idle configuration keeps management available without starting a watcher',
     assert.deepEqual(list.executionMode, missingCatalog())
     assert.equal((await host.post({ action: 'instruction', repo: addValue.repo, number: 3, revision: '11111111-1111-4111-8111-111111111111', note: 'explain' })).status, 503)
   }
-  for (const missing of ['connection', 'webServer', 'configEditor']) {
+  for (const missing of ['connection', 'connection.authentication', 'webServer', 'configEditor']) {
     const host = fixture({ repos: [addValue] }, { apply, missing }); assert.equal(host.mounted, false, missing)
     assert.equal(host.effects, 1, `headless watcher with no ${missing}`)
   }

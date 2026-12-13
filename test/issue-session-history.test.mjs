@@ -30,6 +30,7 @@ function fixture(t, managementAccess) {
     return { header, events, inheritedEventCount:0, cursor:events.length - 1, [Symbol.dispose]() { stats.released++ } }
   } }
   const web = { connection:{ browserPeer:peer, admit: () => ({peer}), allowsRemoteAuthorities:false },
+    'connection.authentication': {},
     webServer:{ host:'127.0.0.1', port:4500, protocol:'http:' }, configEditor:{}, get:key => key === 'sessionQuery' ? sessionQuery : undefined,
     on(event, fn) { assert.equal(event, 'connection/request'); handler = fn } }
   const entry = { options:{config:{ repos:[{ ...configured }], ...(managementAccess !== undefined && { managementAccess }) }} }

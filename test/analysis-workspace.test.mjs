@@ -55,6 +55,7 @@ function fixture(t, managementAccess) {
   const peer = { principal: { kind: 'owner' } }
   const web = {
     connection: { browserPeer: peer, admit: () => ({ peer }), allowsRemoteAuthorities: false },
+    'connection.authentication': {},
     webServer: { host: '127.0.0.1', port: 4500, protocol: 'http:' },
     configEditor: {},
     workspaceRegistry,
@@ -213,6 +214,7 @@ test('status and reviews projections expose canAnalyzeWorktree safely without le
   let reviewHandler
   const reviewsWeb = {
     connection: f.web.connection,
+    'connection.authentication': f.web['connection.authentication'],
     webServer: f.web.webServer,
     workspaceRegistry: f.web.workspaceRegistry,
     on(event, fn) { if (event === 'connection/request') reviewHandler = fn },
