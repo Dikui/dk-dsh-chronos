@@ -8,12 +8,72 @@ import { functionalChange } from '../lib/functional-change.js'
 import { createRepositoryIssueAction } from '../lib/issue-actions.js'
 import { JobQueue } from '../lib/queue.js'
 import { StateStore } from '../lib/state.js'
+import { verificationProfile } from '../lib/issue-coordinator.js'
 import { matchesSolverPolicy, newIssueBinding, routePolicyPin } from '../lib/pstack-dispatch.js'
 import { buildIssuePage, buildStatus } from '../lib/status.js'
 import { FakeGitHub } from './fixtures/fake-github.mjs'
 
 import { repo, modelSelection, sessionRef, reviewerRef, git, setup, candidate } from './pstack-native-dispatch.fixture.mjs'
 
+test('opt-in idle health checks share a negative baseline, never a candidate receipt, and invalidate on rule change',async t=>{
+  const s=setup(t,async()=>assert.fail('no agent'),{mergeMode:'direct',solverProbeBaseline:true})
+  s.github.issues.clear()
+  const calls=[], cfg=s.e.config.repos[0], main=git(s.remote,'rev-parse','main')
+  s.e.verifySolverCommit=async ({command,headSha})=>{calls.push([command,headSha]);return {ok:false,code:'check_failed',tail:'private'}}
+  await s.cycle();await s.cycle()
+  assert.deepEqual(calls,[[cfg.testCommand,main]])
+  const view=()=>buildStatus({config:s.e.config,watcher:{engine:s.e,phase:'running'}}).repos[repo]
+  assert.equal(view().verificationHealth.status,'failed');assert.doesNotMatch(JSON.stringify(view()),/private|source.txt/)
+  cfg.testCommand='updated';assert.ok(!view().verificationHealth)
+  await s.cycle();assert.deepEqual(calls.at(-1),['updated',main])
+  assert.equal(s.calls.length,0);assert.equal(s.github.comments.length,0)
+})
+
+for (const dirty of [false,true]) test(`a drained writer with an upstream error starts a bounded new attempt only on the unchanged clean tip (dirty=${dirty})`,async t=>{
+  const s=setup(t,async ({role,cwd,onSession,onExecution})=>{
+    const ref=s.calls.length===1?sessionRef:reviewerRef
+    await onSession({role,sessionRef:ref});await onExecution({sessionRef:ref,confirmedModel:modelSelection})
+    if (s.calls.length===1) {
+      if (dirty) writeFileSync(join(cwd,'source.txt'),'WIP')
+      throw Object.assign(Error('network'),{code:'CHRONOS_HOST_UPSTREAM_NETWORK'})
+    }
+    return {sessionRef:ref,text:'{"status":"no_change","reason":"answered","summary":"Checked the behavior.","evidence":"Inspected the source."}',paths:new Set()}
+  },{mergeMode:'direct',solverMaxRepairs:1})
+  await s.cycle();await s.e.pstackHostBackend.onIdle();await s.cycle()
+  const old=s.record();assert.equal(old.phase,'working');assert.equal(old.solverRetry.reason,'writer-network')
+  s.github.clock=old.solverRetry.at;await s.cycle();await s.e.pstackHostBackend.onIdle();await s.cycle()
+  if (dirty) {
+    assert.equal(s.record().phase,'failed');assert.deepEqual(s.calls,['writer'])
+    assert.equal(readFileSync(join(old.worktree,'source.txt'),'utf8'),'WIP')
+  } else {
+    assert.deepEqual(s.calls,['writer','writer']);assert.equal(s.record().phase,'done',s.record().reviewFailure)
+    assert.equal(s.record().solverRepairCount,1);assert.equal(s.record().solverHistory[0].task.runId,old.revision)
+  }
+})
+
+test('a drained reviewer network error retries only the review of the same sealed commit',async t=>{
+  const s=setup(t,async ({role,cwd,onSession,onExecution})=>{
+    const ref=role==='writer'?sessionRef:s.calls.length===2?reviewerRef:reviewerRef.replace(/2$/,'3')
+    await onSession({role,sessionRef:ref})
+    if (role==='writer') {
+      await onExecution({sessionRef,confirmedModel:modelSelection})
+      writeFileSync(join(cwd,'source.txt'),'fixed')
+      return {sessionRef,text:candidate,paths:new Set(['source.txt'])}
+    }
+    if (s.calls.length===2) throw Object.assign(Error('private error'),{code:'CHRONOS_HOST_UPSTREAM_NETWORK'})
+    return {sessionRef:ref,text:'{"status":"passed","detail":"Inspected the fix"}'}
+  },{mergeMode:'direct'})
+  s.e.verifySolverCommit=async()=>({ok:true})
+  await s.cycle();await s.e.pstackHostBackend.onIdle();await s.cycle()
+  const row=s.record()
+  assert.equal(row.phase,'working');assert.equal(row.solverRetry.reason,'review-network')
+  assert.deepEqual(s.calls,['writer','reviewer'])
+  s.github.clock=row.solverRetry.at;await s.cycle();await s.e.pstackHostBackend.onIdle();await s.cycle()
+  assert.deepEqual(s.calls,['writer','reviewer','reviewer'])
+  assert.equal(s.record().phase,'done',s.record().reviewFailure)
+  assert.equal(s.record().solverSnapshot.result.headSha,row.solverHostLocalHead)
+  assert.equal(s.record().revision,row.revision)
+})
 
 // An accepted Host writer outlives its short scheduling job. Its repository
 // remains occupied, but a second repository may start its own Host writer.
@@ -366,12 +426,17 @@ test('one verified local check failure can spend one repair slot on the pinned c
   const cfg = s.e.config.repos[0], parent = s.record(), {headSha} = parent.solverSnapshot.result
   const failure = {code:'check_failed',runId:parent.revision,headSha,baseSha:parent.solverSnapshot.baseSha,command:cfg.testCommand}
   const repair = () => s.e.processIssue(cfg,1,{source:'verification',parentRunId:parent.revision,baseSha:failure.baseSha,headSha,note})
-  for (const fields of [{}, {solverVerificationFailure:{...failure,headSha:'f'.repeat(40)}},
+  const diagnosis={runId:failure.runId,headSha,baseSha:failure.baseSha,kind:'regression',candidate:'failed',baseline:'passed',
+    check:'primary',pin:verificationProfile(cfg,s.e.config).pin}
+  for (const fields of [{}, {solverVerificationFailure:failure,solverDiagnosis:null},
+    {solverVerificationFailure:failure,solverDiagnosis:{...diagnosis,pin:'stale'}},
+    {solverVerificationFailure:failure,solverDiagnosis:{...diagnosis,baseline:'failed'}},
+    {solverVerificationFailure:{...failure,headSha:'f'.repeat(40)}},
     {solverVerificationFailure:failure,reviewRequested:true}, {solverVerificationFailure:failure,solverRepairCount:1}]) {
-    s.state.putIssue(repo,1,{...parent,...fields})
+    s.state.putIssue(repo,1,{...parent,solverDiagnosis:diagnosis,...fields})
     await assert.rejects(repair(),{status:409}); assert.equal(s.record().revision,parent.revision)
   }
-  s.state.putIssue(repo,1,{...parent,solverRepairCount:0,solverVerificationFailure:failure})
+  s.state.putIssue(repo,1,{...parent,solverRepairCount:0,solverVerificationFailure:failure,solverDiagnosis:diagnosis})
   await repair(); await s.e.pstackHostBackend.onIdle()
   const repaired = s.record()
   assert.notEqual(repaired.revision,parent.revision); assert.equal(repaired.solverRepairCount,1)
@@ -379,6 +444,72 @@ test('one verified local check failure can spend one repair slot on the pinned c
   assert.equal(repaired.solverTask.task.target.startHeadSha,headSha)
   assert.deepEqual(repaired.solverHistory.at(-1).verificationFailure,failure)
   assert.equal(repaired.solverVerificationFailure,null); assert.equal(repaired.reviewRequested,false)
+})
+
+test('a regression hands the writer the failing check ID, never its command or output',async t=>{
+  const s=setup(t,async ({role,cwd,onSession,onExecution})=>{
+    const ref=`session-10000000-0000-4000-8000-00000000000${s.calls.length}`
+    await onSession({role,sessionRef:ref})
+    if (role==='reviewer') return {sessionRef:ref,text:'{"status":"passed","detail":"Reviewed"}'}
+    await onExecution({sessionRef:ref,confirmedModel:modelSelection})
+    writeFileSync(join(cwd,'source.txt'),`edit ${s.calls.length}`)
+    return {sessionRef:ref,text:candidate,paths:new Set(['source.txt'])}
+  },{mergeMode:'direct',solverVerificationChecks:[{id:'behavior',command:'private-command'}]})
+  const base=git(s.remote,'rev-parse','main')
+  s.e.verifySolverCommit=async ({headSha,command})=>headSha===base || command!=='private-command'
+    ? {ok:true} : {ok:false,code:'check_failed',tail:'private-log'}
+  await s.cycle();await s.e.pstackHostBackend.onIdle();await s.cycle();await s.e.pstackHostBackend.onIdle()
+  const row=s.record()
+  assert.equal(row.solverRepairCount,1)
+  assert.match(row.solverTask.task.followUp.note,/behavior/)
+  assert.doesNotMatch(JSON.stringify(row.solverTask),/private-command|private-log/)
+  assert.equal(row.solverHistory.at(-1).diagnosis.baseline,'passed')
+})
+
+// Legacy #12: a private repair was cancelled after the second local commit.
+test('only the owner can reset a sealed cancelled verification repair after main advances',async t=>{
+  const s=setup(t,async ({role,cwd,onSession,onExecution})=>{
+    const ref=`session-10000000-0000-4000-8000-00000000000${s.calls.length}`
+    await onSession({role,sessionRef:ref})
+    if (role==='reviewer') return {sessionRef:ref,text:'{"status":"passed","detail":"Reviewed"}'}
+    await onExecution({sessionRef:ref,confirmedModel:modelSelection})
+    if (s.calls.length===5) return {sessionRef:ref,text:'{"status":"no_change","reason":"answered","summary":"Investigated","evidence":"Read source"}'}
+    writeFileSync(join(cwd,'source.txt'),`edit ${s.calls.length}`)
+    return {sessionRef:ref,text:candidate,paths:new Set(['source.txt'])}
+  },{mergeMode:'pr',solverMaxRepairs:1})
+  const base=git(s.remote,'rev-parse','main')
+  s.e.verifySolverCommit=async ({headSha})=>headSha===base ? {ok:true} : {ok:false,code:'check_failed'}
+  await s.cycle();await s.e.pstackHostBackend.onIdle();await s.cycle();await s.e.pstackHostBackend.onIdle()
+  const old=s.record(), tip=old.solverHostLocalHead, parent=old.solverHistory[0], {diagnosis,...legacy}=parent
+  const stopped={...old.solverHostSnapshot,result:{status:'failed',code:'cancelled',retryable:false,summary:'Cancelled'}}
+  assert.notEqual(tip,parent.snapshot.result.headSha)
+  const save=patch=>s.state.putIssue(repo,1,patch)
+  save({phase:'failed',solverHistory:[legacy],solverSnapshot:stopped,solverHostSnapshot:stopped,solverHostInterrupted:undefined})
+  writeFileSync(join(s.path,'source.txt'),'new base');git(s.path,'commit','-am','advance');git(s.path,'push','origin','main')
+  const latest=git(s.remote,'rev-parse','main'), config=s.e.config, cfg=config.repos[0]
+  const source=()=>({config,watcher:{engine:s.e}}), act=createRepositoryIssueAction(source), saved=()=>structuredClone(config)
+  const reset={action:'reset-rerun',repo,number:1,revision:old.revision}
+  const offered=()=>buildIssuePage(source(),repo,1,undefined,undefined,undefined,saved()).records[0].canResetRerun
+  await s.cycle();assert.equal(s.calls.length,4);assert.equal(s.record().phase,'failed')
+  assert.equal(offered(),true)
+  await assert.rejects(act({...reset,action:'retry-failed'},saved),{code:'CHRONOS_BASE_ADVANCED'})
+  for (const patch of [{solverCancel:true},{solverQuarantined:true},{solverHistory:[]},{solverHistory:[{...legacy,binding:'bad'}]},
+    {solverHistory:[{...legacy,verificationFailure:{...legacy.verificationFailure,headSha:tip}}]},{solverDeliveryGrant:{}}]) {
+    const before=s.record();save(patch);assert.ok(!offered());await assert.rejects(act(reset,saved),{status:409});save(before)
+  }
+  cfg.testCommand='corrected check';cfg.solverAllowPatchBump=true
+  assert.ok(!offered());delete cfg.solverAllowPatchBump
+  assert.equal(offered(),true);await assert.rejects(act(reset,saved,s.path),{status:409})
+  const wt=old.worktree
+  git(wt,'commit','--allow-empty','-m','unrelated tip')
+  await assert.rejects(act(reset,saved),{status:409});assert.equal(s.record().solverResetIntent,null)
+  git(wt,'reset','--keep',tip)
+  assert.deepEqual(await act(reset,saved),{ok:true,action:'reset-rerun',number:1})
+  await s.e.pstackHostBackend.onIdle();await s.cycle()
+  assert.equal(s.record().solverTask.task.target.startHeadSha,latest)
+  assert.equal(git(wt,'rev-parse',`refs/chronos/preserved/fix/issue-1/${tip}^`),parent.snapshot.result.headSha)
+  assert.equal(s.record().solverHistory.at(-1).from,tip);assert.equal(s.record().solverDeliveryGrant,null)
+  assert.equal(s.record().phase,'done');assert.equal(s.calls.length,5);assert.equal(git(s.remote,'rev-parse','main'),latest)
 })
 
 // Medium/spec: a native writer can report visible behavior without extending v1 or granting publication.

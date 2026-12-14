@@ -167,6 +167,14 @@ const preview = {...pins,baseBranch:'main',branch:'fix/issue-3',commitsAhead:1,t
 // small/spec — the live workflow card reports the current attempt, not a simulated history.
 const workflow = (state, facts = {}) => ({ state, attempt:null, candidateSha:'', verification:'not-run', target:'main', mergedSha:'', approved:false, ...facts })
 const issueProjection = fields => (rec,page) => ({json:{repo:entry.repo,page,pageCount:1,records:[{...rec,...fields}]}})
+test('the issue explains a shared check failure and distinguishes a hypothesis from a decision', async () => {
+  const card = await issueCard({canInstruct:false},undefined,{},issueProjection({workflowSummary:workflow('blocked'),
+    recovery:{kind:'baseline-failed',check:'behavior',advice:'rule-mismatch'}}))
+  assert.match(card.visible(),/behavior/)
+  assert.match(card.visible(),/also failed on the original base/)
+  assert.match(card.visible(),/Possible cause: outdated check/)
+  assert.equal(card.button(card.t('approvePublishMerge')),undefined)
+})
 test('a verifying issue names the current attempt, candidate and target without claiming a merge', async () => {
   const card = await issueCard({}, undefined, {}, issueProjection({phase:'working',review:undefined,updatedAt:'missing time',
     workflowSummary:workflow('verifying',{attempt:2,candidateSha:pins.headSha,target:'main'})}))

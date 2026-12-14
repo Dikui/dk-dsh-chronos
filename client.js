@@ -11,6 +11,12 @@ window.__ModuleLoader__.load({
         'awaiting-ci': 'Waiting for CI', 'needs-input': 'Backend needs input', remoteCi: 'GitHub CI', ciNotRequired: 'Not required by the repository policy',
         verifyingStage: 'Verification', noDecisionNow: 'No decision needed now', runNumber: 'Run {number}', candidateCommit: 'Candidate commit',
         independentCheck: 'Independent verification', mergeUnconfirmed: 'Merge not confirmed', mergeConfirmed: 'Merge confirmed', currentStage: 'Current stage',
+        compareBase: 'Checking the original base.', sharedFailure: 'This check also failed on the original base. Check the rule and base before changing the candidate.',
+        unavailableBase: 'Could not check the original base. Check the verification environment.', unavailableCheck: 'Could not verify this commit. Check the verification environment.',
+        isolatedFailure: 'This check passed on the original base but failed on the candidate.',
+        retryReview: 'Review interrupted. Retry after {time}.', retryWriter: 'Writer disconnected. Retry after {time}.', retryRemote: 'Remote read failed. Retry after {time}.', retryCheck: 'Check timed out. Retry after {time}.',
+        ruleHint: 'Possible cause: outdated check.', baseHint: 'Possible cause: an existing defect.', environmentHint: 'Possible cause: verification environment.',
+        baseHealth: 'Last baseline check', partialCheck: 'Comparison passed (one check only)', checkStopped: 'Stop not confirmed',
         majorChange: 'Major change', ownerDecision: 'Your decision is needed', technicalBlocker: 'Technical blocker', noBypass: 'Resolve the blocker first. Approval cannot bypass this blocker.',
         readOnly: 'Read-only', noChange: 'No change needed', checkPolicy: 'Check the repository policy', candidateApproved: 'Approval recorded for this candidate',
         approvePublishMerge: 'Approve publication and merge', publishMergeHint: 'Chronos may publish this exact version and merge it into {target} after checks pass. A changed version needs a new decision.',
@@ -121,6 +127,12 @@ window.__ModuleLoader__.load({
         'awaiting-ci': '等待 CI', 'needs-input': '后台需要输入', remoteCi: 'GitHub CI', ciNotRequired: '仓库策略不要求',
         verifyingStage: '验证中', noDecisionNow: '暂不需要你决定', runNumber: '第 {number} 轮处理', candidateCommit: '候选提交',
         independentCheck: '独立复验', mergeUnconfirmed: '未确认合入', mergeConfirmed: '已确认合入', currentStage: '当前阶段',
+        compareBase: '正在对照原始基线。', sharedFailure: '这项检查在原始基线上也失败了。已保留候选，请先核对验收规则和基线。',
+        unavailableBase: '未能完成基线对照，请检查复验环境。', unavailableCheck: '未能完成候选复验，请检查复验环境。',
+        isolatedFailure: '这项检查在原始基线上通过，在候选上失败。',
+        retryReview: '审查连接中断，将在 {time} 后重试审查。', retryWriter: '执行连接中断，将在 {time} 后尝试续跑。', retryRemote: '读取远端失败，将在 {time} 后重试。', retryCheck: '复验超时，将在 {time} 后重试。',
+        ruleHint: '可能原因：验收规则已过时。', baseHint: '可能原因：基线已有缺陷。', environmentHint: '可能原因：复验环境异常。',
+        baseHealth: '最近一次基线检查', partialCheck: '单项对照通过', checkStopped: '未确认停止',
         majorChange: '重大改动待审核', ownerDecision: '需要你决定', technicalBlocker: '技术受阻', noBypass: '需先排障，不能通过批准跳过',
         readOnly: '只读', noChange: '无需改动', checkPolicy: '请核对仓库策略', candidateApproved: '本机授权已绑定此候选',
         approvePublishMerge: '同意发布并合入', publishMergeHint: '同意后，Chronos 可发布本次版本，通过检查后合入 {target}，不再重复询问。版本变化须重新审核。',
@@ -734,7 +746,17 @@ window.__ModuleLoader__.load({
       review: ['majorChange', 'ownerDecision'], blocked: ['technicalBlocker', 'noBypass'], policy: ['policyHold', 'checkPolicy'],
       reconciling: ['reconciling', 'noDecisionNow'], merged: ['mergeConfirmed', 'noDecisionNow'], 'no-change': ['noChange', 'noDecisionNow'],
     }
-    function WorkflowSummary({ summary, readOnly, t }) {
+    function RecoveryNote({ recovery, t }) {
+      const labels = { comparing:'compareBase', 'baseline-failed':'sharedFailure', 'baseline-unavailable':'unavailableBase', 'check-unavailable':'unavailableCheck',
+        regression:'isolatedFailure', 'review-network':'retryReview', 'writer-network':'retryWriter', 'remote-read':'retryRemote', 'verification-timeout':'retryCheck' }
+      const hints = { 'rule-mismatch':'ruleHint', 'baseline-defect':'baseHint', environment:'environmentHint' }
+      if (!recovery || !Object.hasOwn(labels, recovery.kind)) return null
+      const { kind, check, at, advice } = recovery
+      return h('p', null, typeof check === 'string' && h('code', null, check), ' ',
+        t(labels[kind], { time: Number.isSafeInteger(at) ? new Date(at).toLocaleTimeString() : '—' }),
+        kind === 'baseline-failed' && Object.hasOwn(hints, advice) && ` ${t(hints[advice])}`)
+    }
+    function WorkflowSummary({ summary, recovery, readOnly, t }) {
       if (!summary || !Object.hasOwn(workflowStages, summary.state)) return null
       const [stage, next] = workflowStages[summary.state], candidate = fullSha(summary.candidateSha)
       const target = recordedText(summary.target), merged = summary.state === 'merged' && candidate && !!target && fullSha(summary.mergedSha)
@@ -749,6 +771,7 @@ window.__ModuleLoader__.load({
         h('dl', null, fact('candidateCommit', candidate ? commit(summary.candidateSha) : t('unavailable')),
           fact('independentCheck', t(check)),
           fact('target', h('span', null, target || t('unavailable'), ' · ', merged ? commit(summary.mergedSha) : t('mergeUnconfirmed')))),
+        h(RecoveryNote, { recovery, t }),
         candidate && summary.approved === true && h('p', null, t('candidateApproved')))
     }
 
@@ -949,7 +972,7 @@ window.__ModuleLoader__.load({
           h('h2', null, rec.title || t('untitled')),
           h(FeedbackNotice, {row:rec,t,editable:changesOnly && !row.canResetRerun}),
           h(IssueActionStatus, { statuses: action ? [action] : [], t }),
-          h(WorkflowSummary, { summary: rec.workflowSummary, readOnly: watcherHandover || !!row.unavailableReason, t }),
+          h(WorkflowSummary, { summary: rec.workflowSummary, recovery: rec.recovery, readOnly: watcherHandover || !!row.unavailableReason, t }),
           ownerQueued && h('p', { className: 'dc-caption' }, t('ownerDispatchWait')),
           waiting && h('p', { className: 'dc-caption' }, t(waiting === 'checking' ? 'dispatchChecking' : (waiting === 'git_read_unavailable' || modeReasons.has(waiting)) ? waiting : 'probe_failed')),
           feature ? h(FunctionalChange, { row, kind: rec.attentionKind, waitingReason: primaryReason, t })
@@ -1281,7 +1304,8 @@ window.__ModuleLoader__.load({
         !mode.explicit && h('p', { className: 'dc-caption dc-settings-note' }, t('modeInherited')))
     }
 
-    function RepositoryCard({ row, counts, t, open, disabled }) {
+    function RepositoryCard({ row, counts, health, t, open, disabled }) {
+      const results = { passed:'passed', partial:'partialCheck', failed:'testFailed', unconfirmed:'checkStopped', unavailable:'unconfirmed' }
       const action = (name, className) => h(Button, {
         key: name, className, disabled, 'aria-label': `${t(name)} · ${row.repo}`, onClick: e => open(name, row, e.currentTarget),
       }, t(name))
@@ -1292,6 +1316,9 @@ window.__ModuleLoader__.load({
           h(Button, { className: 'dc-quiet dc-history', disabled, 'aria-label': `${t('issueHistory')} · ${row.repo}`,
             onClick: e => open('issueHistory', row, e.currentTarget) }, t('issueHistory'), h('span', { 'aria-hidden': true }, '↗'))),
         h(IssueCounts, { counts, t, scope: row.repo, disabled, onSelect: (group, button) => open('issueHistory', row, button, group) }),
+        health && fullSha(health.baseSha) && Object.hasOwn(results, health.status) && Number.isSafeInteger(health.at) &&
+          h('p', { className:'dc-caption' }, t('baseHealth'), ' · ', h('code', { title:health.baseSha }, health.baseSha.slice(0,12)),
+            ' · ', t(results[health.status]), ' · ', new Date(health.at).toLocaleString()),
         h('div', { className: 'dc-controls dc-repo-actions' },
           action('edit', 'dc-quiet'), action(row.enabled ? 'pause' : 'enable', 'dc-quiet'), action('remove', 'dc-quiet dc-danger')))
     }
@@ -1432,7 +1459,7 @@ window.__ModuleLoader__.load({
       const merge = !!row.trigger
       const header = h('div', { className: 'dc-controls' }, h('h3', null, `${row.repo} #${row.number} · ${row.title}`),
         h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(merge ? row.trigger : issuePhaseKey(row.phase, row.solverWait, row.attentionKind))))
-      const flow = [h(FeedbackNotice,{key:'feedback',row,t,editable:canRequestChanges(row)}),h(WorkflowSummary, { key:'flow', summary: row.workflowSummary, readOnly: !!row.unavailableReason, t })]
+      const flow = [h(FeedbackNotice,{key:'feedback',row,t,editable:canRequestChanges(row)}),h(WorkflowSummary, { key:'flow', summary: row.workflowSummary, recovery: row.recovery, readOnly: !!row.unavailableReason, t })]
       if (row.phase === 'queued' || row.phase === 'working' || row.phase === 'done' && !merge) return h('li', { className: 'dc-card' }, header, flow,
         row.phase === 'done' && !!row.pendingFeedback && h('p',{className:'dc-caption'},t('feedbackHistory')),
         row.phase === 'done' && row.summary && h('p', null, conciseText(row.summary, 140)))
@@ -1647,7 +1674,7 @@ window.__ModuleLoader__.load({
               h('button', { ref: addButton, type: 'button', className: 'dc-primary', disabled, onClick: e => open('add', null, e.currentTarget) }, t('add')))),
           !view && feedback,
           snapshot && (snapshot.repos.length ? h('ul', { className: 'dc-list dc-repositories' }, ...snapshot.repos.map(row => h(RepositoryCard, {
-            key: row.repo, row, counts: snapshot.status?.repos[row.repo]?.counts, disabled, open, t,
+            key: row.repo, row, counts: snapshot.status?.repos[row.repo]?.counts, health: snapshot.status?.repos[row.repo]?.verificationHealth, disabled, open, t,
           })))
             : h('div', { className: 'dc-card dc-stack' }, h('h3', null, t('empty')), h('p', { className: 'dc-caption' }, t('emptyHint')))),
           !view && snapshot?.executionMode && h(ExecutionMode, { mode: snapshot.executionMode, revision: snapshot.revision, t, disabled,

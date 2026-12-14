@@ -10,7 +10,7 @@ import {Git} from '../lib/git.js'
 import {StateStore} from '../lib/state.js'
 import {normalizeConfig} from '../lib/config.js'
 import {newIssueBinding,routePolicyPin} from '../lib/pstack-dispatch.js'
-import {buildIssuePage,solverApprovalStage} from '../lib/status.js'
+import {buildIssuePage,buildStatus,solverApprovalStage} from '../lib/status.js'
 import {Readable} from 'node:stream'
 import {registerManagement} from '../lib/management.js'
 import {createRepositoryIssueAction} from '../lib/issue-actions.js'
@@ -18,11 +18,13 @@ import {JobQueue} from '../lib/queue.js'
 import {FakeGitHub} from './fixtures/fake-github.mjs'
 const vectors=JSON.parse(readFileSync(new URL('../docs/issue-solver/v1/vectors.json',import.meta.url))).cases
 const localOnly = {mode:'pr', policy:{solverCiMode:'local-only', solverRequiredChecks:[]}, conclusion:null}
-async function fixture(t,{path='parser.txt',mode='direct',conclusion='success',policy={},author='me',maintainer,candidate=()=>{},host=false,workflowVersion,taskReview,priorPath}={}){
+async function fixture(t,{path='parser.txt',mode='direct',conclusion='success',policy={},author='me',maintainer,candidate=()=>{},host=false,workflowVersion,taskReview,priorPath,manifest}={}){
  const root=mkdtempSync(join(realpathSync(tmpdir()),'solver-landing-')), checkout=join(root,'repo'),remote=join(root,'remote.git'),name='me/widget',n=42
  t.after(()=>{assert.ok(realpathSync(root)===root && dirname(root)===realpathSync(tmpdir()));rmSync(root,{recursive:true,force:true})})
  const git=(cwd,...args)=>execFileSync('git',args,{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim()
- git(root,'init','--bare','-b','main',remote);git(root,'clone',remote,checkout);git(checkout,'config','user.name','fixture');git(checkout,'config','user.email','a@b.invalid');writeFileSync(join(checkout,'README'),'base');git(checkout,'add','.');git(checkout,'commit','-qm','base');git(checkout,'push','origin','main');const base=git(checkout,'rev-parse','HEAD')
+  git(root,'init','--bare','-b','main',remote);git(root,'clone',remote,checkout);git(checkout,'config','user.name','fixture');git(checkout,'config','user.email','a@b.invalid');writeFileSync(join(checkout,'README'),'base')
+  if(manifest) writeFileSync(join(checkout,'package.json'),manifest[0])
+  git(checkout,'add','.');git(checkout,'commit','-qm','base');git(checkout,'push','origin','main');const base=git(checkout,'rev-parse','HEAD')
  const solverConfigFile=join(root,'endpoint.json'),stateDir=join(root,'ledger');mkdirSync(stateDir)
  writeFileSync(solverConfigFile,JSON.stringify({providerId:'fixture',controlKey:'ab'.repeat(32),stateDir}),{mode:0o600})
  const req=structuredClone(vectors.find(c=>c.name==='01-start').message),snap=structuredClone(vectors.find(c=>c.name==='05-candidate').message)
@@ -35,7 +37,8 @@ async function fixture(t,{path='parser.txt',mode='direct',conclusion='success',p
    mkdirSync(dirname(join(w.dir,priorPath)),{recursive:true});writeFileSync(join(w.dir,priorPath),'temporary')
    git(w.dir,'add','--',priorPath);git(w.dir,'commit','-qm','first attempt');git(w.dir,'revert','--no-edit','HEAD')
  }
- for(const file of [path].flat()){mkdirSync(dirname(join(w.dir,file)),{recursive:true});writeFileSync(join(w.dir,file),'fixed')}
+  for(const file of [path].flat()){mkdirSync(dirname(join(w.dir,file)),{recursive:true});writeFileSync(join(w.dir,file),'fixed')}
+  if(manifest) writeFileSync(join(w.dir,'package.json'),manifest[1])
  git(w.dir,'add','.');git(w.dir,'commit','-qm','fix');const head=git(w.dir,'rev-parse','HEAD')
  const binding=await newIssueBinding(e,repo);assert.equal(binding.solverRoute,host?'host':'repository');assert.ok(binding.solverPolicyPin)
  req.runId=snap.runId='11111111-1111-4111-8111-111111111111';req.task.issue.repo=name;req.task.review=taskReview??repo.solverReview
@@ -250,9 +253,115 @@ test('simple-v1: a container command is the receipt and decision gate, without f
     [[f.head,'npm test',solverContainer],[f.head,'npm test',solverContainer]])
 })
 
+test('only a preauthorized exact root patch increment is exempt from the manifest guard',async t=>{
+  const old='{"name":"pkg", "version": "1.2.9"}\n', next=old.replace('1.2.9','1.2.10')
+  for(const [enabled,after,path,allowed] of [[true,next,'src.js',true],[false,next,'src.js',false],
+    [true,next+'\n','src.js',false],[true,next.replace('1.2.10','1.3.0'),'src.js',false],
+    [true,next.replace('}',',"scripts":{"test":"true"}}'),'src.js',false],[true,next,'scripts/build.mjs',false]]) {
+    const policy={...simple.policy,solverSensitivePaths:['package.json','scripts'],solverAllowPatchBump:enabled}
+    const f=await fixture(t,{...simple,manifest:[old,after],path,policy});await f.run()
+    assert.equal(f.rec().phase,allowed?'done':'awaiting-approval',f.rec().reviewFailure)
+    assert.equal(f.tip(),allowed?f.head:f.base)
+    if (!allowed) assert.equal(await f.fix(),'')
+  }
+})
+
+// Navigation #12: an outdated registration check must not train the writer to change working code.
+test('simple-v1: a failing baseline keeps the reviewed candidate private without spending a repair',async t=>{
+  const f=await fixture(t,simple), checks=[], repairs=[]
+  f.e.verifySolverCommit=async input=>{checks.push(input);return {ok:false,code:'check_failed',tail:'secret output'}}
+  f.e.processIssue=async(...args)=>{repairs.push(args)}
+  await f.run()
+  assert.deepEqual(checks.map(c=>c.headSha),[f.head,f.base])
+  assert.deepEqual(checks[1],{...checks[0],headSha:f.base})
+  const row=new StateStore(f.e.config.storageDir).getIssue(f.repo.repo,42)
+  assert.equal(row.phase,'needs-decision');assert.match(row.reviewFailure,/基线.*失败/)
+  assert.equal(row.solverDiagnosis.kind,'baseline-failed')
+  assert.equal(row.solverSnapshot.result.review.headSha,f.head)
+  assert.ok(!row.solverVerificationFailure);assert.equal(repairs.length,0)
+  assert.doesNotMatch(JSON.stringify([row,f.gh.botComments(42)]),/secret output/)
+  assert.equal(await f.fix(),'');assert.equal(f.tip(),f.base)
+})
+
+test('a read-only diagnosis is only local advice, never a grant or a second repair',async t=>{
+  const f=await fixture(t,{...simple,policy:{...simple.policy,testCommand:'private-command'}}),requests=[]
+  f.set({solverHostFinishedAt:Date.now()})
+  f.e.verifySolverCommit=async()=>({ok:false,code:'check_failed',tail:'private-log'})
+  f.e.pstackHostSession.run=async opts=>{
+    requests.push(opts)
+    const sessionRef='session-12345678-1234-4123-8123-123456789003'
+    await opts.onSession({role:opts.role,sessionRef})
+    return {sessionRef,inspected:true,readPaths:new Set(['parser.txt']),
+      text:JSON.stringify({category:'rule-mismatch',evidence:'parser.txt',detail:'private interpretation',approved:true})}
+  }
+  await f.run();await f.poll()
+  assert.equal(requests.length,1);const [req]=requests
+  assert.equal(req.role,'reviewer');assert.equal(req.writable,false);assert.ok(!req.runCheck && !req.runTest && !req.runShell)
+  assert.doesNotMatch(req.prompt,/private-command|private-log/)
+  const view={config:f.e.config,watcher:{engine:f.e,phase:'running'}}
+  const row=buildIssuePage(view,f.repo.repo,1).records[0]
+  assert.equal(row.recovery.advice,'rule-mismatch');assert.equal(row.recovery.kind,'baseline-failed')
+  assert.equal(buildStatus(view).repos[f.repo.repo].verificationHealth.status,'failed')
+  assert.doesNotMatch(JSON.stringify([f.rec().solverDiagnosis,row.recovery,f.gh.botComments(42)]),/private-command|private-log|private interpretation/)
+  assert.equal(f.rec().phase,'needs-decision');assert.equal(await f.fix(),'');assert.equal(f.tip(),f.base)
+})
+
+test('a saved verification-only update rechecks the same private commit; it cannot change delivery authority',async t=>{
+  const f=await fixture(t,simple), checks=[]
+  f.set({solverHostFinishedAt:Date.now()})
+  f.e.verifySolverCommit=async ({headSha,command})=>{
+    checks.push([headSha,command]);return command==='updated' ? {ok:true} : {ok:false,code:'check_failed'}
+  }
+  await f.run()
+  const old=f.rec(), saved=structuredClone(f.e.config)
+  f.e.readSavedDispatchConfig=()=>saved
+  f.repo.testCommand='updated'
+  await f.poll();assert.equal(f.rec().phase,'needs-decision','unsaved change')
+  saved.repos[0].testCommand='updated';saved.repos[0].solverSensitivePaths=f.repo.solverSensitivePaths=['new-path']
+  await f.poll();assert.equal(f.rec().phase,'needs-decision','policy drift')
+  saved.repos[0].solverSensitivePaths=f.repo.solverSensitivePaths=[]
+  saved.verificationNode='/changed/node'
+  await f.poll();assert.equal(f.rec().phase,'needs-decision','unloaded verifier change')
+  f.e.config.verificationNode=saved.verificationNode
+  await f.poll();assert.equal(f.rec().phase,'needs-decision','runtime drift is not a command-only update')
+  delete saved.verificationNode;delete f.e.config.verificationNode
+  await f.poll()
+  assert.deepEqual(checks,[[f.head,'true'],[f.base,'true'],[f.head,'updated']])
+  assert.equal(f.rec().revision,old.revision);assert.equal(f.tip(),f.head)
+  assert.equal(f.rec().solverVerificationHistory.at(-1).kind,'baseline-failed')
+  assert.equal(f.rec().mergeReceipt.verification.command,'updated')
+})
+
+test('a saved policy withdrawn during the isolated check cannot authorize a push',async t=>{
+  const f=await fixture(t,simple), saved=structuredClone(f.e.config)
+  f.e.readSavedDispatchConfig=()=>saved
+  f.e.verifySolverCommit=async()=>{
+    saved.repos[0].solverSensitivePaths=['parser.txt']
+    return {ok:true}
+  }
+  await f.run()
+  assert.equal(await f.fix(),'');assert.equal(f.tip(),f.base)
+  assert.equal(f.rec().attentionKind,'blocked');assert.ok(!f.rec().solverPublishing)
+})
+
+test('repository checks are additive: the failing step is compared in the same container and a missing baseline is not a repair',async t=>{
+  const solverContainer={socket:'/tmp/test.sock',image:`sha256:${'a'.repeat(64)}`,testCommand:'smoke'}
+  const policy={...simple.policy,solverContainer,solverVerificationChecks:[{id:'behavior',command:'test behavior'}]}
+  const f=await fixture(t,{...simple,policy}),checks=[]
+  f.e.verifySolverCommit=async ({headSha,command,container})=>{
+    checks.push([headSha,command,container]);return command==='smoke' ? {ok:true} : headSha===f.base ? {ok:false,reason:'runtime_unavailable'} : {ok:false,code:'check_failed'}
+  }
+  await f.run()
+  assert.deepEqual(checks,[[f.head,'smoke',solverContainer],[f.head,'test behavior',solverContainer],[f.base,'test behavior',solverContainer]])
+  const row=f.rec()
+  assert.equal(row.solverDiagnosis.check,'behavior');assert.equal(row.solverDiagnosis.kind,'baseline-unavailable')
+  assert.equal(row.solverDiagnosis.baseline,'runtime_unavailable');assert.equal(row.phase,'needs-decision')
+  assert.equal(await f.fix(),'');assert.equal(f.tip(),f.base)
+})
+
 test('simple-v1: a failed independent check can only start a pinned fresh repair, not release this commit',async t=>{
   const f=await fixture(t,simple), attempts=[]
-  f.e.verifySolverCommit=async()=>({ok:false,code:'check_failed',tail:'private log'})
+  f.e.verifySolverCommit=async({headSha})=>headSha===f.base ? {ok:true,tail:''} : {ok:false,code:'check_failed',tail:'private log'}
   f.e.processIssue=async(...args)=>{attempts.push(args[2])} // no slot yet, keep the same failed candidate
   await f.run();assert.equal(attempts.length,1);assert.equal(attempts[0].source,'verification')
   assert.deepEqual([attempts[0].parentRunId,attempts[0].baseSha,attempts[0].headSha],[f.rec().revision,f.base,f.head])
@@ -462,8 +571,21 @@ for (const [kind,options] of [
   assert.equal(f.tip(), f.head)
 })
 
-test('simple-v1: when main advances before delivery, Chronos rebases, re-verifies, and merges automatically', async t => {
+test('simple-v1: advancing main preserves the old evidence and requires a new writer and reviewer before landing', async t => {
   const f = await fixture(t, { ...simple, mode: 'direct' })
+  const old=f.set({solverHostFinishedAt:Date.now()})
+  const writer='session-12345678-1234-4123-8123-123456789001', reviewer='session-12345678-1234-4123-8123-123456789002'
+  // This regular test uses no delegated checks. The isolation suite covers fresh frozen checks.
+  f.repo.solverChecks=[];old.solverTask.task.checks=[];old.solverSnapshot.result.checks=[]
+  f.set({solverPolicyPin:routePolicyPin(f.repo,'host','simple-v1')})
+  f.e.pstackHostSession.run=async ({role,onSession,onExecution})=>{
+    const sessionRef=role==='writer'?writer:reviewer
+    await onSession({role,sessionRef})
+    if (role==='reviewer') return {sessionRef,inspected:true,text:'{"status":"passed","detail":"Inspected new base"}'}
+    await onExecution({sessionRef,confirmedModel:f.repo.modelSelection})
+    const {headSha,review,checks,...claims}=old.solverSnapshot.result
+    return {sessionRef,inspected:true,paths:new Set(),text:JSON.stringify(claims)}
+  }
   writeFileSync(join(f.repo.path, 'other.txt'), 'upstream update')
   for (const args of [['add', '--', 'other.txt'], ['commit', '-qm', 'advance main'], ['push', 'origin', 'main']]) {
     execFileSync('git', args, { cwd: f.repo.path, stdio: 'ignore' })
@@ -472,7 +594,13 @@ test('simple-v1: when main advances before delivery, Chronos rebases, re-verifie
   const verifiedShas = []
   f.e.verifySolverCommit = async ({ headSha }) => { verifiedShas.push(headSha); return { ok: true, tail: '' } }
   await f.run()
+  await f.e.pstackHostBackend.onIdle()
+  assert.equal(f.tip(),advancedBase,'no merge from rewritten evidence')
+  assert.notEqual(f.rec().revision,old.revision,f.rec().reviewFailure)
+  assert.deepEqual(f.rec().solverHistory.at(-1).snapshot,old.solverSnapshot)
+  await f.e.processIssue(f.repo,42)
   assert.equal(f.rec().phase, 'done', f.rec().reviewFailure)
+  assert.equal(f.rec().solverSnapshot.result.review.reviewerRef,reviewer)
   assert.equal(f.rec().mergeReceipt?.trigger, 'auto')
   assert.notEqual(f.rec().mergeReceipt.sha, f.head)
   assert.equal(verifiedShas[0], f.rec().mergeReceipt.sha)
@@ -486,12 +614,15 @@ test('simple-v1: a rebase conflict when main advances starts a fresh repair roun
     execFileSync('git', args, { cwd: f.repo.path, stdio: 'ignore' })
   }
   const advancedBase = execFileSync('git', ['rev-parse', 'main'], { cwd: f.repo.path, encoding: 'utf8' }).trim()
-  let repairCall
-  f.e.processIssue = async (_r, _n, opts) => { repairCall = opts }
+  const old=f.set({solverHostFinishedAt:Date.now()})
+  f.e.pstackHostSession.run=async()=>{throw Error('fixture: stop after handoff')}
   await f.run()
-  assert.equal(repairCall?.source, 'rebase')
-  assert.equal(repairCall?.baseSha, advancedBase)
-  assert.equal(repairCall?.resetHeadSha, advancedBase)
+  await f.e.pstackHostBackend.onIdle()
+  assert.notEqual(f.rec().revision,old.revision,f.rec().reviewFailure)
+  assert.equal(f.rec().solverTask.task.target.baseSha, advancedBase)
+  assert.equal(f.rec().solverTask.task.target.startHeadSha, advancedBase)
+  assert.equal(f.rec().solverHistory.at(-1).snapshot.result.headSha,f.head)
+  assert.equal(execFileSync('git',['rev-parse',`refs/chronos/preserved/${old.branch}/${f.head}`],{cwd:f.repo.path,encoding:'utf8'}).trim(),f.head)
   assert.equal(f.tip(), advancedBase)
 })
 
@@ -551,10 +682,18 @@ test('simple-v1: network failure during publishFix still prevents duplicate publ
   assert.equal(attempts, 1)
 })
 
-test('simple-v1: automatic delivery network failure reports a network-specific blocked message', async t => {
+test('simple-v1: read-only network failure backs off across restart and blocks after three retries', async t => {
   const f = await fixture(t, { ...simple, mode: 'pr' })
-  f.e.git.remoteRefs = async () => { throw Object.assign(new Error('offline'), { code: 'CHRONOS_GIT_READ_UNAVAILABLE' }) }
+  let reads=0
+  f.e.now=()=>new Date(f.gh.clock)
+  f.e.git.remoteRefs = async () => { reads++;throw Object.assign(new Error('offline'), { code: 'CHRONOS_GIT_READ_UNAVAILABLE' }) }
   await f.run()
+  for (const delay of [30000,60000,120000]) {
+    const row=new StateStore(f.e.config.storageDir).getIssue(f.repo.repo,42)
+    assert.equal(row.phase,'working');assert.equal(row.solverRetry.at,f.gh.clock+delay)
+    const before=reads;await f.run();assert.equal(reads,before)
+    f.gh.clock=row.solverRetry.at;await f.run()
+  }
   assert.equal(f.rec().phase, 'needs-decision')
   assert.equal(f.rec().attentionKind, 'blocked')
   assert.match(f.rec().reviewFailure, /连接 GitHub 或远端仓库失败（网络或代理异常）/)
