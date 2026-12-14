@@ -115,6 +115,15 @@ async function issueCard(overrides = {}, reply = () => ({}), services = {}, issu
 const visibleText = nodes => nodes.filter(n => n.type !== 'style' && !n.folded)
   .flatMap(n => n.props.children.flat(Infinity)).filter(s => typeof s === 'string').join(' ')
 
+test('completed issue feedback offers only the local change request',async()=>{
+  const card=await issueCard({phase:'done',canRequestChanges:true,canInstruct:false,canRemote:false,canDiff:false,hasCommits:false,headSha:''},undefined,{},
+    (rec,page)=>({json:{repo:entry.repo,page,pageCount:1,records:[{...rec,pendingFeedback:2}]}}))
+  assert.match(card.visible(),/New issue updates \(2\)/)
+  await card.type('Check the reproduction')
+  await card.send()
+  assert.ok(card.requests.some(r=>r.action==='request-changes'))
+})
+
 // small/regression — technical questions belong to execution history, not the major review inbox.
 test('a blocked investigation shows its reason without asking for a decision', async () => {
   const card = await issueCard({canInstruct:false, reasons:['Could not reproduce with the local archive.']}, undefined, {},

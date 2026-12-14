@@ -39,6 +39,7 @@ window.__ModuleLoader__.load({
         redispatchRefused: 'No new run was confirmed. Refresh to check the issue and its waiting reason before trying again.',
         resetRerun: 'Reset and rerun', resetRerunHint: 'Start a new run from the latest target branch once this repository is free. If it is busy, the request queues. The previous session and edits are kept, and a local commit is preserved under refs/chronos/preserved/…; the new candidate follows the repository’s normal delivery rules.',
         resetRerunning: 'Waiting for reset confirmation…', resetRerunAccepted: 'Reset accepted. Check the issue status for progress.', resetRerunQueued: 'Reset and rerun queued.',
+        feedbackPending: 'New issue updates', feedbackSynced: 'Updates sent to the processing session', feedbackContinue: 'To continue, request changes below.', feedbackHistory:'See issue history in Chronos to follow up.',
         ownerDispatchWait: 'Waiting for this repository to become free. Chronos will recheck this issue before starting.',
         queuedNotRefreshed: 'The list could not be refreshed. Refresh to check progress; do not submit again.', queuedOffList: 'See “In progress” for the latest status.',
         baseAdvanced: 'The target branch has moved. Open the issue in the Chronos repository page and choose Reset and rerun.',
@@ -148,6 +149,7 @@ window.__ModuleLoader__.load({
         redispatchRefused: '未能确认新一轮派工。请刷新并查看议题状态和等待原因，再决定是否重试。',
         resetRerun: '重置并重跑', resetRerunHint: '本仓库忙时，请求会排队；执行时从最新目标分支开始新一轮，保留旧会话和改动（已有提交存入 refs/chronos/preserved/…）。新候选仍按仓库原有审核和交付规则处理。',
         resetRerunning: '正在等待重置确认…', resetRerunAccepted: '重置已受理，请查看议题进展。', resetRerunQueued: '重置重跑已排队。',
+        feedbackPending: '议题有新补充', feedbackSynced: '补充已同步至处理会话', feedbackContinue: '如需继续，可在下方提交修改意见。', feedbackHistory:'可在 Chronos 仓库的议题记录中继续处理。',
         ownerDispatchWait: '等待本仓库空闲。开始前 Chronos 会重新核对议题。',
         queuedNotRefreshed: '列表未能更新。请刷新查看进度，不要重复提交。', queuedOffList: '请在「进行中」查看最新状态。',
         baseAdvanced: '目标分支已更新。请在 Chronos 仓库页打开该议题，选择「重置并重跑」。',
@@ -403,7 +405,8 @@ window.__ModuleLoader__.load({
       const r = rec.review, merge = rec.merge
       if (merge !== undefined && !(rec.phase === 'done' && merge && fullSha(merge.sha) && ['manual', 'auto'].includes(merge.trigger)
         && ['pr', 'direct'].includes(merge.method) && typeof merge.target === 'string' && typeof merge.at === 'string')) return false
-      return r === undefined || (!!r && ['awaiting-approval', 'needs-decision', 'failed'].includes(rec.phase)
+      const feedbackOnly = rec.phase === 'done' && r?.phase === 'done' && !r.canDiff && !r.canRemote && !r.canInstruct && !r.approvalStage && !r.remoteCandidate && !r.hasCommits && Number.isSafeInteger(rec.pendingFeedback) && rec.pendingFeedback > 0
+      return r === undefined || (!!r && (feedbackOnly || ['awaiting-approval', 'needs-decision', 'failed'].includes(rec.phase))
         && (r.phase === rec.phase || r.phase === 'reconciling') && typeof r.summary === 'string' && typeof r.target === 'string'
         && Array.isArray(r.reasons) && r.reasons.every(v => typeof v === 'string') && (r.headSha === '' || fullSha(r.headSha))
         && ['hasCommits', 'canDiff', 'canInstruct'].every(k => typeof r[k] === 'boolean')
@@ -915,6 +918,12 @@ window.__ModuleLoader__.load({
         h('p', { className: 'dc-alert', role: 'alert' }, messages(true)))
     }
 
+    function FeedbackNotice({row,t,editable}) {
+      if (!row.pendingFeedback && !row.feedbackSynced) return null
+      return h('p', {className:'dc-caption'}, row.pendingFeedback
+        ? `${t('feedbackPending')} (${row.pendingFeedback})${editable ? ` · ${t('feedbackContinue')}` : ''}` : t('feedbackSynced'))
+    }
+
     function IssueRecords({ records, repo, t, repositories, openSession, sessionOpening, sessionError, history, toggleHistory, watcherHandover, filtered, ...controls }) {
       if (!records.length) return h('p', { className: 'dc-caption', role: 'status' }, t(filtered ? 'noMatchingIssues' : 'noActivity'))
       return h('ul', { className: 'dc-list' }, records.map(rec => {
@@ -938,6 +947,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dc-identity' }, h('span', null, `${row.repo} · #${row.number}`),
             h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(ownerQueued ? 'phaseQueued' : waiting ? 'dispatchWaiting' : issuePhaseKey(row.phase, rec.solverWait, rec.attentionKind)))),
           h('h2', null, rec.title || t('untitled')),
+          h(FeedbackNotice, {row:rec,t,editable:changesOnly && !row.canResetRerun}),
           h(IssueActionStatus, { statuses: action ? [action] : [], t }),
           h(WorkflowSummary, { summary: rec.workflowSummary, readOnly: watcherHandover || !!row.unavailableReason, t }),
           ownerQueued && h('p', { className: 'dc-caption' }, t('ownerDispatchWait')),
@@ -1380,7 +1390,7 @@ window.__ModuleLoader__.load({
     const canRetryFailed = row => row?.canRetryFailed === true && boundIssue(row) && row.phase === 'failed' && row.canInstruct === false && !row.remoteCandidate && !row.approvalStage
     const pageApprovable = row => row.canDiff === true && approvableCandidate(row)
     const canRequestChanges = row => row.canRequestChanges === true && boundIssue(row) && row.canInstruct === false && !row.remoteCandidate
-      && ['awaiting-approval', 'needs-decision', 'failed'].includes(row.phase)
+      && ['awaiting-approval', 'needs-decision', 'failed', 'done'].includes(row.phase)
     const editableNote = row => canRequestChanges(row) || (!localReviewOnly(row) && row.canInstruct === true)
     const noteKey = row => canRequestChanges(row) ? `${cardKey(row)} · ${row.revision}` : cardKey(row)
     function approval(row) {
@@ -1422,8 +1432,9 @@ window.__ModuleLoader__.load({
       const merge = !!row.trigger
       const header = h('div', { className: 'dc-controls' }, h('h3', null, `${row.repo} #${row.number} · ${row.title}`),
         h('span', { className: 'dc-badge', 'data-phase': row.phase }, t(merge ? row.trigger : issuePhaseKey(row.phase, row.solverWait, row.attentionKind))))
-      const flow = h(WorkflowSummary, { summary: row.workflowSummary, readOnly: !!row.unavailableReason, t })
+      const flow = [h(FeedbackNotice,{key:'feedback',row,t,editable:canRequestChanges(row)}),h(WorkflowSummary, { key:'flow', summary: row.workflowSummary, readOnly: !!row.unavailableReason, t })]
       if (row.phase === 'queued' || row.phase === 'working' || row.phase === 'done' && !merge) return h('li', { className: 'dc-card' }, header, flow,
+        row.phase === 'done' && !!row.pendingFeedback && h('p',{className:'dc-caption'},t('feedbackHistory')),
         row.phase === 'done' && row.summary && h('p', null, conciseText(row.summary, 140)))
       const feature = !merge && isFeatureReview(row, row.attentionKind), decision = !merge && approvableCandidate(row), editable = !merge && editableNote(row)
       const reasons = Array.isArray(row.reasons) ? row.reasons.filter(recordedText) : []
