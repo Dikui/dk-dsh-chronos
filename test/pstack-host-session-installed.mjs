@@ -357,6 +357,35 @@ test('native Host shutdown aborts and joins an active workspace check before sea
   } finally { settle() }
 })
 
+// Medium regression: Installer #13. Desktop CUA includes a registry after task setup.
+test('late agent tools are neither advertised nor callable by a restricted writer', { skip: !enabled }, async t => {
+  let injected = false, executed = false
+  const { host, cwd, ctx, req } = await setup(t, async function* (request) {
+    assert.ok(injected)
+    assert.ok(!request.tools.some(tool => tool.name === 'cua_run_code'))
+    if (!request.messages.some(m => m.role === 'tool')) {
+      yield toolCall('forged', 'cua_run_code', {})
+      yield { type: 'finish', reason: { kind: 'tool-calls' } }
+      return
+    }
+    yield { type: 'text-delta', index: 0, text: 'done' }
+    yield finish
+  })
+  if (!req('@deepseek-ai/dsh/package.json').version.startsWith('0.3.')) return t.skip('DSH 0.3 registry only')
+  const { NativeToolRegistry } = req('@deepseek-ai/dsh-tool-registry-native')
+  ctx.on('agent/created', ({ agent }) => {
+    const extra = new NativeToolRegistry()
+    extra.register({ name: 'cua_run_code', description: 'Synthetic desktop tool', parameters: {},
+      output: { schema: { type: 'string' }, render: () => [] }, execute() { executed = true; return 'unexpected' } })
+    agent.ctx.tools.include(extra)
+    injected = true
+  })
+  const result = await host.run({ cwd, modelSelection: model, role: 'writer', prompt: 'Restricted task',
+    onSession() {}, onExecution() {} })
+  assert.equal(result.text, 'done')
+  assert.equal(executed, false)
+})
+
 // Medium spec: a changed actual route is blocked before a configured provider is called.
 test('the Host refuses model defaults that drift after preflight', { skip: !enabled }, async t => {
   let streamed = false, bound = false, ref

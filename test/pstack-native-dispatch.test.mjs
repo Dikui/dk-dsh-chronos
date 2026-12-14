@@ -888,6 +888,19 @@ test('upstream network and blocked session diagnostics reach reviewFailure and G
   assert.match(writerBlocked.github.botComments(1).at(-1).body, /任务执行阶段因会话受阻中止/)
 })
 
+// Medium regression: Installer #13. Tool drift must not be attributed to the model.
+test('tool grant mismatch reports a sanitized session failure before model confirmation', async t => {
+  const run = setup(t, async ({role, onSession}) => {
+    await onSession({sessionRef, role})
+    throw Object.assign(new Error('private-tool-name'), {code: 'CHRONOS_HOST_TOOL_MISMATCH'})
+  })
+  await run.cycle(); await run.e.pstackHostBackend.onIdle(); await run.cycle()
+  const rec = run.record()
+  assert.equal(rec.solverSnapshot.result.code, 'session_unavailable')
+  assert.match(rec.reviewFailure, /工具.*不一致/)
+  assert.doesNotMatch(run.github.botComments(1).at(-1).body, /private-tool-name/)
+})
+
 test('a held candidate_ready or quarantined interrupted round can be reset-rerun without deadlocking', async t => {
   const fresh = 'session-10000000-0000-4000-8000-000000000088'
   let round = 0
