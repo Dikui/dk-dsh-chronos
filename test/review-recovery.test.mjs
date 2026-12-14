@@ -188,6 +188,20 @@ test('a busy original session has an actionable retry reason without leaking pri
   assert.equal(rec().phase, 'failed'); assert.equal(rec().reviewFailure, '原议题会话仍被占用，请先释放原会话再重试。')
 })
 
+for (const [method, label] of [['prepareWorktree', /工作树准备/], ['runSession', /会话执行/]]) {
+  test(`${method} failure gives stage-specific guidance without private details`, async t => {
+    const { engine, gh, rec, cycle } = fixture(t)
+    const target = method === 'runSession' ? engine : engine.git
+    target[method] = async () => { throw new Error('fixture-secret') }
+    await cycle()
+    assert.equal(rec().phase, 'failed')
+    assert.match(rec().reviewFailure, label)
+    const comment = gh.botComments(number).at(-1).body
+    assert.ok(comment.includes(rec().reviewFailure))
+    assert.doesNotMatch(comment, /fixture-secret/)
+  })
+}
+
 test('private exception details never become reviewFailure', async t => {
   const { engine, action, rec, cycle } = fixture(t); await cycle()
   engine.git.withMergeCandidate = async () => { throw Object.assign(new Error('fixture-secret'), { status: 409 }) }

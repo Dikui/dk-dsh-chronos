@@ -97,6 +97,96 @@ test('Pstack opens native worktree sessions and hands the sealed candidate to in
   assert.equal(readFileSync(join(s.path, 'source.txt'), 'utf8'), 'initial')
 })
 
+async function interruptReview(t, mode) {
+  const entered = Promise.withResolvers(), fresh = reviewerRef.replace(/2$/, '3')
+  const s = setup(t, async ({role,cwd,onSession,onExecution,signal,prompt,writable}) => {
+    if (role === 'writer') {
+      await onSession({role,sessionRef}); await onExecution({sessionRef,confirmedModel:modelSelection})
+      writeFileSync(join(cwd,'source.txt'),'corrected')
+      return {sessionRef,text:candidate,paths:new Set(['source.txt'])}
+    }
+    if (s.calls.length===2) {
+      await onSession({role,sessionRef:reviewerRef})
+      entered.resolve()
+      await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
+      throw Object.assign(Error('disposed'),{stopUnconfirmed:mode==='uncertain'})
+    }
+    assert.equal(writable,false); assert.match(prompt,/Wrong result/); assert.match(prompt,/\+corrected/)
+    await onSession({role,sessionRef:fresh})
+    return {sessionRef:fresh,text:'{"status":"passed","detail":"Verified the diff"}'}
+  })
+  await s.cycle(); await entered.promise
+  const {revision,solverHostLocalHead:head,worktree}=s.record()
+  if (mode==='cancel') s.e.pstackHostBackend.cancel(revision)
+  await s.e.stop()
+  if (mode==='dirty') writeFileSync(join(worktree,'extra'),'keep')
+  if (mode==='policy') s.e.config.repos[0].closeOnMerge=!s.e.config.repos[0].closeOnMerge
+  const next=new Chronos({...s.e,queue:new JobQueue(),state:new StateStore(s.e.config.storageDir)})
+  t.after(()=>next.stop())
+  next.verifySolverCommit=async()=>({ok:true,tail:''})
+  await next.start(); await next.queue.onIdle(); await next.pstackHostBackend.onIdle()
+  await next.pollAll(); await next.queue.onIdle()
+  assert.equal(git(worktree,'rev-parse','HEAD'),head)
+  const row=next.state.getIssue(repo,1)
+  assert.equal(row.revision,revision)
+  return {row,s,next,fresh,head}
+}
+
+test('watcher restart resumes only independent review of the exact private commit',async t=>{
+  const {row,s,fresh,head}=await interruptReview(t)
+  assert.deepEqual(s.calls,['writer','reviewer','reviewer'])
+  assert.equal(row.phase,'awaiting-approval',row.reviewFailure)
+  assert.equal(row.solverSnapshot.result.review.reviewerRef,fresh)
+  assert.equal(row.solverSnapshot.result.headSha,head)
+  assert.equal(row.sessionId,sessionRef)
+})
+for (const mode of ['dirty','policy','cancel','uncertain']) test(`watcher restart refuses review replay: ${mode}`,async t=>{
+  const {row,s,next}=await interruptReview(t,mode)
+  assert.deepEqual(s.calls,['writer','reviewer'])
+  if (mode==='cancel') {
+    assert.equal(row.solverSnapshot.result.code,'cancelled')
+    const retry=()=>buildIssuePage({config:next.config,watcher:{engine:next}},repo,1,undefined,undefined,undefined,next.config).records[0].review?.canRetryFailed
+    assert.ok(!retry())
+    // Old versions sealed watcher stops without a private reason or claims.
+    next.state.putIssue(repo,1,{solverHostInterrupted:undefined})
+    assert.equal(retry(),true)
+    next.state.putIssue(repo,1,{solverCancel:true})
+    assert.ok(!retry())
+  }
+  else assert.equal(row.solverQuarantined,true)
+})
+
+test('watcher stop during writing retains edits for owner retry, never auto-replays writes',async t=>{
+  const started=Promise.withResolvers()
+  const s=setup(t,async ({role,onSession,onExecution,cwd,signal})=>{
+    await onSession({role,sessionRef}); await onExecution({sessionRef,confirmedModel:modelSelection})
+    writeFileSync(join(cwd,'source.txt'),'unfinished')
+    started.resolve()
+    await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
+    throw Error('disposed')
+  })
+  await s.cycle(); await started.promise; await s.e.stop()
+  const next=new Chronos({...s.e,queue:new JobQueue(),state:new StateStore(s.e.config.storageDir)})
+  t.after(()=>next.stop())
+  await next.start(); await next.queue.onIdle()
+  const row=next.state.getIssue(repo,1)
+  assert.equal(row.phase,'needs-decision')
+  assert.equal(buildIssuePage({config:next.config,watcher:{engine:next}},repo,1,undefined,undefined,undefined,next.config).records[0].review?.canRetryFailed,true)
+  assert.equal(readFileSync(join(row.worktree,'source.txt'),'utf8'),'unfinished')
+  assert.deepEqual(s.calls,['writer'])
+  next.pstackHostSession.run=async ({role,onSession,onExecution})=>{
+    await onSession({role,sessionRef:reviewerRef})
+    await onExecution({sessionRef:reviewerRef,confirmedModel:modelSelection})
+    return {sessionRef:reviewerRef,inspected:true,text:'{"status":"no_change","reason":"answered","summary":"Checked","evidence":"Read source"}'}
+  }
+  const act=createRepositoryIssueAction(()=>({config:next.config,watcher:{engine:next}}))
+  await act({action:'retry-failed',repo,number:1,revision:row.revision},()=>next.config,s.path)
+  await next.queue.onIdle(); await next.pstackHostBackend.onIdle()
+  const retried=next.state.getIssue(repo,1)
+  assert.notEqual(retried.revision,row.revision)
+  assert.equal(git(row.worktree,'show',`${retried.solverHistory.at(-1).stash.sha}:source.txt`),'unfinished')
+})
+
 test('owner can retry a sealed unpublished failure when only the new container setting changed',async t=>{
   const configured={socket:'/var/run/docker-fixture.sock',image:`sha256:${'1'.repeat(64)}`,testCommand:'npm test'}
   const freshSession='session-10000000-0000-4000-8000-000000000007'
@@ -887,6 +977,28 @@ test('upstream network and blocked session diagnostics reach reviewFailure and G
   assert.match(rec2.reviewFailure, /任务执行阶段因会话受阻中止/)
   assert.match(writerBlocked.github.botComments(1).at(-1).body, /任务执行阶段因会话受阻中止/)
 })
+
+for (const [failedRole, label] of [['writer','任务执行阶段'], ['reviewer','独立审查阶段']]) {
+  test(`native ${failedRole} session failure identifies the stage without publishing the exception`, async t => {
+    const s = setup(t, async ({cwd, role, onSession, onExecution}) => {
+      const ref = role === 'reviewer' ? reviewerRef : sessionRef
+      await onSession({sessionRef:ref, role})
+      if (role === failedRole) throw Object.assign(new Error('private-host'), {code:'CHRONOS_HOST_SESSION_FAILED'})
+      await onExecution({sessionRef:ref, confirmedModel:modelSelection})
+      writeFileSync(join(cwd, 'source.txt'), 'fixed')
+      return {sessionRef:ref, text:candidate, paths:new Set(['source.txt'])}
+    })
+    await s.cycle(); await s.e.pstackHostBackend.onIdle(); await s.cycle()
+    const rec = s.record()
+    assert.equal(rec.phase, 'failed')
+    assert.equal(rec.solverSnapshot.result.code, 'session_unavailable')
+    assert.ok(rec.reviewFailure.includes(label), rec.reviewFailure)
+    assert.match(rec.reviewFailure, /核对.*会话/)
+    const comment = s.github.botComments(1).at(-1).body
+    assert.ok(comment.includes(rec.reviewFailure))
+    assert.doesNotMatch(comment, /private-host|CHRONOS_HOST_SESSION_FAILED/)
+  })
+}
 
 // Medium regression: Installer #13. Tool drift must not be attributed to the model.
 test('tool grant mismatch reports a sanitized session failure before model confirmation', async t => {

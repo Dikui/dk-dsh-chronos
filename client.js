@@ -1387,7 +1387,7 @@ window.__ModuleLoader__.load({
     }
     const boundIssue = row => typeof row?.repo === 'string' && !!row.repo && Number.isSafeInteger(row.number) && row.number > 0 && attemptRevision.test(row.revision)
     const localReviewOnly = row => row.approvalStage != null || row.canRequestChanges === true || row.canRetryFailed === true
-    const canRetryFailed = row => row?.canRetryFailed === true && boundIssue(row) && row.phase === 'failed' && row.canInstruct === false && !row.remoteCandidate && !row.approvalStage
+    const canRetryFailed = row => row?.canRetryFailed === true && boundIssue(row) && ['failed', 'needs-decision'].includes(row.phase) && row.canInstruct === false && !row.remoteCandidate && !row.approvalStage
     const pageApprovable = row => row.canDiff === true && approvableCandidate(row)
     const canRequestChanges = row => row.canRequestChanges === true && boundIssue(row) && row.canInstruct === false && !row.remoteCandidate
       && ['awaiting-approval', 'needs-decision', 'failed', 'done'].includes(row.phase)
