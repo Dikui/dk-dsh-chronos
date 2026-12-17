@@ -10,6 +10,18 @@ const entry = { repo: 'acme/example', path: '/work/example', baseBranch: 'main',
   modelSelection: { provider: 'alpha', model: 'shared', reasoningEffort: 'high' } }
 const snapshot = { repos: [{ ...entry, enabled: false }], revision: 'abc' }
 
+// small / regression — DSH replays classic scripts in the same page on update.
+test('Chronos registers on every reload without changing page globals', () => {
+  const registrations = []
+  const page = vm.createContext({ __ModuleLoader__: { load: entry => registrations.push(entry.id) } })
+  vm.runInContext('globalThis.window = globalThis', page)
+  const globals = Object.keys(page)
+  vm.runInContext(client, page)
+  vm.runInContext(client, page)
+  assert.deepEqual(registrations, [id, id])
+  assert.deepEqual(Object.keys(page), globals)
+})
+
 // Stand-ins for the installed loader, slot registry, locale and HTTP service.
 // This exercises registration and the main slot's injected API; it does not render a page.
 function mount(respond = () => { throw new Error('Registration must not access configuration') }, workspace = true, react = {}, services = {}) {

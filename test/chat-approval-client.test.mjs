@@ -12,13 +12,28 @@ const binding = { repo: 'example/demo', number: 7, revision: '11111111-1111-4111
 const accepted = { ok: true, action: 'instruction', number: binding.number }
 const settle = () => new Promise(setImmediate)
 
+// Use the public loader and mount only the input slot, not the workspace panels.
+function loadDock(globals = {}) {
+  let entry
+  vm.runInNewContext(client, { ...globals, window: { __ModuleLoader__: { load(value) { entry = value } } } })
+  return (ctx, react) => entry.factory(name => { assert.equal(name, 'react'); return react }).apply({
+    ...ctx, inject() {},
+    locale: { bind: () => key => key, register(ns, messages) {
+      if (ns !== 'dk-dsh-chronos') ctx.locale.register(ns, messages)
+    } },
+    slots: { ...ctx.slots, inject(name, mount) {
+      if (name !== 'main' && name !== 'sidebar.panellist') ctx.slots.inject(name, mount)
+    } },
+  })
+}
+
 // Fake the public Slot, React and session-source boundaries, not the editor DOM.
 async function composerDock(initialBinding = binding, instructionError) {
   const states = [], refs = [], effects = [], calls = [], writes = []
   const scope = {}, retained = { sessionId, ctx: scope }
   let component, ix, rx, visible, live, reply, poll, status, scopeAlive = true
   const h = (type, props, ...children) => ({ type, props: props || {}, children })
-  const register = vm.runInNewContext(`${client}\nregisterChatApprovalDock`, { window: { __ModuleLoader__: { load() {} } }, AbortController,
+  const register = loadDock({ AbortController,
     document: {}, setInterval(fn) { poll = fn }, clearInterval() {}, fetch: async (_, init) => {
       const body = JSON.parse(init.body); calls.push(body)
       if (body.action === 'instruction' && instructionError) return {ok:false,status:instructionError.status,json:async () => ({code:instructionError.code})}
@@ -105,7 +120,7 @@ test('a button from a replaced review or disposed session cannot submit the draf
 test('the local owner dock registers only a session input contribution and makes no requests on registration', () => {
   let slot, dictionaries
   // Only the public Cordis registration contract is needed; this does not render the UI.
-  const register = vm.runInNewContext(`${client}\nregisterChatApprovalDock`, { window: { __ModuleLoader__: { load() {} } } })
+  const register = loadDock()
   register({ effect: f => f(), locale: { register: (ns, m) => { dictionaries = m } }, slots: {
     inject(name, f) { assert.equal(name, 'conversation.input.dock'); f() },
     register(options, component) { assert.ok(!slot); slot = options; assert.equal(typeof component, 'function') },

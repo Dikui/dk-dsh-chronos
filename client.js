@@ -1,4 +1,6 @@
 // Browser entry: no requests or configuration changes during registration.
+// DSH can replay this classic script in the same page. Keep helpers local to each load.
+;(() => {
 window.__ModuleLoader__.load({
   id: 'dk-dsh-chronos',
   factory(require) {
@@ -1842,3 +1844,4 @@ function registerChatApprovalDock(ctx, { createElement: h, useEffect, useRef, us
   function Dock({ sessionId, t, useInput }) { return sessionId ? h(Input, { key: sessionId, sessionId, t, useInput }) : null }
   ctx.slots.inject(slot, () => ctx.slots.register({ name: slot, id, order: 50, locale: id }, Dock))
 }
+})()
