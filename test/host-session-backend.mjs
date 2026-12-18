@@ -1,19 +1,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { normalizeConfig } from '../lib/config.js'
+import { assertHostSessionSupported } from '../lib/host-session.js'
 import { findSessionId, sessionArgs, runSession } from '../lib/session.js'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawn } from 'node:child_process'
 
-test('only the explicit host backend may request a grouped Session; never downgrade unknown backends', async () => {
+test('legacy grouped host requests fail explicitly instead of falling back to CLI', () => {
   assert.equal(normalizeConfig({}).sessionBackend, 'cli')
   assert.equal(normalizeConfig({ sessionBackend: 'host' }).sessionBackend, 'host')
   assert.throws(() => normalizeConfig({ sessionBackend: 'auto' }), /sessionBackend/)
-  const { assertHostSessionSupported, runHostSession } = await import('../lib/host-session.js')
   assert.throws(assertHostSessionSupported, { code: 'CHRONOS_HOST_ISOLATION_UNAVAILABLE' })
-  await assert.rejects(runHostSession({ prompt: 'untrusted' }), { code: 'CHRONOS_HOST_ISOLATION_UNAVAILABLE' })
 })
 
 test('CLI uses confined permission presets and a non-GUI headless deployment', () => {

@@ -73,6 +73,7 @@ test('[small/spec] an explicitly requested unsupported host backend fails before
   assert.equal(failed.phase, 'error')
   assert.equal(failed.engine, undefined)
   assert.match(failed.error, /host Session unavailable/i)
+  assert.match(failed.error, /移除 sessionBackend: host.*任务执行模式/)
   assert.equal(errors.length, 1)
   assert.match(errors[0], /host Session unavailable/i)
   dispose()

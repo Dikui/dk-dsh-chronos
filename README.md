@@ -123,7 +123,7 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 - **已合入**：只有记录了远端成功凭据的修复才在这里出现。卡片区分自动合入和人工批准，显示目标、实际提交、确认时间、修复摘要和测试。旧状态里的 `done` 或 GitHub issue 已关闭，均不会被换算成一次合入。
 - 只有已登录所有者的 DSH GUI 可用；默认 `managementAccess: local` 下还须是监听 loopback 的本机环境。暂停监听后仍可查看已保存的卡片，但不可提交操作。缺少原工作区绑定的旧记录不会按仓库名字猜测归属。
 
-**原生会话与工作区**：选择 DSH 中的任一可用模式后，新 Issue 在独立 worktree 创建对应的会话，使用仓库选定的 DSH 模型，不需要另配后台模型。用 Chronos 议题记录打开会话。DSH `0.2.2-rc.5` 用创建目录确定沙箱写入根，因此原生任务会话不加入原仓库工作区。原来由 CLI 处理的记录继续使用原执行器。旧的 `sessionBackend: host` 原仓库归组设置仍不支持，无需启用它。详见[运维手册](docs/issue-solver/v1/operator.md)。
+**原生会话与工作区**：选择 DSH 中的任一可用模式后，新 Issue 在独立 worktree 创建对应的会话，使用仓库选定的 DSH 模型，不需要另配后台模型。用 Chronos 议题记录打开会话。DSH `0.2.2-rc.5` 用创建目录确定沙箱写入根，因此原生任务会话不加入原仓库工作区。原来由 CLI 处理的记录继续使用原执行器。旧配置中的 `sessionBackend: host` 会导致监听器拒绝启动。请从插件配置文件中移除该项，改用「任务执行模式」。详见[运维手册](docs/issue-solver/v1/operator.md)。
 
 原生受限会话兼容 DSH 0.2 和 0.3 两条接口路径。已在 `0.3.0-rc.1` 上用离线模型验证工具白名单、工作区隔离与恢复会话时的权限回收。此适配不改变旧版独立 CLI 执行器的版本要求。
 
@@ -137,10 +137,10 @@ dsh plugin --profile desktop add dk-dsh-chronos      # 或者从本地路径安�
 | `githubToken` | 空 | 留空时依次尝试 `GITHUB_TOKEN`、`GH_TOKEN`、`gh auth token`；需要 issues、contents、pull requests 的读写权限 |
 | `githubApiUrl` | `https://api.github.com` | |
 | `pollIntervalSec` | 120 | 最小 10 |
-| `concurrency` | 不再生效 | 旧配置兼容项；各仓库独立串行，不设全局并发上限 |
+| `concurrency` | 已忽略 | 不再显示于设置页；各仓库独立串行，不设全局并发上限 |
 | `dshCommand` | `dsh` | 插件在桌面 App 里运行时 PATH 可能找不到 dsh，建议填绝对路径，例如 `/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh` |
 | `executionMode` | 标准原生模式（显式外部执行器除外） | 通过 Chronos 的「任务执行模式」设置；只影响新任务 |
-| `sessionBackend` | `cli` | 仅旧 CLI 配置；不要为新原生模式设置 `host`，旧版原仓库归组不受支持 |
+| `sessionBackend` | `cli` | 仅兼容旧配置，不在设置页提供。旧配置若指定 `host`，监听器会拒绝启动，不回退到 CLI。请移除该项，通过「任务执行模式」选择原生会话 |
 | `sessionProfile` | `headless` | 使用受信任的 headless profile，需提供所用技能；不能选 desktop/web 等交互 profile |
 | `permissionMode` | `workspace-write` | 仅允许 `workspace-write` 或 `read-only`；需要写修复时请选前者 |
 | `managementAccess` | `local` | 仓库配置与审核写权限的来源。`local`：仅 loopback 上的所有者 GUI；`network`：允许来自其他地址的已登录所有者浏览器，但仍要求同源、`x-dk-chronos` 头且拒绝转发头。开启后 GUI URL 中的 `?token=` 等价于管理写权限；经反向代理的部署仍被拒绝 |
