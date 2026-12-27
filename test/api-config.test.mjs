@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { checkOwnerAdmission, handlePipelineAction } from '../lib/api.js'
 import { normalizeConfig, resolveStageModel } from '../lib/config.js'
 import { isSupportedDshVersion, registerWorktreeTools } from '../lib/host-session.js'
+import { apply } from '../lib/index.js'
+import { createPipelineRunner } from '../lib/runner.js'
 import { Config } from '../lib/schema.js'
 import { StateStore } from '../lib/state.js'
 
@@ -20,6 +22,35 @@ test('schema and normalizeConfig reject null managementAccess and resolve stage 
   })
   assert.equal(resolveStageModel(cfg, 'plan').model, 'deepseek-chat')
   assert.equal(resolveStageModel(cfg, 'review').model, 'claude-sonnet-4')
+})
+
+test('plugin registration keeps the running pipeline, storage changes restart it', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'chronos-config-'))
+  try {
+    const initial = { storageDir: root }
+    let update
+    apply({
+      fiber: { entry: { options: { config: initial } } },
+      on(event, handler) { if (event === 'internal/update') update = handler },
+      inject() {},
+      logger: { info() {} },
+    }, Config(initial))
+    const plugins = [{ name: 'dk-new', path: join(root, 'new') }]
+    let restarts = 0
+    const restart = () => { restarts++ }
+    update(Config({ ...initial, plugins }), restart)
+    assert.equal(restarts, 0)
+    update(Config({ storageDir: join(root, 'other'), plugins }), restart)
+    assert.equal(restarts, 1)
+
+    const state = new StateStore(root)
+    const runner = createPipelineRunner({ state, configProvider: () => normalizeConfig(initial) })
+    await runner.stop()
+    await assert.rejects(runner.startNewPlugin({ ...plugins[0], requirement: 'new task' }), { status: 409 })
+    assert.deepEqual(state.listRuns(), [])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('checkOwnerAdmission enforces loopback, CSRF marker, and rejects forwarded headers', () => {
@@ -212,26 +243,46 @@ test('registerWorktreeTools jails paths and restricts writes on readonly role', 
     await assert.rejects(() => ro.map.get('chronos_read').execute({ path: '.env' }))
     await assert.rejects(() => ro.map.get('chronos_read').execute({ path: '.git/config' }))
 
-    const rw = makeRegistry()
-    const rwNames = registerWorktreeTools(rw, { cwd: root, role: 'writer' })
-    assert.ok(rwNames.includes('chronos_write'))
-    assert.ok(rwNames.includes('chronos_run_tests'))
-    assert.ok(rwNames.includes('chronos_run_check'))
-
     // chronos_run_check enforces allowlist and refuses dangerous scripts.
     writeFileSync(join(root, 'package.json'), JSON.stringify({
       name: 'dk-check-demo',
       version: '0.1.0',
       scripts: {
-        check: 'node -e "process.exit(0)"',
+        check: 'node -e "process.exit(process.env.npm_package_version === \'0.1.1\' ? 0 : 1)"',
+        test: 'node --version',
         deploy: 'npm publish',
         lint: 'git push origin main',
       },
     }))
+    const rw = makeRegistry()
+    const rwNames = registerWorktreeTools(rw, { cwd: root, role: 'writer', plannedVersion: '0.1.1' })
+    assert.ok(rwNames.includes('chronos_write'))
+    assert.ok(rwNames.includes('chronos_run_tests'))
+    assert.ok(rwNames.includes('chronos_run_check'))
+
+    for (const { parameters } of rw.map.values()) {
+      assert.equal(parameters.type, 'object')
+      assert.equal(parameters.additionalProperties, false)
+      for (const key of parameters.required) assert.ok(Object.hasOwn(parameters.properties, key))
+    }
+    assert.deepEqual(rw.map.get('chronos_grep').parameters.required, ['pattern'])
+    assert.equal(rw.map.get('chronos_glob').parameters.properties.pattern.type, 'string')
     const checkOut = await rw.map.get('chronos_run_check').execute({ script: 'check' })
     assert.match(checkOut, /\[check\] exit 0/)
     await assert.rejects(() => rw.map.get('chronos_run_check').execute({ script: 'deploy' }))
     await assert.rejects(() => rw.map.get('chronos_run_check').execute({ script: 'lint' }))
+
+    const path = 'package.json'
+    const original = readFileSync(join(root, path), 'utf8')
+    assert.equal(JSON.parse(original).version, '0.1.0')
+    await assert.rejects(rw.map.get('chronos_patch').execute({ path, old: '0.1.0', replacement: '0.1.1' }), /version/)
+    const changed = original.replace('node --version', 'node --help')
+    await assert.rejects(rw.map.get('chronos_write').execute({ path, text: changed }), /scripts/)
+    await assert.rejects(rw.map.get('chronos_delete').execute({ path }), /managed/)
+    assert.equal(readFileSync(join(root, path), 'utf8'), original)
+    writeFileSync(join(root, path), changed)
+    await assert.rejects(rw.map.get('chronos_run_tests').execute({}), /base scripts/)
+    await assert.rejects(rw.map.get('chronos_run_check').execute({}), /base scripts/)
 
     // Symlinked root directory (e.g. macOS /tmp -> /private/tmp) must work while staying jailed.
     const linkRoot = `${root}-link`

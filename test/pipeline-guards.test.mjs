@@ -102,13 +102,18 @@ test('smoke catches client double-load conflict and passes valid plugin', async 
       name: 'dk-smoke',
       version: '0.1.0',
       type: 'module',
-      main: './index.js',
       exports: { '.': './index.js', './client': './client.js', './cordis.patch.yml': './cordis.patch.yml' },
       files: ['index.js', 'client.js', 'cordis.patch.yml'],
       dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web' } },
     }))
     writeFileSync(join(dir, 'cordis.patch.yml'), '- insert:\n    - id: dk-smoke\n      name: dk-smoke\n')
-    writeFileSync(join(dir, 'index.js'), 'export function apply() {}\n')
+    writeFileSync(join(dir, 'index.js'), `export async function apply(ctx) {
+      await ctx.sessionProjections.register({ name: 'preview' })
+      const domain = await ctx.storageDomain.open({ name: 'preview', tables: { docs: {} } })
+      domain.table('docs').entries()
+      ctx.effect(() => ctx.connection.fetch.register({ path: '/preview' }))
+      return () => domain.close()
+    }\n`)
     writeFileSync(join(dir, 'client.js'), 'const BAD_GLOBAL = 1;\nwindow.__ModuleLoader__.load({ id: "dk-smoke", factory: () => ({ apply() {} }) });\n')
 
     const l1 = await runStaticAndPackChecks(dir)
@@ -117,11 +122,26 @@ test('smoke catches client double-load conflict and passes valid plugin', async 
     assert.equal(badSmoke.ok, false)
     assert.equal(badSmoke.client.status, 'failed')
 
-    writeFileSync(join(dir, 'client.js'), `;(() => { const OK = 1; window.__ModuleLoader__.load({ id: "dk-smoke", factory: () => ({ apply(ctx) { ctx.effect(() => () => {}) } }) }); })()\n`)
+    writeFileSync(join(dir, 'client.js'), `;(() => {
+      window.__ModuleLoader__.load({ id: 'dk-smoke', factory: () => ({ apply(ctx) {
+        const listener = () => {}
+        window.addEventListener('focus', listener)
+        ctx.inject(['sidebarRightTabs'], scope => {
+          scope.effect(() => scope.sidebarRightTabs.register({ id: 'preview' }))
+          scope.slots.entriesOfSlot('conversation.session.header')
+          scope.effect(() => () => window.removeEventListener('focus', listener))
+        })
+      } }) })
+    })()\n`)
     const goodSmoke = await runHeadlessSmoke(dir)
     assert.equal(goodSmoke.ok, true)
     assert.equal(goodSmoke.client.status, 'passed')
     assert.equal(goodSmoke.host.status, 'passed')
+
+    writeFileSync(join(dir, 'index.js'), 'export function apply() { process.exit(0) }\n')
+    const silentHost = await runHeadlessSmoke(dir)
+    assert.equal(silentHost.host.status, 'failed')
+    assert.equal(silentHost.ok, false)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -185,6 +205,15 @@ test('loadPushRules resolves relative markdown links, ignores prose tokens, and 
 `)
     const realRules = loadPushRules(dir)
     assert.deepEqual(realRules.versionFiles, ['package.json', 'package-lock.json'])
+
+    writeFileSync(join(dir, 'VERSION'), '0.1.0\n')
+    writeFileSync(join(dir, 'docs/agents/push-rules.md'), '每次发版同步根目录 `VERSION`、`package.json` 和 `package-lock.json`。')
+    const { versionFiles } = loadPushRules(dir)
+    assert.ok(versionFiles.includes('VERSION'))
+    const bump = applyPlannedVersion(dir, '0.1.1', { versionFiles })
+    assert.ok(bump.filesUpdated.includes('VERSION'))
+    assert.equal(readFileSync(join(dir, 'VERSION'), 'utf8'), '0.1.1\n')
+    assert.equal(applyPlannedVersion(dir, '0.1.1', { versionFiles }).changed, false)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
