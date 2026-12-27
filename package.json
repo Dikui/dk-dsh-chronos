@@ -1,6 +1,6 @@
 {
   "name": "dk-dsh-chronos",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "DeepSeek Harness plugin: automated local development pipeline for DSH plugins (plan, implement, review, isolated verify, deliver).",
   "license": "MIT",
   "type": "module",

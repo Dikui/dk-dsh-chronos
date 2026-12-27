@@ -87,11 +87,41 @@ test('review reject and verify fail consume rework budget and pause at cap', () 
   next = transitionRun(next, { type: 'VERIFY_FAIL', reason: 'Still failing' }).run
   assert.equal(next.status, 'paused')
 
-  // Manual continue forces verify (never skips straight to deliver).
-  const cont = transitionRun(next, { type: 'MANUAL_CONTINUE' })
-  assert.equal(cont.accepted, true)
-  assert.equal(cont.run.stage, 'verify')
-  assert.equal(cont.run.verifyPassed, false)
+  // Manual continue defaults to re-running independent review first.
+  const contReview = transitionRun(next, { type: 'MANUAL_CONTINUE' })
+  assert.equal(contReview.accepted, true)
+  assert.equal(contReview.run.stage, 'review')
+  assert.equal(contReview.run.reviewPassed, false)
+  assert.equal(contReview.run.manualReviewOverride, false)
+
+  // Explicit acknowledgeSkipReview bypasses re-review with an audit flag, still forces verify.
+  const contSkip = transitionRun(next, { type: 'MANUAL_CONTINUE', acknowledgeSkipReview: true })
+  assert.equal(contSkip.accepted, true)
+  assert.equal(contSkip.run.stage, 'verify')
+  assert.equal(contSkip.run.verifyPassed, false)
+  assert.equal(contSkip.run.manualReviewOverride, true)
+})
+
+test('T2 tasks go through arch_review and rework back to plan on rejection', () => {
+  let run = createRunRecord({
+    id: 'run-t2',
+    pluginId: 'dk-big',
+    pluginName: 'dk-big',
+    pluginPath: '/tmp/dk-big',
+    tier: 'T2',
+    requirement: 'Major refactor',
+    maxRework: 1,
+  })
+  assert.equal(run.tier, 'T2')
+  run = transitionRun(run, { type: 'PLAN_DONE', summary: 'draft plan' }).run
+  assert.equal(run.stage, 'arch_review')
+  run = transitionRun(run, { type: 'ARCH_REVIEW_REJECT', reason: 'Missing native slot check' }).run
+  assert.equal(run.stage, 'plan')
+  assert.equal(run.reworkCount, 1)
+  run = transitionRun(run, { type: 'PLAN_DONE', summary: 'revised plan' }).run
+  assert.equal(run.stage, 'arch_review')
+  run = transitionRun(run, { type: 'ARCH_REVIEW_PASS', summary: 'approved' }).run
+  assert.equal(run.stage, 'implement')
 })
 
 test('new plugin starts at scaffold and cancellation works from paused/queued', () => {
@@ -105,6 +135,7 @@ test('new plugin starts at scaffold and cancellation works from paused/queued', 
     requirement: 'New notes plugin',
   })
   assert.equal(run.stage, 'scaffold')
+  assert.equal(run.tier, 'T2')
   assert.equal(run.plannedVersion, '0.1.0')
   run = transitionRun(run, { type: 'SCAFFOLD_DONE', baseSha: 'deadbeef' }).run
   assert.equal(run.stage, 'plan')

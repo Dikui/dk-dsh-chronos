@@ -40,11 +40,19 @@ test('checkOwnerAdmission enforces loopback, CSRF marker, and rejects forwarded 
   assert.equal(checkOwnerAdmission({ ...baseReq, socket: { remoteAddress: '203.0.113.5' } }, makeCtx(), true), null)
 })
 
-test('isSupportedDshVersion allows 0.3.x and exact 0.4.0-rc.1 only', () => {
+test('isSupportedDshVersion allows 0.3.x and 0.4.x while rejecting older versions', () => {
   assert.equal(isSupportedDshVersion('0.3.0-rc.5'), true)
   assert.equal(isSupportedDshVersion('0.4.0-rc.1'), true)
-  assert.equal(isSupportedDshVersion('0.4.0-rc.2'), false)
+  assert.equal(isSupportedDshVersion('0.4.0-rc.2'), true)
+  assert.equal(isSupportedDshVersion('0.4.0'), true)
   assert.equal(isSupportedDshVersion('0.2.2-rc.5'), false)
+  assert.equal(isSupportedDshVersion('invalid'), false)
+})
+
+test('normalizeConfig validates pushPolicy', () => {
+  assert.equal(normalizeConfig({}).pushPolicy, 'auto')
+  assert.equal(normalizeConfig({ pushPolicy: 'confirm-t2' }).pushPolicy, 'confirm-t2')
+  assert.throws(() => normalizeConfig({ pushPolicy: 'force' }))
 })
 
 test('handlePipelineAction handles plugin CRUD, settings revision conflicts, and workspace handoff', async () => {
@@ -84,8 +92,61 @@ test('handlePipelineAction handles plugin CRUD, settings revision conflicts, and
 
     await assert.rejects(
       () => handlePipelineAction({ action: 'plugin-add', revision: initial.revision, name: 'dk-stale', path: root }, deps),
-      err => err.status === 409,
+      err => err.status === 409 && err.code === 'CONFIG_CONFLICT',
     )
+
+    // start-new passes ui-light template and rolls back plugin config when startNewPlugin fails.
+    const seenTemplates = []
+    let failNew = false
+    const newDeps = {
+      ...deps,
+      runner: {
+        ...deps.runner,
+        startNewPlugin: async payload => {
+          seenTemplates.push(payload.template)
+          if (failNew) throw Object.assign(new Error('boom'), { status: 400 })
+          return { id: 'r-new', ...payload }
+        },
+      },
+    }
+    const emptyLight = join(root, 'empty-light')
+    const lightRes = await handlePipelineAction({
+      action: 'start-new',
+      revision: added.revision,
+      name: 'dk-light',
+      path: emptyLight,
+      template: 'ui-light',
+      requirement: 'light ui',
+    }, newDeps)
+    assert.equal(seenTemplates[0], 'ui-light')
+    assert.equal(lightRes.run.template, 'ui-light')
+
+    const snapAfterLight = await handlePipelineAction({ action: 'overview' }, newDeps)
+    failNew = true
+    await assert.rejects(
+      () => handlePipelineAction({
+        action: 'start-new',
+        revision: snapAfterLight.revision,
+        name: 'dk-rollback',
+        path: join(root, 'empty-rollback'),
+        template: 'backend',
+        requirement: 'should rollback',
+      }, newDeps),
+      err => err.status === 400 && err.message === 'boom',
+    )
+    assert.ok(!entry.options.config.plugins.some(p => p.name === 'dk-rollback'))
+
+    // Invalid targetDshVersion must fail with 400.
+    await assert.rejects(
+      () => handlePipelineAction({ action: 'fleet-sweep', targetDshVersion: '0.4.0; rm -rf /', runL2: false }, newDeps),
+      err => err.status === 400,
+    )
+
+    // Re-read current revision after start-new added dk-light.
+    const afterNew = await handlePipelineAction({ action: 'overview' }, deps)
+    await handlePipelineAction({ action: 'plugin-remove', revision: afterNew.revision, id: 'dk-light' }, deps)
+    const afterRemoveLight = await handlePipelineAction({ action: 'overview' }, deps)
+    added.revision = afterRemoveLight.revision
 
     // start-new on non-empty directory or duplicate name must fail with 4xx without polluting config.
     writeFileSync(join(root, 'occupied.txt'), 'x')
@@ -112,10 +173,16 @@ test('handlePipelineAction handles plugin CRUD, settings revision conflicts, and
       revision: added.revision,
       maxRework: 3,
       executionPreset: 'standard',
+      pushPolicy: 'confirm-t2',
       defaultModel: { provider: 'deepseek', model: 'deepseek-reasoner' },
       stageModels: { review: { provider: 'claude', model: 'claude-sonnet-4' } },
     }, deps)
     assert.equal(saved.config.maxRework, 3)
+    assert.equal(saved.config.pushPolicy, 'confirm-t2')
+
+    const sweepRes = await handlePipelineAction({ action: 'fleet-sweep', targetDshVersion: '0.4.0-rc.1', runL2: false }, deps)
+    assert.equal(sweepRes.fleetSweep.summary.total, 1)
+    assert.equal(state.getFleetSweep().summary.total, 1)
 
     const removed = await handlePipelineAction({ action: 'plugin-remove', revision: saved.revision, id: 'dk-demo' }, deps)
     assert.equal(removed.config.plugins.length, 0)
@@ -149,6 +216,22 @@ test('registerWorktreeTools jails paths and restricts writes on readonly role', 
     const rwNames = registerWorktreeTools(rw, { cwd: root, role: 'writer' })
     assert.ok(rwNames.includes('chronos_write'))
     assert.ok(rwNames.includes('chronos_run_tests'))
+    assert.ok(rwNames.includes('chronos_run_check'))
+
+    // chronos_run_check enforces allowlist and refuses dangerous scripts.
+    writeFileSync(join(root, 'package.json'), JSON.stringify({
+      name: 'dk-check-demo',
+      version: '0.1.0',
+      scripts: {
+        check: 'node -e "process.exit(0)"',
+        deploy: 'npm publish',
+        lint: 'git push origin main',
+      },
+    }))
+    const checkOut = await rw.map.get('chronos_run_check').execute({ script: 'check' })
+    assert.match(checkOut, /\[check\] exit 0/)
+    await assert.rejects(() => rw.map.get('chronos_run_check').execute({ script: 'deploy' }))
+    await assert.rejects(() => rw.map.get('chronos_run_check').execute({ script: 'lint' }))
 
     // Symlinked root directory (e.g. macOS /tmp -> /private/tmp) must work while staying jailed.
     const linkRoot = `${root}-link`

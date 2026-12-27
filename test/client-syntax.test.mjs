@@ -54,9 +54,9 @@ test('manifest, locales, and cordis patch are valid and aligned', () => {
   const en = JSON.parse(readFileSync(new URL('../locale/en.json', import.meta.url), 'utf8'))
   const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
 
-  assert.equal(pkg.version, '0.1.0')
-  assert.equal(lock.version, '0.1.0')
-  assert.equal(lock.packages[''].version, '0.1.0')
+  assert.match(pkg.version, /^\d+\.\d+\.\d+$/)
+  assert.equal(lock.version, pkg.version)
+  assert.equal(lock.packages[''].version, pkg.version)
   assert.equal(pkg.bin, undefined)
   assert.equal(lock.packages[''].bin, undefined)
   assert.ok(zh.meta?.title && zh.meta?.description)

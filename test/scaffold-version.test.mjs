@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { scaffoldPlugin } from '../lib/scaffold.js'
 import { applyPlannedVersion, bumpSemver, readPackageVersion } from '../lib/version.js'
 
-test('scaffoldPlugin creates valid backend and with-ui plugins with local git only', () => {
+test('scaffoldPlugin creates valid backend, ui-light, and with-ui plugins with local git only', () => {
   const root = mkdtempSync(join(tmpdir(), 'chronos-scaffold-'))
   try {
-    for (const template of ['backend', 'with-ui']) {
+    for (const template of ['backend', 'ui-light', 'with-ui']) {
       const name = `dk-dsh-sample-${template}`
       const dir = join(root, name)
       const res = scaffoldPlugin({ name, targetDir: dir, template, description: `Sample ${template}` })
@@ -24,14 +24,26 @@ test('scaffoldPlugin creates valid backend and with-ui plugins with local git on
       assert.ok(pkg.dsh?.bundle?.patch)
       if (template === 'with-ui') {
         assert.equal(pkg.exports['./client'], './client.js')
+        assert.equal(pkg.exports['./icon'], './icon.svg')
+        assert.equal(existsSync(join(dir, 'icon.svg')), true)
         assert.ok(pkg.dsh?.client?.platform === 'web')
+        assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-sidebar'))
+      } else if (template === 'ui-light') {
+        assert.equal(pkg.exports['./client'], './client.js')
+        assert.equal(pkg.exports['./icon'], undefined)
+        assert.equal(existsSync(join(dir, 'client.js')), true)
+        assert.equal(existsSync(join(dir, 'icon.svg')), false)
+        assert.ok(!pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-sidebar'))
       } else {
         assert.equal(pkg.exports['./client'], undefined)
       }
 
-      // Must have NO git remote configured.
+      // Must have NO git remote configured, and include pipeline guardrails.
       const remotes = execFileSync('git', ['remote'], { cwd: dir, encoding: 'utf8' }).trim()
       assert.equal(remotes, '')
+      assert.ok(readFileSync(join(dir, 'docs/agents/push-rules.md'), 'utf8').includes('版本文件'))
+      assert.ok(readFileSync(join(dir, '.github/workflows/test.yml'), 'utf8').includes('npm pack --dry-run'))
+      assert.ok(readFileSync(join(dir, 'scripts/verify.mjs'), 'utf8').includes('dsh-dev'))
 
       // Generated test suite must pass cleanly.
       execFileSync(process.execPath, ['--test', 'test/basic.test.mjs'], { cwd: dir, stdio: 'pipe' })

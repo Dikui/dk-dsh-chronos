@@ -9,7 +9,13 @@
       const STYLE_ID = 'dk-dsh-chronos-styles'
 
       const EXISTING_STAGES = ['plan', 'implement', 'review', 'verify', 'deliver']
-      const NEW_STAGES = ['scaffold', ...EXISTING_STAGES]
+      const EXISTING_T2_STAGES = ['plan', 'arch_review', 'implement', 'review', 'verify', 'deliver']
+      const NEW_STAGES = ['scaffold', ...EXISTING_T2_STAGES]
+
+      function stagesForRun(run) {
+        if (run?.mode === 'new') return NEW_STAGES
+        return run?.tier === 'T2' ? EXISTING_T2_STAGES : EXISTING_STAGES
+      }
 
       const MESSAGES = {
         zh: {
@@ -17,14 +23,35 @@
           subtitle: '面向 DSH 插件开发的本地自动化流水线：规划、实现、独立审查、隔离验收与交付。',
           registerPlugin: '+ 登记本地插件',
           newPlugin: '+ 新建插件',
+          fleetSweep: '舰队体检',
           settings: '模型与规则',
           refresh: '刷新',
-          launchPlaceholder: '输入一句插件需求，启动 5 阶段自动流水线…',
+          launchPlaceholder: '输入一句插件需求，启动自动化流水线…',
           launch: '启动流水线',
           launching: '启动中…',
           patch: '补丁 +1',
           minor: '小版本 +1',
           none: '不升版',
+          tierT0: 'T0 小修',
+          tierT1: 'T1 常规',
+          tierT2: 'T2 大改',
+          pushPolicy: '远端推送策略',
+          pushAuto: '自动推送',
+          pushConfirmT2: 'T2 需确认',
+          pushManual: '全部需确认',
+          fleetTitle: '全舰队 DSH 兼容体检',
+          fleetTargetVer: '目标 DSH 版本',
+          fleetQuick: '快速体检 (L1)',
+          fleetFull: '完整体检 (L1+L2)',
+          fleetRunning: '体检中…',
+          fleetEmpty: '尚未运行舰队体检，点击上方按钮并行检查全部已登记插件。',
+          fleetGreen: '绿灯',
+          fleetYellowRange: '黄灯·待同步/放宽',
+          fleetYellowApi: '黄灯·接口/测试',
+          fleetRed: '红灯·受阻',
+          fleetFixBtn: '派发修复',
+          isolationWarn: '警告：日常 DSH 环境疑似直接链接到当前源码',
+          syncBehindWarn: '本地落后远端 {n} 个提交，请先同步',
           emptyTitle: '还没有登记任何 DSH 插件',
           emptyHint: '先登记一个已有的本地插件目录，或者直接新建最小标准插件骨架。',
           pluginName: '插件包名',
@@ -35,6 +62,7 @@
           removePlugin: '移除',
           template: '骨架类型',
           backendTpl: '纯后台',
+          uiLightTpl: '轻量界面',
           uiTpl: '带界面',
           firstReq: '首版需求（固定 v0.1.0，本地闭环不建远端仓）',
           createAndRun: '生成骨架并启动',
@@ -43,6 +71,7 @@
           defaultModel: '全局默认模型',
           stageModels: '按阶段覆盖模型',
           planStage: '规划',
+          archReviewStage: '架构预审',
           implementStage: '实现与测试',
           reviewStage: '独立审查',
           verifyStage: '隔离验收',
@@ -72,8 +101,14 @@
           takeoverPlaceholder: '输入补充指示（提交后重跑对应阶段，返工计数保持上限）…',
           retryWithNote: '补指示重跑',
           openSession: '打开工作区 DSH 会话',
-          manualContinue: '我已手调完成，继续验收',
+          manualContinue: '手调完成，补审并验收',
+          skipReviewContinue: '跳过补审，直接重跑验收',
+          approvePush: '确认推送远端',
           deliverContinue: '已处理冲突，继续交付',
+          filesReviewedLabel: '审查覆盖',
+          safetyBlockTitle: '安全扫描阻断',
+          safetyWarnTitle: '安全提示',
+          skippedNonCoreLabel: '已跳过非核心文件',
           recentRuns: '队列与近期记录',
           noRuns: '当前插件还没有运行记录。',
           filesChanged: '改动文件',
@@ -99,14 +134,35 @@
           subtitle: 'Automated local pipeline for DSH plugins: plan, implement, review, isolated verify, and deliver.',
           registerPlugin: '+ Register plugin',
           newPlugin: '+ New plugin',
+          fleetSweep: 'Fleet sweep',
           settings: 'Models & rules',
           refresh: 'Refresh',
-          launchPlaceholder: 'Describe a plugin change to start the 5-stage pipeline…',
+          launchPlaceholder: 'Describe a plugin change to start the pipeline…',
           launch: 'Start pipeline',
           launching: 'Starting…',
           patch: 'Patch +1',
           minor: 'Minor +1',
           none: 'No bump',
+          tierT0: 'T0 Small',
+          tierT1: 'T1 Standard',
+          tierT2: 'T2 Major',
+          pushPolicy: 'Remote push policy',
+          pushAuto: 'Auto push',
+          pushConfirmT2: 'Confirm T2',
+          pushManual: 'Confirm all',
+          fleetTitle: 'Fleet DSH compatibility sweep',
+          fleetTargetVer: 'Target DSH version',
+          fleetQuick: 'Quick sweep (L1)',
+          fleetFull: 'Full sweep (L1+L2)',
+          fleetRunning: 'Sweeping…',
+          fleetEmpty: 'No fleet sweep yet. Run one above to inspect all registered plugins.',
+          fleetGreen: 'Green',
+          fleetYellowRange: 'Yellow · Sync/Range',
+          fleetYellowApi: 'Yellow · API/Test',
+          fleetRed: 'Red · Blocked',
+          fleetFixBtn: 'Dispatch fix',
+          isolationWarn: 'Warning: daily DSH profile links into this source tree',
+          syncBehindWarn: 'Local branch is {n} commit(s) behind remote',
           emptyTitle: 'No DSH plugins registered yet',
           emptyHint: 'Register an existing local plugin checkout, or scaffold a brand-new plugin.',
           pluginName: 'Package name',
@@ -117,6 +173,7 @@
           removePlugin: 'Remove',
           template: 'Template',
           backendTpl: 'Backend only',
+          uiLightTpl: 'Light UI',
           uiTpl: 'With UI',
           firstReq: 'Initial requirement (v0.1.0, local-only loop)',
           createAndRun: 'Scaffold & start',
@@ -125,6 +182,7 @@
           defaultModel: 'Default model',
           stageModels: 'Per-stage overrides',
           planStage: 'Plan',
+          archReviewStage: 'Arch review',
           implementStage: 'Implement',
           reviewStage: 'Review',
           verifyStage: 'Verify',
@@ -154,8 +212,14 @@
           takeoverPlaceholder: 'Add instructions to rerun this stage (keeps rework counter at cap)…',
           retryWithNote: 'Rerun with note',
           openSession: 'Open DSH workspace',
-          manualContinue: 'Manual edit done, rerun verify',
+          manualContinue: 'Done editing, review & verify',
+          skipReviewContinue: 'Skip review, verify only',
+          approvePush: 'Approve remote push',
           deliverContinue: 'Conflict resolved, retry deliver',
+          filesReviewedLabel: 'Reviewed coverage',
+          safetyBlockTitle: 'Safety scan blocked',
+          safetyWarnTitle: 'Safety warnings',
+          skippedNonCoreLabel: 'Skipped non-core files',
           recentRuns: 'Queue & recent runs',
           noRuns: 'No pipeline runs for this plugin yet.',
           filesChanged: 'Files changed',
@@ -341,11 +405,13 @@
         .dkc-alert[data-tone="ok"] { background: rgba(69, 185, 130, 0.14); }
         .dkc-flow-wrap { width: 100%; overflow-x: auto; }
         .dkc-flow-inner { position: relative; min-width: 620px; padding-top: 4px; }
+        .dkc-flow-inner[data-nodes="7"] { min-width: 760px; }
         .dkc-flow-links { position: absolute; inset: 0 0 auto 0; width: 100%; height: 82px; pointer-events: none; z-index: 1; }
         .dkc-flow-arc { display: block; width: 100%; height: 50px; pointer-events: none; }
         .dkc-nodes { position: relative; z-index: 2; display: grid; gap: 16px; }
         .dkc-nodes-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
         .dkc-nodes-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+        .dkc-nodes-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
         .dkc-node {
           display: flex;
           flex-direction: column;
@@ -476,6 +542,7 @@
       function stageLabel(t, id) {
         if (id === 'scaffold') return t('scaffoldStage')
         if (id === 'plan') return t('planStage')
+        if (id === 'arch_review') return t('archReviewStage')
         if (id === 'implement') return t('implementStage')
         if (id === 'review') return t('reviewStage')
         if (id === 'verify') return t('verifyStage')
@@ -498,7 +565,7 @@
       }
 
       function PipelineGraph({ run, viewedStage, onSelectStage, t }) {
-        const stages = run.mode === 'new' ? NEW_STAGES : EXISTING_STAGES
+        const stages = stagesForRun(run)
         const n = stages.length
         const W = 1000
         const gap = 16
@@ -534,9 +601,9 @@
           : t('reworkHint', { max: run.maxRework })
 
         return h('div', { className: 'dkc-flow-wrap' },
-          h('div', { className: 'dkc-flow-inner' },
+          h('div', { className: 'dkc-flow-inner', 'data-nodes': String(n) },
             h('svg', { className: 'dkc-flow-links', viewBox: '0 0 1000 82', preserveAspectRatio: 'none', 'aria-hidden': 'true' }, ...links),
-            h('div', { className: `dkc-nodes ${n === 6 ? 'dkc-nodes-6' : 'dkc-nodes-5'}` },
+            h('div', { className: `dkc-nodes dkc-nodes-${n}` },
               stages.map((st, idx) => {
                 const art = run.artifacts?.[st] || { status: 'pending' }
                 return h('button', {
@@ -564,10 +631,12 @@
               h('text', { x: midX, y: 37, textAnchor: 'middle', fill: reworkActive ? '#e2a741' : '#9aa3b2', fontSize: 12, fontWeight: reworkActive ? 600 : 400 }, arcText))))
       }
 
-      function StageViewport({ run, stageId, t, busy, note, setNote, onRetry, onContinue, onOpenWorkspace }) {
+      function StageViewport({ run, stageId, t, busy, note, setNote, onRetry, onContinue, onSkipReviewContinue, onApprovePush, onOpenWorkspace }) {
         const art = run.artifacts?.[stageId] || { status: 'pending', summary: '', details: null }
         const isPausedHere = run.status === 'paused' && run.stage === stageId
         const details = art.details
+        const awaitPushConfirm = isPausedHere && run.stage === 'deliver' && details?.code === 'AWAIT_PUSH_CONFIRM'
+        const canManualCodeContinue = ['implement', 'review', 'verify'].includes(run.stage)
 
         const body = []
         if (stageId === 'scaffold' && details?.filesCreated?.length) {
@@ -596,13 +665,46 @@
             body.push(h('div', { key: 'id', className: 'dkc-term' }, details.diffExcerpt || details.stat))
           }
         }
-        if (stageId === 'review' && details) {
-          body.push(h('div', { key: 'rv', className: 'dkc-sub dkc-stack-sm' },
+        if (stageId === 'arch_review' && details) {
+          body.push(h('div', { key: 'ar', className: 'dkc-sub dkc-stack-sm' },
             h('span', { className: 'dkc-pill', 'data-tone': details.approved ? 'ok' : 'warn' }, details.approved ? t('reviewApproved') : t('reviewRejected')),
             ...(details.findings || []).map((f, i) => h('div', { key: i, className: 'dkc-small' }, `• ${f}`))))
         }
-        if (stageId === 'verify' && details?.outputTail) {
-          body.push(h('div', { key: 'vt', className: 'dkc-term' }, details.outputTail))
+        if (stageId === 'review' && details) {
+          const reviewedCount = Array.isArray(details.filesReviewed) ? details.filesReviewed.length : 0
+          const totalCount = Array.isArray(details.filesChanged) ? details.filesChanged.length : 0
+          body.push(h('div', { key: 'rv', className: 'dkc-sub dkc-stack-sm' },
+            h('div', { className: 'dkc-row' },
+              h('span', { className: 'dkc-pill', 'data-tone': details.approved ? 'ok' : 'warn' }, details.approved ? t('reviewApproved') : t('reviewRejected')),
+              totalCount > 0 && h('span', { className: 'dkc-pill dkc-num' }, `${t('filesReviewedLabel')} ${reviewedCount}/${totalCount}`)),
+            ...(details.findings || []).map((f, i) => h('div', { key: i, className: 'dkc-small' }, `• ${f}`))))
+        }
+        if (stageId === 'verify' && details) {
+          if (details.layers) {
+            body.push(h('div', { key: 'vl', className: 'dkc-row' },
+              ['l1', 'l2', 'l3'].map(k => {
+                const v = details.layers[k]
+                const tone = v === true ? 'ok' : v === false ? 'err' : ''
+                const txt = v === true ? `${k.toUpperCase()} PASS` : v === false ? `${k.toUpperCase()} FAIL` : `${k.toUpperCase()} SKIP`
+                return h('span', { key: k, className: 'dkc-pill dkc-num', 'data-tone': tone }, txt)
+              })))
+          }
+          if (Array.isArray(details.blockers) && details.blockers.length > 0) {
+            body.push(h('div', { key: 'vb', className: 'dkc-alert dkc-stack-sm', 'data-tone': 'err' },
+              h('strong', { className: 'dkc-small' }, t('safetyBlockTitle')),
+              ...details.blockers.map((b, i) => h('div', { key: i, className: 'dkc-small' }, `• ${b.file}:${b.line} ${b.message}`))))
+          }
+          if (Array.isArray(details.safetyWarnings) && details.safetyWarnings.length > 0) {
+            body.push(h('div', { key: 'vw', className: 'dkc-sub dkc-stack-sm' },
+              h('strong', { className: 'dkc-small' }, t('safetyWarnTitle')),
+              ...details.safetyWarnings.slice(0, 6).map((w, i) => h('div', { key: i, className: 'dkc-small dkc-muted' }, `• ${w.message}`))))
+          }
+          if (Array.isArray(details.skippedNonCore) && details.skippedNonCore.length > 0) {
+            body.push(h('div', { key: 'vs', className: 'dkc-small dkc-muted' }, `${t('skippedNonCoreLabel')}: ${details.skippedNonCore.slice(0, 6).join(', ')}`))
+          }
+          if (details.outputTail) {
+            body.push(h('div', { key: 'vt', className: 'dkc-term' }, details.outputTail))
+          }
         }
         if (stageId === 'deliver' && run.status === 'completed') {
           body.push(h('div', { key: 'dl', className: 'dkc-sub dkc-stack-sm' },
@@ -633,9 +735,12 @@
               placeholder: t('takeoverPlaceholder'),
             }),
             h('div', { className: 'dkc-row' },
-              h('button', { type: 'button', className: 'dkc-btn dkc-btn-warn', disabled: busy || !note.trim(), onClick: onRetry }, t('retryWithNote')),
+              awaitPushConfirm
+                ? h('button', { type: 'button', className: 'dkc-btn dkc-btn-ok', disabled: busy, onClick: onApprovePush }, t('approvePush'))
+                : h('button', { type: 'button', className: 'dkc-btn dkc-btn-warn', disabled: busy || !note.trim(), onClick: onRetry }, t('retryWithNote')),
               h('button', { type: 'button', className: 'dkc-btn', disabled: busy || !run.worktreeDir, onClick: onOpenWorkspace }, t('openSession')),
-              h('button', { type: 'button', className: 'dkc-btn dkc-btn-ok', disabled: busy, onClick: onContinue }, run.stage === 'deliver' ? t('deliverContinue') : t('manualContinue')))))
+              !awaitPushConfirm && (run.stage === 'deliver' || canManualCodeContinue) && h('button', { type: 'button', className: 'dkc-btn dkc-btn-ok', disabled: busy, onClick: onContinue }, run.stage === 'deliver' ? t('deliverContinue') : t('manualContinue')),
+              !awaitPushConfirm && canManualCodeContinue && h('button', { type: 'button', className: 'dkc-btn dkc-btn-ghost', disabled: busy, onClick: onSkipReviewContinue }, t('skipReviewContinue')))))
       }
 
       function waitForWorkspace(workspaceCatalog, workspaceId, timeoutMs = 4000) {
@@ -663,16 +768,18 @@
         const [error, setError] = useState('')
         const [notice, setNotice] = useState('')
         const [busy, setBusy] = useState(false)
-        const [drawer, setDrawer] = useState('') // '' | 'register' | 'new' | 'settings'
+        const [drawer, setDrawer] = useState('') // '' | 'register' | 'new' | 'settings' | 'fleet'
         const [selectedPluginId, setSelectedPluginId] = useState('')
         const [selectedRunId, setSelectedRunId] = useState('')
         const [viewedStage, setViewedStage] = useState('')
         const [reqText, setReqText] = useState('')
         const [bump, setBump] = useState('patch')
+        const [tier, setTier] = useState('T1')
+        const [fleetTargetVer, setFleetTargetVer] = useState('')
         const [note, setNote] = useState('')
         const [regForm, setRegForm] = useState({ name: '', path: '', remote: 'origin', baseBranch: 'main' })
         const [newForm, setNewForm] = useState({ name: '', path: '', template: 'with-ui', requirement: '' })
-        const [settingsDraft, setSettingsDraft] = useState({ defaultModel: '', plan: '', implement: '', review: '', maxRework: 2, executionPreset: 'standard' })
+        const [settingsDraft, setSettingsDraft] = useState({ defaultModel: '', plan: '', implement: '', review: '', maxRework: 2, executionPreset: 'standard', pushPolicy: 'auto' })
         const pollRef = useRef(null)
 
         const loadOverview = useCallback(async (quiet = false) => {
@@ -692,7 +799,9 @@
                 review: modelKey(res.config.stageModels?.review),
                 maxRework: res.config.maxRework || 2,
                 executionPreset: res.config.executionPreset || 'standard',
+                pushPolicy: res.config.pushPolicy || 'auto',
               })
+              if (res.dshVersion) setFleetTargetVer(prev => prev || res.dshVersion)
             }
           } catch (err) {
             if (err.status === 403) setError(t('accessDenied'))
@@ -741,7 +850,7 @@
             await fn()
             await loadOverview(true)
           } catch (err) {
-            if (err.status === 409) setError(t('conflict'))
+            if (err.code === 'CONFIG_CONFLICT') setError(t('conflict'))
             else if (err.status === 403) setError(t('accessDenied'))
             else setError(err.message)
           } finally {
@@ -760,7 +869,7 @@
           || pluginRuns[0]
           || null
         const shownStage = activeRun
-          ? ((viewedStage && (activeRun.mode === 'new' ? NEW_STAGES : EXISTING_STAGES).includes(viewedStage)) ? viewedStage : activeRun.stage)
+          ? ((viewedStage && stagesForRun(activeRun).includes(viewedStage)) ? viewedStage : activeRun.stage)
           : null
 
         const buildModelOptions = (currentKey, emptyLabel) => {
@@ -788,6 +897,7 @@
               review: modelKey(data.config.stageModels?.review),
               maxRework: data.config.maxRework || 2,
               executionPreset: data.config.executionPreset || 'standard',
+              pushPolicy: data.config.pushPolicy || 'auto',
             })
           }
           setDrawer('settings')
@@ -814,6 +924,7 @@
               h('p', { className: 'dkc-small dkc-muted', style: { margin: 0 } }, t('subtitle'))),
             h('div', { className: 'dkc-row' },
               h('button', { type: 'button', className: 'dkc-btn', onClick: () => { void loadOverview(false); void loadModels() } }, t('refresh')),
+              h('button', { type: 'button', className: 'dkc-btn', onClick: () => setDrawer(d => d === 'fleet' ? '' : 'fleet') }, t('fleetSweep')),
               h('button', { type: 'button', className: 'dkc-btn', onClick: openSettingsDrawer }, t('settings')),
               h('button', { type: 'button', className: 'dkc-btn', onClick: () => setDrawer(d => d === 'register' ? '' : 'register') }, t('registerPlugin')),
               h('button', { type: 'button', className: 'dkc-btn dkc-btn-primary', onClick: () => setDrawer(d => d === 'new' ? '' : 'new') }, t('newPlugin')))),
@@ -847,11 +958,11 @@
               h('div', { className: 'dkc-field' }, h('label', null, t('pluginName')), h('input', { className: 'dkc-input', value: newForm.name, onChange: e => setNewForm({ ...newForm, name: e.target.value }), placeholder: 'dk-dsh-quick-notes' })),
               h('div', { className: 'dkc-field' }, h('label', null, t('pluginPath')), h('input', { className: 'dkc-input', value: newForm.path, onChange: e => setNewForm({ ...newForm, path: e.target.value }), placeholder: '/path/to/dk-dsh-quick-notes' }))),
             h('div', { className: 'dkc-row' },
-              ['with-ui', 'backend'].map(tpl => h('button', {
+              ['with-ui', 'ui-light', 'backend'].map(tpl => h('button', {
                 key: tpl, type: 'button',
                 className: `dkc-btn ${newForm.template === tpl ? 'dkc-btn-primary' : ''}`,
                 onClick: () => setNewForm({ ...newForm, template: tpl }),
-              }, tpl === 'with-ui' ? t('uiTpl') : t('backendTpl')))),
+              }, tpl === 'with-ui' ? t('uiTpl') : tpl === 'ui-light' ? t('uiLightTpl') : t('backendTpl')))),
             h('div', { className: 'dkc-field' }, h('label', null, t('firstReq')), h('input', { className: 'dkc-input', value: newForm.requirement, onChange: e => setNewForm({ ...newForm, requirement: e.target.value }) })),
             h('div', { className: 'dkc-row' },
               h('button', {
@@ -865,6 +976,51 @@
                   setDrawer('')
                 }),
               }, t('createAndRun')))),
+
+          drawer === 'fleet' && h('section', { className: 'dkc-card dkc-stack' },
+            h('div', { className: 'dkc-between' },
+              h('h2', { className: 'dkc-h2' }, t('fleetTitle')),
+              h('button', { type: 'button', className: 'dkc-btn dkc-btn-ghost', onClick: () => setDrawer('') }, t('close'))),
+            h('div', { className: 'dkc-row' },
+              h('input', {
+                className: 'dkc-input', style: { maxWidth: 200 },
+                value: fleetTargetVer,
+                onChange: e => setFleetTargetVer(e.target.value),
+                placeholder: t('fleetTargetVer'),
+              }),
+              h('button', {
+                type: 'button', className: 'dkc-btn', disabled: busy,
+                onClick: () => runAction(() => apiPost({ action: 'fleet-sweep', targetDshVersion: fleetTargetVer.trim(), runL2: false })),
+              }, busy ? t('fleetRunning') : t('fleetQuick')),
+              h('button', {
+                type: 'button', className: 'dkc-btn dkc-btn-primary', disabled: busy,
+                onClick: () => runAction(() => apiPost({ action: 'fleet-sweep', targetDshVersion: fleetTargetVer.trim(), runL2: true })),
+              }, busy ? t('fleetRunning') : t('fleetFull'))),
+            data?.fleetSweep
+              ? h('div', { className: 'dkc-stack-sm' },
+                h('div', { className: 'dkc-row' },
+                  h('span', { className: 'dkc-pill dkc-num', 'data-tone': 'ok' }, `${t('fleetGreen')} ${data.fleetSweep.summary.green}`),
+                  h('span', { className: 'dkc-pill dkc-num', 'data-tone': 'warn' }, `${t('fleetYellowRange')} ${data.fleetSweep.summary.yellowRange}`),
+                  h('span', { className: 'dkc-pill dkc-num', 'data-tone': 'warn' }, `${t('fleetYellowApi')} ${data.fleetSweep.summary.yellowApi}`),
+                  h('span', { className: 'dkc-pill dkc-num', 'data-tone': 'err' }, `${t('fleetRed')} ${data.fleetSweep.summary.red}`)),
+                ...(data.fleetSweep.items || []).map(item => h('div', { key: item.pluginId, className: 'dkc-sub dkc-between' },
+                  h('div', { className: 'dkc-stack-sm' },
+                    h('div', { className: 'dkc-row' },
+                      h('strong', { style: { fontWeight: 600 } }, item.name),
+                      item.version && h('span', { className: 'dkc-small dkc-muted dkc-num' }, `v${item.version}`),
+                      h('span', { className: 'dkc-pill', 'data-tone': item.status === 'green' ? 'ok' : item.status === 'red_blocked' ? 'err' : 'warn' },
+                        item.status === 'green' ? t('fleetGreen') : item.status === 'red_blocked' ? t('fleetRed') : item.status === 'yellow_sync_or_range' ? t('fleetYellowRange') : t('fleetYellowApi'))),
+                    item.reasons?.length > 0 && h('div', { className: 'dkc-small dkc-muted' }, item.reasons.join('；'))),
+                  item.status !== 'red_blocked' && item.recommendedRequirement && h('button', {
+                    type: 'button', className: 'dkc-btn', disabled: busy,
+                    onClick: () => runAction(async () => {
+                      const res = await apiPost({ action: 'start-existing', pluginId: item.pluginId, requirement: item.recommendedRequirement, versionBump: 'patch', tier: item.recommendedTier || 'T1' })
+                      setSelectedPluginId(item.pluginId)
+                      setSelectedRunId(res.run.id)
+                      setDrawer('')
+                    }),
+                  }, `${t('fleetFixBtn')} (${item.recommendedTier || 'T1'})`))))
+              : h('p', { className: 'dkc-small dkc-muted', style: { margin: 0 } }, t('fleetEmpty'))),
 
           drawer === 'settings' && h('section', { className: 'dkc-card dkc-stack' },
             h('div', { className: 'dkc-between' },
@@ -883,6 +1039,12 @@
               h('div', { className: 'dkc-field' }, h('label', null, `${t('stageModels')} · ${t('planStage')}`), h('select', { className: 'dkc-select', value: settingsDraft.plan, onChange: e => setSettingsDraft({ ...settingsDraft, plan: e.target.value }) }, ...buildModelOptions(settingsDraft.plan, t('inheritDefault')))),
               h('div', { className: 'dkc-field' }, h('label', null, `${t('stageModels')} · ${t('implementStage')}`), h('select', { className: 'dkc-select', value: settingsDraft.implement, onChange: e => setSettingsDraft({ ...settingsDraft, implement: e.target.value }) }, ...buildModelOptions(settingsDraft.implement, t('inheritDefault')))),
               h('div', { className: 'dkc-field' }, h('label', null, `${t('stageModels')} · ${t('reviewStage')}`), h('select', { className: 'dkc-select', value: settingsDraft.review, onChange: e => setSettingsDraft({ ...settingsDraft, review: e.target.value }) }, ...buildModelOptions(settingsDraft.review, t('inheritDefault'))))),
+            h('div', { className: 'dkc-field', style: { maxWidth: 260 } },
+              h('label', null, t('pushPolicy')),
+              h('select', { className: 'dkc-select', value: settingsDraft.pushPolicy, onChange: e => setSettingsDraft({ ...settingsDraft, pushPolicy: e.target.value }) },
+                h('option', { value: 'auto' }, t('pushAuto')),
+                h('option', { value: 'confirm-t2' }, t('pushConfirmT2')),
+                h('option', { value: 'manual' }, t('pushManual')))),
             h('div', { className: 'dkc-row' },
               h('button', {
                 type: 'button', className: 'dkc-btn dkc-btn-primary', disabled: busy,
@@ -898,6 +1060,7 @@
                     },
                     maxRework: settingsDraft.maxRework,
                     executionPreset: settingsDraft.executionPreset,
+                    pushPolicy: settingsDraft.pushPolicy,
                   })
                   setNotice(t('saved'))
                   setDrawer('')
@@ -932,6 +1095,8 @@
               h('div', { className: 'dkc-row dkc-small dkc-muted' },
                 h('code', null, activePlugin.path),
                 h('span', null, activePlugin.hasRemote ? t('hasRemote') : t('noRemote')),
+                activePlugin.isolated === false && h('span', { style: { color: '#e57379' } }, t('isolationWarn')),
+                activePlugin.behind > 0 && h('span', { style: { color: '#e2a741' } }, t('syncBehindWarn', { n: activePlugin.behind })),
                 !activePlugin.repoOk && activePlugin.repoError && h('span', { style: { color: '#e57379' } }, activePlugin.repoError)),
               h('div', { className: 'dkc-row' },
                 h('input', {
@@ -939,6 +1104,11 @@
                   value: reqText, onChange: e => setReqText(e.target.value),
                   placeholder: t('launchPlaceholder'),
                 }),
+                ['T0', 'T1', 'T2'].map(lv => h('button', {
+                  key: lv, type: 'button',
+                  className: `dkc-btn ${tier === lv ? 'dkc-btn-primary' : ''}`,
+                  onClick: () => setTier(lv),
+                }, t(`tier${lv}`))),
                 ['patch', 'minor', 'none'].map(b => h('button', {
                   key: b, type: 'button',
                   className: `dkc-btn ${bump === b ? 'dkc-btn-primary' : ''}`,
@@ -948,7 +1118,7 @@
                   type: 'button', className: 'dkc-btn dkc-btn-primary',
                   disabled: busy || !reqText.trim(),
                   onClick: () => runAction(async () => {
-                    const res = await apiPost({ action: 'start-existing', pluginId: activePlugin.id, requirement: reqText.trim(), versionBump: bump })
+                    const res = await apiPost({ action: 'start-existing', pluginId: activePlugin.id, requirement: reqText.trim(), versionBump: bump, tier })
                     setSelectedRunId(res.run.id)
                     setViewedStage('')
                     setReqText('')
@@ -961,6 +1131,7 @@
               h('div', { className: 'dkc-row' },
                 h('h2', { className: 'dkc-h2' }, activeRun.pluginName),
                 h('span', { className: 'dkc-pill', 'data-tone': runTone(activeRun.status) }, statusLabel(t, activeRun.status)),
+                activeRun.tier && h('span', { className: 'dkc-pill dkc-num' }, activeRun.tier),
                 h('span', { className: 'dkc-pill dkc-num' }, activeRun.mode === 'new' ? 'v0.1.0' : `v${activeRun.baseVersion} → v${activeRun.plannedVersion}`),
                 h('span', { className: 'dkc-pill dkc-num', 'data-tone': activeRun.reworkCount > 0 ? 'warn' : '' }, t('reworkBadge', { count: activeRun.reworkCount, max: activeRun.maxRework }))),
               ['queued', 'running', 'paused'].includes(activeRun.status) && h('button', {
@@ -982,6 +1153,14 @@
             }),
             onContinue: () => runAction(async () => {
               await apiPost({ action: 'manual-continue', runId: activeRun.id })
+              setViewedStage('')
+            }),
+            onSkipReviewContinue: () => runAction(async () => {
+              await apiPost({ action: 'manual-continue', runId: activeRun.id, acknowledgeSkipReview: true })
+              setViewedStage('')
+            }),
+            onApprovePush: () => runAction(async () => {
+              await apiPost({ action: 'manual-continue', runId: activeRun.id, approvePush: true })
               setViewedStage('')
             }),
             onOpenWorkspace: handleOpenWorkspace,
