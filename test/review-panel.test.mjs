@@ -302,7 +302,7 @@ function fixture(t, overrides = {}) {
       reasons:['owner decision'],result:{testsPassed:true, summary:'Repaired parser'},
       ...fields, review:{repo:repo.repo,branch,baseBranch:'main',headSha:'a'.repeat(40),commitsAhead:1,verification:{status:'not-run'},...fields.review} })
   }
-  return { add, post, peer, calls, repo, queue, engine, offline: () => { live = undefined } }
+  return { add, post, peer, calls, repo, queue, engine, web, path, offline: () => { live = undefined } }
 }
 
 test('a review being retried stays visible from queue to completion without stale approval actions', async t => {
@@ -338,4 +338,60 @@ test('ordinary and issue sessions see only evidence belonging to their original 
     assert.deepEqual(data.merged.map(r => r.number), [6, 3]); assert.equal(data.merged[0].prUrl, 'https://github.com/team/app/pull/21'); assert.equal(data.merged[0].actor, 'maintainer'); assert.equal(data.merged[0].sha, 'b'.repeat(40)); assert.equal(data.merged[1].verification, 'passed'); assert.equal(data.merged[1].testCommand, 'npm test'); assert.doesNotMatch(JSON.stringify(data), /private-value/)
   }
   assert.deepEqual((await f.post({ sessionId: 'other', action: 'list' })).data, { tracked: false, active: [], pending: [], merged: [] })
+})
+
+test('0.4 workspace review access resolves only the default environment main directory', async t => {
+  const f = fixture(t); f.add(1, {})
+  const calls = []
+  const environments = {
+    directories: { 'env-main': f.path, 'env-other': '/different' },
+    mainDirectory(id) { calls.push(id); return this.directories[id] },
+  }
+  f.web.workspaceRegistry = {
+    list: () => [
+      { id: 'ws-main', path: '/different', defaultEnvironmentId: 'env-main', sessionIds: ['ordinary', 'issue-session'] },
+      { id: 'ws-other', path: f.path, defaultEnvironmentId: 'env-other', sessionIds: ['other'] },
+    ],
+    environments,
+  }
+  for (const sessionId of ['ordinary', 'issue-session']) {
+    calls.length = 0
+    const { status, data } = await f.post({ sessionId, action: 'list' })
+    assert.equal(status, 200)
+    assert.deepEqual(calls, ['env-main'])
+    assert.equal(data.tracked, true); assert.deepEqual(data.pending.map(r => r.number), [1])
+  }
+  calls.length = 0
+  assert.deepEqual((await f.post({ sessionId: 'other', action: 'list' })).data, { tracked: false, active: [], pending: [], merged: [] })
+  assert.deepEqual(calls, ['env-other'])
+  calls.length = 0
+  assert.deepEqual(await f.post(act), { status: 200, data: { ok: true, action: 'instruction', number: 1 } })
+  assert.deepEqual(calls, ['env-main'])
+  assert.deepEqual(f.calls, [['team/app', { number: 1, action: 'instruction', revision, note }, 'local']])
+})
+
+test('0.4 workspace review access fails closed when workspace membership or its environment is unverifiable', async t => {
+  const f = fixture(t); f.add(1, {})
+  const cases = [
+    ['missing environments', { list: () => [{ defaultEnvironmentId: 'env-main', sessionIds: ['ordinary'] }] }],
+    ['missing mainDirectory', { list: () => [{ defaultEnvironmentId: 'env-main', sessionIds: ['ordinary'] }], environments: {} }],
+    ['throwing mainDirectory', { list: () => [{ defaultEnvironmentId: 'env-main', sessionIds: ['ordinary'] }],
+      environments: { mainDirectory() { throw new Error('ENVIRONMENT_UNKNOWN') } } }],
+    ['non-string main directory', { list: () => [{ defaultEnvironmentId: 'env-main', sessionIds: ['ordinary'] }],
+      environments: { mainDirectory: () => null } }],
+    ['different main directory', { list: () => [{ path: f.path, defaultEnvironmentId: 'env-main', sessionIds: ['ordinary'] }],
+      environments: { mainDirectory: () => '/different' } }],
+    ['missing default environment', { list: () => [{ sessionIds: ['ordinary'] }],
+      environments: { mainDirectory() { throw new Error('must not be called') } } }],
+    ['ambiguous workspace membership', { list: () => [
+      { defaultEnvironmentId: 'env-1', sessionIds: ['ordinary'] }, { defaultEnvironmentId: 'env-2', sessionIds: ['ordinary'] },
+    ], environments: { mainDirectory: () => f.path } }],
+  ]
+  for (const [name, registry] of cases) {
+    f.web.workspaceRegistry = registry
+    assert.deepEqual((await f.post({ sessionId: 'ordinary', action: 'list' })).data,
+      { tracked: false, active: [], pending: [], merged: [] }, name)
+    assert.equal((await f.post(act)).status, 404, name)
+    assert.equal(f.calls.length, 0, name)
+  }
 })

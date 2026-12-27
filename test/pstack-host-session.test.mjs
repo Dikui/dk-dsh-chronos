@@ -17,7 +17,12 @@ test('restricted session preflight requires the matching native tool API and rep
   for (const [version, api, suffix, symbol] of [
     ['0.2.2-rc.5', 'setExecutor', 'executor', 'NativeToolExecutor'],
     ['0.3.0-rc.1', 'setRoot', 'registry', 'NativeToolRegistry'],
+    ['0.3.0-rc.5', 'setRoot', 'registry', 'NativeToolRegistry'],
+    ['0.4.0-rc.1', 'setRoot', 'registry', 'NativeToolRegistry'],
+    ['0.4.0-rc.2', null],
     ['0.4.0', null],
+    ['0.4.1', null],
+    ['0.5.0', null],
   ]) {
     const base = join(root, version)
     const moduleFile = (name, file, contents) => {
