@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Chronos",
-    "description": "Manage watched repositories, review changes and tell the original issue agent what to do next."
+    "title": "Chronos Pipeline",
+    "description": "Automated local pipeline for DSH plugin development: plan, implement, independent review, isolated verification, and delivery."
   }
 }

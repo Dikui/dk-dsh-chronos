@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Chronos 议题自愈",
-    "description": "管理监控仓库、查看议题改动，用自己的话告诉原议题会话下一步做什么。"
+    "title": "Chronos 流水线",
+    "description": "面向 DSH 插件开发的本地自动化流水线：规划、实现、独立审查、隔离验收与交付。"
   }
 }

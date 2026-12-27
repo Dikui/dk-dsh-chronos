@@ -1,13 +1,10 @@
 {
   "name": "dk-dsh-chronos",
-  "version": "0.0.58",
-  "description": "DeepSeek Harness plugin: watch GitHub issues, reproduce and fix them in the local checkout, push verified fixes or wait for approval.",
+  "version": "0.1.0",
+  "description": "DeepSeek Harness plugin: automated local development pipeline for DSH plugins (plan, implement, review, isolated verify, deliver).",
   "license": "MIT",
   "type": "module",
   "main": "./lib/index.js",
-  "bin": {
-    "chronos-prepare-npm-container": "./bin/prepare-npm-container.mjs"
-  },
   "exports": {
     ".": "./lib/index.js",
     "./client": "./client.js",
@@ -22,24 +19,21 @@
     "locale/*.json",
     "icon.svg",
     "cordis.patch.yml",
-    "overlay.example.yml",
-    "README.md",
-    "docs/"
+    "README.md"
   ],
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "test": "node scripts/regular.mjs",
-    "test:isolation": "node scripts/native.mjs",
+    "test": "node --test test/*.test.mjs",
     "verify": "node scripts/verify.mjs"
   },
   "keywords": [
     "dsh",
     "dsh-plugin",
     "deepseek-harness",
-    "github",
-    "issues"
+    "pipeline",
+    "automation"
   ],
   "devDependencies": {
     "@deepseek-ai/schemastery": "3.19.0"
@@ -68,12 +62,12 @@
     },
     "market": {
       "name": {
-        "en": "Chronos",
-        "zh": "Chronos 议题自愈"
+        "en": "Chronos Pipeline",
+        "zh": "Chronos 流水线"
       },
       "description": {
-        "en": "Watch GitHub issues, reproduce and fix them locally, then push or wait for approval.",
-        "zh": "监控 GitHub issue，在本地复现并修复，验证后推送或等待审批。"
+        "en": "Automated DSH plugin development pipeline: plan, implement, review, isolated verification, and delivery.",
+        "zh": "DSH 插件开发自动化流水线：规划、实现、独立审查、隔离安装验收与交付。"
       },
       "category": "automation"
     }
